@@ -302,11 +302,35 @@ func show_cursor_tip(screen_pos: Vector2, text: String, ok: bool) -> void:
 	_tip_label.add_theme_color_override("font_color", UiTheme.TEXT if ok else UiTheme.NEGATIVE)
 	_tip.visible = true
 	_tip.reset_size()
-	var p := screen_pos + Vector2(18, 20)
+	_tip.global_position = _tip_position(screen_pos, _tip.size)
+
+
+## Places the cursor tip beside the cursor without covering the info panel (whose instructions
+## must stay readable) and without leaving the screen: below-right of the cursor first, then
+## below-left, then beside the panel on the cursor's side.
+func _tip_position(cursor: Vector2, tip_size: Vector2) -> Vector2:
+	const GAP := Vector2(18, 20)
+	const MARGIN := 6.0
 	var vp := get_viewport_rect().size
-	p.x = minf(p.x, vp.x - _tip.size.x - 6)
-	p.y = minf(p.y, vp.y - _tip.size.y - 6)
-	_tip.position = p
+	var blocked := Rect2()
+	if info_panel != null and info_panel.is_visible_in_tree():
+		blocked = info_panel.get_global_rect().grow(MARGIN)
+	var candidates: Array[Vector2] = [
+		cursor + GAP,
+		Vector2(cursor.x - GAP.x - tip_size.x, cursor.y + GAP.y),
+	]
+	if blocked.has_area():
+		candidates.append(Vector2(blocked.position.x - tip_size.x, cursor.y + GAP.y))
+	var fallback := Vector2.ZERO
+	for i in candidates.size():
+		var p := candidates[i]
+		p.x = clampf(p.x, MARGIN, maxf(MARGIN, vp.x - tip_size.x - MARGIN))
+		p.y = clampf(p.y, MARGIN, maxf(MARGIN, vp.y - tip_size.y - MARGIN))
+		if i == 0:
+			fallback = p
+		if not blocked.has_area() or not Rect2(p, tip_size).intersects(blocked):
+			return p
+	return fallback
 
 
 func hide_cursor_tip() -> void:

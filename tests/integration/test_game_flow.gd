@@ -179,6 +179,27 @@ func test_preview_returns_after_right_drag_pan() -> void:
 	check(game.view.preview._mode == 1, "build preview shows again after the drag ends")
 
 
+func test_cursor_tip_never_covers_the_info_panel() -> void:
+	await _start()
+	_key(KEY_3)
+	await wait_frames(2)
+	var panel := game.hud.info_panel
+	check(panel.visible, "info panel describes the selected room tool")
+	var pr := panel.get_global_rect()
+	var vp := tree.root.get_visible_rect()
+	var tip := game.hud._tip
+	# Sweep the cursor across the whole width at the panel's height and just below it.
+	for y: float in [pr.get_center().y, pr.end.y - 4.0, pr.end.y + 10.0]:
+		var x := 4.0
+		while x < pr.position.x:
+			game.hud.show_cursor_tip(Vector2(x, y), "Office Suite  -$90,000\nBalance after: $830,000", true)
+			var tr := tip.get_global_rect()
+			check(not tr.intersects(pr), "tip at cursor (%d, %d) does not cover the info panel" % [x, y])
+			check(vp.encloses(tr), "tip at cursor (%d, %d) stays on screen" % [x, y])
+			x += 37.0
+	game.hud.hide_cursor_tip()
+
+
 func test_demolish_undo_redo_via_keyboard() -> void:
 	await _start()
 	_key(KEY_1)
