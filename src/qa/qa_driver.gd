@@ -259,6 +259,33 @@ func _screenshots() -> void:
 	_layout_check("controls")
 	game.close_all_modals()
 	await _frames(5)
+	await _resize_and_fullscreen()
+
+
+## Runtime window changes: resize to the minimum and a wide size, then toggle fullscreen.
+func _resize_and_fullscreen() -> void:
+	var w := get_window()
+	var original := w.size
+	var results: Array[Dictionary] = []
+	for target: Vector2i in [Vector2i(1024, 720), Vector2i(1500, 1000)]:
+		w.size = target
+		await _frames(15)
+		results.append({"requested": [target.x, target.y], "actual": [w.size.x, w.size.y],
+			"logical": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y]})
+		_layout_check("resized-%dx%d" % [target.x, target.y])
+	w.size = original
+	await _frames(15)
+	game.toggle_fullscreen()
+	await _frames(20)
+	var mode_after := DisplayServer.window_get_mode()
+	results.append({"fullscreen_requested": true, "window_mode": mode_after, "size": [w.size.x, w.size.y]})
+	_layout_check("fullscreen")
+	game.toggle_fullscreen()
+	await _frames(20)
+	results.append({"fullscreen_requested": false, "window_mode": DisplayServer.window_get_mode(), "size": [w.size.x, w.size.y]})
+	_expect(not game.settings.fullscreen, "Fullscreen toggles back off")
+	_write_json("window-changes%s.json" % _suffix(), {"steps": results,
+		"note": "window_mode 0=windowed, 3=fullscreen, 4=exclusive fullscreen. Under Xvfb there is no window manager."})
 
 
 ## Verifies that every visible interactive control lies fully inside the viewport and that
