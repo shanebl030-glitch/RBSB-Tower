@@ -1,8 +1,8 @@
 ## End-to-end tests of the real game scene driven by input events through the viewport.
 extends TestCase
 
-const SAVE_DIR := "user://it_saves"
-const SETTINGS := "user://it_settings.cfg"
+var SAVE_DIR := TestCase.scratch("it_saves")
+var SETTINGS := TestCase.scratch("it_settings.cfg")
 
 var game: GameController
 

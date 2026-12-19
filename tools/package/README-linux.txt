@@ -43,6 +43,7 @@ Uninstall
 What has and has not been tested
   Tested: automated suites, and this exact build running under Xvfb with Mesa llvmpipe
   (software OpenGL) on Ubuntu 24.04 in CI / a cloud container.
-  NOT RUN: real Linux Mint desktop, real GPU hardware, Windows. Please report what you see.
+  NOT RUN by the developers: real Linux Mint desktop, real GPU hardware, high-DPI screens.
+  Please report what you see (GPU and driver, resolution, smoothness, any ERROR lines).
 
 Report problems on the GitHub pull request, with the console output if the game shows errors.

@@ -5,8 +5,8 @@
 ##   2. read the temporary file back and confirm it decodes as a valid save;
 ##   3. if the current slot_N.rbsbsave is itself a valid save, copy it to slot_N.rbsbsave.bak;
 ##   4. rename the temporary file over slot_N.rbsbsave.
-## A failure at any step leaves the existing save untouched (or, at worst during step 4 on
-## Windows, recoverable from the .bak copy). Loading reports damaged saves and can fall back
+## A failure at any step leaves the existing save untouched (step 4 is an atomic rename on Linux;
+## the .bak copy is a second line of defence). Loading reports damaged saves and can fall back
 ## to the backup. Invalid data is never written over a valid backup.
 class_name SaveStore
 extends RefCounted
@@ -19,6 +19,8 @@ var base_dir: String = DEFAULT_DIR
 var rules: GameRules
 ## Test hook: simulate an interruption after the given step (1-4). -1 disables it.
 var fail_after_step: int = -1
+## Size in bytes of the largest save file this store has read (diagnostics and tests).
+var largest_read_bytes: int = 0
 
 
 class SlotInfo:
@@ -37,6 +39,7 @@ class LoadResult:
 	var error: String = ""
 	var state: TowerState = null
 	var from_backup: bool = false
+	var saved_at_unix: int = 0
 
 
 class WriteResult:
@@ -102,7 +105,10 @@ func save_slot(slot: int, state: TowerState) -> WriteResult:
 		return out
 
 	# Step 2: verify what is actually on disk.
-	var check := SaveCodec.decode(FileAccess.get_file_as_string(tmp), rules)
+	var written := _read_bounded(tmp)
+	var check := SaveCodec.decode(written.text, rules) if written.ok else SaveCodec.DecodeResult.new()
+	if not written.ok:
+		check.error = written.error
 	if not check.ok:
 		_remove_quietly(tmp)
 		out.error = "The new save could not be verified (%s). Your previous save is unchanged." % check.error
@@ -114,8 +120,10 @@ func save_slot(slot: int, state: TowerState) -> WriteResult:
 	# Step 3: protect the existing save if (and only if) it is valid.
 	var final_path := slot_path(slot)
 	if FileAccess.file_exists(final_path):
-		var current := SaveCodec.decode(FileAccess.get_file_as_string(final_path), rules)
-		if current.ok:
+		# Size-checked first: an oversized or unreadable file is simply not valid, so it is not
+		# backed up (and is never read into memory); the existing backup stays as it is.
+		var existing := _read_bounded(final_path)
+		if existing.ok and SaveCodec.decode(existing.text, rules).ok:
 			err = DirAccess.copy_absolute(final_path, backup_path(slot))
 			if err != OK:
 				_remove_quietly(tmp)
@@ -144,19 +152,17 @@ func load_slot(slot: int, use_backup: bool = false) -> LoadResult:
 	if not FileAccess.file_exists(path):
 		out.error = "No backup exists for this slot." if use_backup else "This slot is empty."
 		return out
-	var size := _file_size(path)
-	if size < 0:
-		out.error = "The save file could not be opened."
+	var read := _read_bounded(path)
+	if not read.ok:
+		out.error = read.error
 		return out
-	if size > SaveCodec.MAX_FILE_BYTES:
-		out.error = "The save file is too large to be a valid save."
-		return out
-	var result := SaveCodec.decode(FileAccess.get_file_as_string(path), rules)
+	var result := SaveCodec.decode(read.text, rules)
 	if not result.ok:
 		out.error = result.error
 		return out
 	out.ok = true
 	out.state = result.state
+	out.saved_at_unix = result.saved_at_unix
 	return out
 
 
@@ -172,11 +178,33 @@ func info(slot: int) -> SlotInfo:
 		if result.ok:
 			s.balance = result.state.balance
 			s.room_count = result.state.room_count()
-			var decoded := SaveCodec.decode(FileAccess.get_file_as_string(path), rules)
-			s.saved_at_unix = decoded.saved_at_unix
+			s.saved_at_unix = result.saved_at_unix
 	if FileAccess.file_exists(backup_path(slot)):
 		s.backup_valid = load_slot(slot, true).ok
 	return s
+
+
+class ReadResult:
+	var ok := false
+	var text := ""
+	var error := ""
+
+
+## The only place save files are read: checks the size before reading, so an oversized file is
+## rejected without being loaded into memory.
+func _read_bounded(path: String) -> ReadResult:
+	var out := ReadResult.new()
+	var size := _file_size(path)
+	if size < 0:
+		out.error = "The save file could not be opened."
+		return out
+	if size > SaveCodec.MAX_FILE_BYTES:
+		out.error = "The save file is too large to be a valid save."
+		return out
+	largest_read_bytes = maxi(largest_read_bytes, size)
+	out.text = FileAccess.get_file_as_string(path)
+	out.ok = true
+	return out
 
 
 func _file_size(path: String) -> int:

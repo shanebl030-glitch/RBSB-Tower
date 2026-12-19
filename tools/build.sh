@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Reproducible export of RBSB-Tower release builds.
-# Usage: tools/build.sh [linux|windows|all]   (default: all)
+# Usage: tools/build.sh   (Linux x86_64 - the only target platform: Linux Mint)
 # Requires Godot 4.7.2-stable on PATH as `godot` (or set GODOT=/path/to/godot) and the
 # matching 4.7.2.stable export templates installed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-godot}"
-TARGET="${1:-all}"
 VERSION="$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)"
 EXPECTED_ENGINE="4.7.2.stable"
 
@@ -27,13 +26,9 @@ export_one() {
   test -s "build/$dir/${file%.*}.pck"
 }
 
-if [[ "$TARGET" == linux || "$TARGET" == all ]]; then
-  export_one "Linux x86_64" linux RBSB-Tower.x86_64
-  chmod +x build/linux/RBSB-Tower.x86_64
-fi
-if [[ "$TARGET" == windows || "$TARGET" == all ]]; then
-  export_one "Windows x86_64" windows RBSB-Tower.exe
-fi
+rm -rf build/windows # left over from builds before the Linux-only decision
+export_one "Linux x86_64" linux RBSB-Tower.x86_64
+chmod +x build/linux/RBSB-Tower.x86_64
 # Regenerate checksums for whatever is in build/ now, so the file can never describe an older export.
 (cd build && find . -type f ! -name SHA256SUMS.txt -printf '%P\n' | sort | xargs -r sha256sum > SHA256SUMS.txt)
 echo "Exported RBSB-Tower $VERSION with $engine"

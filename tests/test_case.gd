@@ -11,6 +11,30 @@ var tree: SceneTree
 var expected_engine_errors: Array[String] = []
 
 
+## Folder private to this test-runner process (user://test_runs/<pid>). The runner empties it
+## before the first test and deletes it at the end, so fixtures from an earlier, interrupted or
+## concurrent run can never leak into this one.
+static func run_dir() -> String:
+	return "user://test_runs/%d" % OS.get_process_id()
+
+
+## A path for test fixtures inside this run's private folder.
+static func scratch(name: String) -> String:
+	return run_dir().path_join(name)
+
+
+## Recursively deletes a folder (used for fixture clean-up).
+static func remove_tree(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		return
+	for f: String in d.get_files():
+		d.remove(f)
+	for sub: String in d.get_directories():
+		remove_tree(path.path_join(sub))
+	DirAccess.remove_absolute(path)
+
+
 func before_each() -> void:
 	pass
 

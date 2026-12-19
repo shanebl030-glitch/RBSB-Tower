@@ -4,6 +4,9 @@
 
 ## Goal
 
+> **Scope note (2026-12-19):** Shano has made Linux Mint the only target platform; the Windows items
+> below are historical and no longer apply.
+
 An original, attractive and genuinely playable 2D cutaway tower sandbox on Linux Mint, with a portable architecture for a later Windows build. Demonstrate construction, demolition, viewing and persistent saves without committing to the later simulation features.
 
 ## In scope

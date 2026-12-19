@@ -49,11 +49,21 @@ Construction foundation. Pre-alpha; not yet approved for release.
   and behaviour, also set as the accessibility description); no engine popups are created.
 - A dialog opened and closed within one frame logged a `grab_focus` engine error.
 
+- Saving over an existing slot read that file in full before checking its size; every save-file read
+  now goes through one size-checked reader (review finding; regression tests added).
+
+### Changed
+- **Linux Mint (x86-64) is the only target platform** (owner decision, 2026-12-19). Windows export
+  preset, CI templates and Windows candidate package removed; earlier Windows evidence is kept in the
+  QA report history.
+
 ### Development tooling
 - Versioned, reproducible test-candidate packages (`tools/package.sh`) with README, run/rollback
   steps and SHA-256 checksums; CI builds, verifies, smoke-tests and uploads them for every commit.
 - CI tests the exact pushed commit and prints it, and checks that a second export is byte-identical.
 - Large-tower soak mode (`--qa-soak-rooms`, `--qa-capital`) and per-minute frame/memory/error timeline.
+- Test fixtures live in a folder private to each test run (`user://test_runs/<pid>`), emptied at
+  start and removed at the end, so stale files or concurrent runs cannot cause false failures.
 - Hover-hint QA matrix (`--qa=hints`) run on the exported release build in CI.
 - QA harness fix: simulated mouse-wheel input now sends press and release like a real mouse (the
   press-only events left a HUD button holding mouse focus and caused stray tooltip engine errors in

@@ -30,6 +30,24 @@ d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562  windows/RBSB-T
 The `.x86_64`/`.exe` files are the unmodified official export templates. These are review builds,
 not a release.
 
+## Review round 3 (after James's independent test, 2026-12-19)
+
+- **Platform scope:** Shano made Linux Mint (x86-64) the only target. Windows exports, CI templates
+  and the Windows candidate were removed. Windows results below are historical: the Windows build was
+  produced but never run, and it is no longer a gate.
+- **Test fixture isolation** (James saw three save-store failures in a reused profile): fixtures now
+  live in `user://test_runs/<pid>`, emptied before the first test and deleted afterwards. Evidence:
+  on the previous commit, 3 rounds of two concurrent full-suite runs gave 3 failing runs out of 6.
+  With the change, the same 3 rounds gave 6 of 6 passing.
+- **Save hardening** (James's source finding): `save_slot` step 3 read an existing slot fully before
+  checking its size. All save-file reads now go through one size-checked reader. Two regression tests
+  cover this. One saves over a sparse >4 MiB invalid slot: the save succeeds, the valid backup is kept,
+  and no file larger than the limit is read. The other is a source guard that fails if a direct read is
+  reintroduced (verified by reintroducing it).
+- Results after these changes are in the PR #2 comment for the new commit. The measurements below
+  were taken on `c97ca78`. The round 3 changes touch only test fixtures, the save reader, build/CI
+  scope and docs, not rendering, so the soak and benchmark were not repeated.
+
 ## Quality gates (docs/QUALITY.md)
 
 | Gate | Result | Evidence / notes |

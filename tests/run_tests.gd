@@ -15,6 +15,9 @@ var _capture := ErrorCapture.new()
 
 func _run() -> void:
 	OS.add_logger(_capture)
+	# Private fixture folder for this process; start empty even if a PID is reused.
+	TestCase.remove_tree(TestCase.run_dir())
+	DirAccess.make_dir_recursive_absolute(TestCase.run_dir())
 	var filter := ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--filter="):
@@ -75,6 +78,7 @@ func _run() -> void:
 	print("")
 	print("RESULT: %d passed, %d failed, 0 skipped, %d checks, %.1fs" % [passed, failed, assertions, elapsed / 1000.0])
 	_write_report(report, passed, failed, assertions, elapsed)
+	TestCase.remove_tree(TestCase.run_dir())
 	OS.remove_logger(_capture)
 	quit(0 if failed == 0 and passed > 0 else 1)
 

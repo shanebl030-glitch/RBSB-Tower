@@ -2,7 +2,7 @@
 
 **A quality-first, original high-definition 2D skyscraper management game.**
 
-RBSB-Tower is an independent game about design, construction, finance, residents, businesses and vertical transportation. The long-term goal is a native, offline desktop experience on Linux Mint and Windows with an accessible interface, smooth camera controls and reliable saved games.
+RBSB-Tower is an independent game about design, construction, finance, residents, businesses and vertical transportation. The goal is a native, offline desktop game for **Linux Mint** (x86-64), with an accessible interface, smooth camera controls and reliable saved games. Linux Mint is the only target platform (owner decision, 2026-12-19); Windows is not supported or planned.
 
 ## Development status
 

@@ -1,5 +1,7 @@
 # RBSB-Tower roadmap
 
+**Platform:** native Linux Mint (x86-64) only (owner decision, 2026-12-19).
+
 Milestones are provisional, quality-gated and may be split when necessary. No release dates are promised.
 
 | Version | Target |
@@ -12,7 +14,7 @@ Milestones are provisional, quality-gated and may be split when necessary. No re
 | 0.6.0 | Management reports, weather effects and accessibility features |
 | 0.7.0 | Advanced simulation, traffic and finance tools, scenario systems |
 | 0.8.0 | Original sound design and music, audio settings |
-| 0.9.0 | Feature freeze, optimisation, accessibility, stability and cross-platform validation |
+| 0.9.0 | Feature freeze, optimisation, accessibility, stability and Linux Mint hardware validation |
 | 1.0.0 | Owner-approved stable release |
 
 Order of 0.2.0–0.4.0 approved by Shano on 2026-12-19 to put the genre's core (clock, people, elevators)

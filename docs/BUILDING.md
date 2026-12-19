@@ -6,18 +6,20 @@
 |---|---|
 | Engine | **Godot 4.7.2-stable** (standard build, GDScript only — no .NET) |
 | Renderer | **Compatibility** (OpenGL 3.3 / OpenGL ES 3.0) on desktop |
-| Export templates | Godot 4.7.2-stable official templates (`linux_release.x86_64`, `windows_release_x86_64.exe`) |
+| Export templates | Godot 4.7.2-stable official templates (`linux_release.x86_64`) |
+| Target platform | **Linux Mint, x86-64** (the only target; Windows is out of scope by owner decision, 2026-12-19) |
 | Third-party code/plugins | None |
 
 The Compatibility renderer was chosen because RBSB-Tower is a 2D game: it runs on the widest range of
-Linux Mint and Windows hardware (including older integrated GPUs and Mesa drivers) and needs no Vulkan.
+Linux Mint hardware (including older integrated GPUs and Mesa drivers) and needs no Vulkan. Renderer
+choice for GPU-accelerated 4K is being re-evaluated with real-hardware measurements (see the PR discussion).
 
 `tools/build.sh` refuses to export with any other engine version.
 
-## Run from source (Linux Mint / Ubuntu / Windows)
+## Run from source (Linux Mint)
 
 1. Install Godot 4.7.2-stable from <https://godotengine.org/download/archive/4.7.2-stable/>
-   (Linux: `Godot_v4.7.2-stable_linux.x86_64`; Windows: `Godot_v4.7.2-stable_win64.exe`).
+   (`Godot_v4.7.2-stable_linux.x86_64`).
    Verify the download against the release's `SHA512-SUMS.txt`.
 2. Clone the repository. No internet connection is needed after this point.
 3. Run the game:
@@ -48,9 +50,7 @@ Install the 4.7.2 export templates (Editor → Manage Export Templates, or extra
 into `~/.local/share/godot/export_templates/4.7.2.stable/`), then:
 
 ```bash
-tools/build.sh linux      # build/linux/RBSB-Tower.x86_64 + RBSB-Tower.pck
-tools/build.sh windows    # build/windows/RBSB-Tower.exe + RBSB-Tower.pck
-tools/build.sh            # both
+tools/build.sh            # build/linux/RBSB-Tower.x86_64 + RBSB-Tower.pck
 ```
 
 The `.pck` file must stay next to the executable.
@@ -72,12 +72,11 @@ tools/build.sh && tools/package.sh
 writes, into `dist/`:
 
 - `RBSB-Tower-<version>-candidate-<commit>-linux-x86_64.tar.gz`
-- `RBSB-Tower-<version>-candidate-<commit>-windows-x86_64.zip`
 - `SHA256SUMS.txt`
 
-Each archive holds the executable, the `.pck`, `CHANGELOG.md`, a plain-text `README.txt` (run, install,
+The archive holds the executable, the `.pck`, `CHANGELOG.md`, a plain-text `README.txt` (run, install,
 update, rollback and uninstall steps, plus what has and hasn't been tested) and its own `SHA256SUMS.txt`.
-The archives are byte-reproducible: file order, ownership and timestamps (the commit time) are fixed.
+It is byte-reproducible: file order, ownership and timestamps (the commit time) are fixed.
 CI uploads `dist/` as the artifact `rbsb-tower-test-candidate-<full commit sha>` on every run. These are
 test candidates for Shano, **not releases**.
 
@@ -114,4 +113,3 @@ builds once Shano approves a release.*
 - **Uninstall:** delete the game folder. Optionally delete `~/.local/share/RBSB-Tower/` (this removes your
   saves and settings).
 
-Windows uses the same steps; data lives in `%APPDATA%\RBSB-Tower\`.

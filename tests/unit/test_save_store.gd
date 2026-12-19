@@ -1,6 +1,6 @@
 extends TestCase
 
-const DIR := "user://test_saves"
+var DIR := TestCase.scratch("test_saves")
 
 var rules: GameRules
 var store: SaveStore
@@ -10,6 +10,7 @@ func before_each() -> void:
 	rules = shipped_rules()
 	_clean()
 	store = SaveStore.new(rules, DIR)
+	check(not DirAccess.dir_exists_absolute(DIR), "Fixture folder starts empty (no stale files)")
 
 
 func after_each() -> void:
@@ -127,3 +128,29 @@ func test_oversized_file_rejected_without_reading_it_fully() -> void:
 	f.close()
 	var l := store.load_slot(1)
 	check(not l.ok and l.error.contains("too large"), "oversized file rejected")
+
+
+## Review finding: step 3 of save_slot read an existing slot file in full before checking its size.
+## Every read of a save file now goes through one bounded reader that checks the size first.
+func test_saving_over_oversized_invalid_slot_keeps_valid_backup_and_never_reads_it() -> void:
+	check(store.save_slot(1, _state_with(1)).ok, "first save")
+	check(store.save_slot(1, _state_with(2)).ok, "second save (backup now holds the 1-room save)")
+	# Replace the main file with a huge, invalid one (sparse file just over the size limit).
+	var f := FileAccess.open(store.slot_path(1), FileAccess.WRITE)
+	f.store_8(32)
+	f.seek(SaveCodec.MAX_FILE_BYTES + 1024)
+	f.store_8(32)
+	f.close()
+	store.largest_read_bytes = 0
+	var w := store.save_slot(1, _state_with(3))
+	check(w.ok, "saving over the oversized invalid slot succeeds: %s" % w.error)
+	check(store.largest_read_bytes <= SaveCodec.MAX_FILE_BYTES, "no file larger than the limit was read (largest read: %d bytes)" % store.largest_read_bytes)
+	var main := store.load_slot(1)
+	check(main.ok and main.state.room_count() == 3, "new save is in place")
+	var backup := store.load_slot(1, true)
+	check(backup.ok and backup.state.room_count() == 1, "valid 1-room backup was not replaced by the invalid file")
+
+
+func test_save_store_reads_files_only_through_the_bounded_reader() -> void:
+	var src := FileAccess.get_file_as_string("res://src/persistence/save_store.gd")
+	check_eq(src.count("get_file_as_string("), 1, "exactly one direct read (inside _read_bounded)")

@@ -32,7 +32,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/godot-dist
-          key: godot-${{ env.GODOT_RELEASE }}-linux-templates-v1
+          key: godot-${{ env.GODOT_RELEASE }}-linux-templates-v2
 
       - name: Download and verify Godot ${{ env.GODOT_RELEASE }}
         if: steps.cache-godot.outputs.cache-hit != 'true'
@@ -46,12 +46,10 @@ jobs:
             grep " $f\$" SHA512-SUMS.txt | sha512sum -c -
           done
           unzip -q "Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
-          # Keep only the Linux and Windows x86_64 templates to save cache space.
+          # Linux Mint (x86_64) is the only target platform: keep only the Linux templates.
           mkdir -p templates
           unzip -q -j "Godot_v${GODOT_RELEASE}_export_templates.tpz" \
             'templates/linux_release.x86_64' 'templates/linux_debug.x86_64' \
-            'templates/windows_release_x86_64.exe' 'templates/windows_debug_x86_64.exe' \
-            'templates/windows_release_x86_64_console.exe' 'templates/windows_debug_x86_64_console.exe' \
             'templates/version.txt' -d templates
           rm -f "Godot_v${GODOT_RELEASE}_export_templates.tpz" "Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
 
@@ -72,8 +70,8 @@ jobs:
       - name: Cross-process save/load check
         run: tools/persist_check.sh
 
-      - name: Export Linux and Windows builds
-        run: tools/build.sh all
+      - name: Export the Linux build
+        run: tools/build.sh
 
       - name: Smoke test exported Linux build (Xvfb, software OpenGL)
         run: |
