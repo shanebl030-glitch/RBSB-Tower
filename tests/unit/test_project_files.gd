@@ -15,6 +15,18 @@ func test_every_scene_node_has_a_stable_unique_id() -> void:
 				check(line.contains(" unique_id="), "%s: node header has unique_id: %s" % [path, line])
 
 
+## Godot 4.7.2 release builds log engine errors whenever a tooltip popup closes, so game code
+## uses HoverTip.set_hint() instead of Control.tooltip_text (see src/ui/hover_tip.gd).
+func test_game_code_never_uses_engine_tooltips() -> void:
+	for path: String in _files_with_extension("res://src", ".gd"):
+		if path.ends_with("hover_tip.gd") or path.contains("/qa/"):
+			continue
+		var text := FileAccess.get_file_as_string(path)
+		check(not text.contains("tooltip_text ="), "%s does not set tooltip_text" % path)
+	for path: String in _files_with_extension("res://src", ".tscn"):
+		check(not FileAccess.get_file_as_string(path).contains("tooltip_text"), "%s has no tooltip_text" % path)
+
+
 func _files_with_extension(dir_path: String, ext: String) -> Array[String]:
 	var out: Array[String] = []
 	var d := DirAccess.open(dir_path)

@@ -355,6 +355,73 @@ func test_wheel_over_hud_button_does_not_capture_the_mouse() -> void:
 	check_eq(routed[0], 0, "Motion over the world is not routed to the HUD button after a wheel step")
 
 
+func _hover(pos: Vector2) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = pos
+	_push(m)
+
+
+func _popups_in_tree() -> int:
+	var n := 0
+	for w: Node in tree.root.find_children("*", "Popup", true, false):
+		n += 1
+	return n
+
+
+## Hover hints replace Godot's tooltip popups (which log errors on close in 4.7.2 release builds).
+func test_hover_hints_show_hide_and_never_create_popups() -> void:
+	await _start()
+	game.hover_tip.delay = 0.0
+	var undo := game.hud.undo_button
+	check_eq(undo.tooltip_text, "", "No engine tooltip text on HUD buttons")
+	check(not HoverTip.hint_of(undo).is_empty(), "Undo has a hover hint")
+	check_eq(undo.accessibility_description, HoverTip.hint_of(undo), "Hint doubles as accessibility description")
+	_hover(undo.get_global_rect().get_center())
+	await wait_frames(3)
+	check_eq(game.hover_tip.shown_text(), HoverTip.hint_of(undo), "Resting on Undo shows its hint")
+	var tip_rect := game.hover_tip.get_global_rect()
+	check(tree.root.get_visible_rect().encloses(tip_rect), "Hint lies fully inside the window")
+	# Hint over a tool button's child content (icon/labels) belongs to the button.
+	var tool := game.hud.tool_buttons["office"]
+	_hover(tool.get_global_rect().position + Vector2(20, tool.size.y * 0.5))
+	await wait_frames(3)
+	check_eq(game.hover_tip.shown_text(), HoverTip.hint_of(tool), "Hint follows the hovered button")
+	# Clicking dismisses it.
+	_click(tool.get_global_rect().get_center())
+	await wait_frames(2)
+	check_eq(game.hover_tip.shown_text(), "", "Clicking hides the hint")
+	# Leaving the HUD hides it.
+	_hover(undo.get_global_rect().get_center())
+	await wait_frames(3)
+	_hover(tree.root.get_visible_rect().size * 0.5)
+	await wait_frames(2)
+	check_eq(game.hover_tip.shown_text(), "", "Moving onto the world hides the hint")
+	# A modal covering the HUD blocks hints of the controls underneath.
+	game.open_pause_menu()
+	await wait_frames(2)
+	_hover(undo.get_global_rect().get_center())
+	await wait_frames(3)
+	check(game.hover_tip.shown_text() != HoverTip.hint_of(undo), "No HUD hint shows through a modal")
+	game.close_all_modals()
+	await wait_frames(2)
+	check_eq(_popups_in_tree(), 0, "No engine Popup windows were created")
+
+
+## A dialog opened and closed within one frame (e.g. Escape pressed twice quickly at a low frame
+## rate) must not try to focus its buttons after it has left the tree (engine error).
+func test_dialog_closed_in_the_same_frame_does_not_grab_focus() -> void:
+	await _start()
+	game.open_pause_menu()
+	game.close_all_modals()
+	await wait_frames(3)
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	await wait_frames(3)
+	game.close_all_modals()
+	await wait_frames(2)
+	check(true, "No engine error from deferred focus (the runner fails the test on any engine error)")
+
+
 func test_camera_zoom_and_reset() -> void:
 	await _start()
 	for i in 40:

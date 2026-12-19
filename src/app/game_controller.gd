@@ -24,6 +24,7 @@ var backdrop: Backdrop
 var ui_layer: CanvasLayer
 var hud: Hud
 var modal_host: Control
+var hover_tip: HoverTip
 
 var current_tool: String = Hud.TOOL_SELECT
 var selected_room_id: int = -1
@@ -107,6 +108,8 @@ func _build_scene() -> void:
 	modal_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	modal_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(modal_host)
+	hover_tip = HoverTip.new()
+	root.add_child(hover_tip) # last child: drawn above the HUD and dialogs
 
 
 ## Shrinks the default window if it is larger than the screen's usable area (small laptops),

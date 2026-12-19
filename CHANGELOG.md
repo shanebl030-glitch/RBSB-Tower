@@ -42,11 +42,19 @@ Construction foundation. Pre-alpha; not yet approved for release.
 - Exports are now byte-reproducible: the main scene's root node had no fixed `unique_id`, so each
   export got a random one and every `.pck` checksum differed (this was the local/CI pack mismatch).
 
+- Hovering any button logged two engine errors ("Attempt to disconnect a nonexistent connection")
+  when its tooltip closed. Root cause: a defect in the official Godot 4.7.2 release export templates
+  (reproduced with a minimal project; the debug template and editor are unaffected), triggered by any
+  engine tooltip popup. Buttons now use the game's own hover hints (`src/ui/hover_tip.gd`, same delay
+  and behaviour, also set as the accessibility description); no engine popups are created.
+- A dialog opened and closed within one frame logged a `grab_focus` engine error.
+
 ### Development tooling
 - Versioned, reproducible test-candidate packages (`tools/package.sh`) with README, run/rollback
   steps and SHA-256 checksums; CI builds, verifies, smoke-tests and uploads them for every commit.
 - CI tests the exact pushed commit and prints it, and checks that a second export is byte-identical.
 - Large-tower soak mode (`--qa-soak-rooms`, `--qa-capital`) and per-minute frame/memory/error timeline.
+- Hover-hint QA matrix (`--qa=hints`) run on the exported release build in CI.
 - QA harness fix: simulated mouse-wheel input now sends press and release like a real mouse (the
   press-only events left a HUD button holding mouse focus and caused stray tooltip engine errors in
   the soak; not reachable with real hardware input).

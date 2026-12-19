@@ -144,7 +144,7 @@ func _bar_button(row: HBoxContainer, text: String, tip: String, sig: Signal) -> 
 	# HUD buttons don't take keyboard focus: every action has a hotkey, and focus would
 	# otherwise steal the arrow keys used for panning.
 	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = tip
+	HoverTip.set_hint(b, tip)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(func() -> void: sig.emit())
 	row.add_child(b)
@@ -176,7 +176,7 @@ func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: Str
 	b.button_group = _group
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(112, 58)
-	b.tooltip_text = "%s (%s)" % [title, key]
+	HoverTip.set_hint(b, "%s (%s)" % [title, key])
 	var content := _ignore(HBoxContainer.new())
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	content.offset_left = 8

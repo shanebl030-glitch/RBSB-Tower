@@ -73,7 +73,10 @@ func open_in(host: Control) -> void:
 	focus_first.call_deferred()
 
 
+## Deferred from open_in(): the dialog may already have been closed in the same frame.
 func focus_first() -> void:
+	if not is_inside_tree():
+		return
 	var b := _first_focusable(content)
 	if b != null:
 		b.grab_focus()

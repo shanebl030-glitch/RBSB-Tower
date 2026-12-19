@@ -83,6 +83,13 @@ jobs:
             -- --qa=smoke --qa-out="$PWD/test-output/ci-smoke" 2>&1 | tee test-output/ci-smoke/log.txt
           grep -q "QA smoke: PASS" test-output/ci-smoke/log.txt
 
+      - name: Hover-hint matrix on the exported release build (no engine errors)
+        run: |
+          mkdir -p test-output/ci-hints
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=hints --qa-out="$PWD/test-output/ci-hints" 2>&1 | tee test-output/ci-hints/log.txt
+          grep -q "QA hints: PASS" test-output/ci-hints/log.txt
+
       - name: Verify the export is reproducible (second export must be byte-identical)
         run: |
           mkdir -p /tmp/reexport

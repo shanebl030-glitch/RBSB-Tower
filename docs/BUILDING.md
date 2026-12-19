@@ -94,6 +94,7 @@ $B --resolution 1920x1080 -- --qa=soak --qa-minutes=30 --qa-out=$PWD/test-output
 # large-tower soak: grows to ~170 rooms (with extra starting capital for the QA run only)
 $B --resolution 1920x1080 -- --qa=soak --qa-minutes=30 --qa-soak-rooms=170 --qa-capital=60000000 --qa-out=$PWD/test-output/soak-large
 $B --resolution 1920x1080 -- --qa=benchmark --qa-seconds=60 --qa-out=$PWD/test-output/bench
+$B --resolution 1920x1080 -- --qa=hints       --qa-out=$PWD/test-output/hints   # hover hints x every action
 tools/qa_screens.sh       # screenshots + layout checks at all five acceptance resolutions (uses Xvfb)
 ```
 

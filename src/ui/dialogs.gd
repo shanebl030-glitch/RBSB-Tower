@@ -30,7 +30,8 @@ class ConfirmDialog extends ModalDialog:
 		row.add_child(ok)
 
 	func focus_first() -> void:
-		(content.find_child("CancelButton", true, false) as Control).grab_focus()
+		if is_inside_tree():
+			(content.find_child("CancelButton", true, false) as Control).grab_focus()
 
 
 class MessageDialog extends ModalDialog:
@@ -70,7 +71,7 @@ class MainMenu extends ModalDialog:
 			if spec[0] == "Load Game":
 				b.disabled = not has_saves
 				if not has_saves:
-					b.tooltip_text = "No saved games yet."
+					HoverTip.set_hint(b, "No saved games yet.")
 		add_credit()
 
 
@@ -163,7 +164,7 @@ class SaveLoadDialog extends ModalDialog:
 			if info.backup_valid:
 				var bb := UiTheme.button("Load backup")
 				bb.name = "LoadBackupButton"
-				bb.tooltip_text = "Load the save that was in this slot before the most recent save."
+				HoverTip.set_hint(bb, "Load the save that was in this slot before the most recent save.")
 				bb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				bb.pressed.connect(func() -> void: slot_chosen.emit(info.slot, true))
 				row.add_child(bb)

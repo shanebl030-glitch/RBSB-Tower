@@ -1,9 +1,10 @@
 ## Automated QA scenarios that run inside the real game build. Activated only by command-line
 ## user arguments (after `--`), never during normal play:
-##   --qa=smoke | screenshots | soak | benchmark
+##   --qa=smoke | screenshots | soak | benchmark | hints
 ##   --qa-out=<absolute folder>      where reports and screenshots are written
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
+##                                   (hints = hover-hint matrix: each HUD hint x each follow-up action)
 ##   --qa-tag=<text>                 label added to output file names (e.g. the resolution)
 ##   --qa-soak-rooms=<n>             soak: grow and keep a tower of about n rooms using valid,
 ##                                   real-input placements (0 = fully random actions)
@@ -72,6 +73,8 @@ func _run() -> void:
 			await _screenshots()
 		"soak":
 			await _soak()
+		"hints":
+			await _hints()
 		"benchmark":
 			await _benchmark()
 		_:
@@ -275,6 +278,16 @@ func _screenshots() -> void:
 	await _shot("10-controls")
 	_layout_check("controls")
 	game.close_all_modals()
+	await _frames(5)
+	# Hover hint on a tool button (drawn by HoverTip; must stay inside the window).
+	_move(game.hud.tool_buttons["demolish"].get_global_rect().get_center())
+	var t := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t < int(HoverTip.DELAY * 1000.0) + 400:
+		await get_tree().process_frame
+	_expect(not game.hover_tip.shown_text().is_empty(), "Hover hint appears after resting on a button")
+	_expect(get_viewport().get_visible_rect().encloses(game.hover_tip.get_global_rect()), "Hover hint lies inside the window")
+	await _shot("11-hover-hint")
+	_move(Vector2(5, 5))
 	await _frames(5)
 	await _resize_and_fullscreen()
 
@@ -554,6 +567,81 @@ func _over_hud(p: Vector2) -> bool:
 		if c.is_visible_in_tree() and c.get_global_rect().grow(4).has_point(p):
 			return true
 	return false
+
+
+## Hover-hint matrix on the real exported build: for every HUD button with a hint, rest the mouse
+## on it until the hint shows, then perform each kind of action a player might take next, and
+## require the hint to behave and no engine error to be logged. This exists because Godot 4.7.2
+## *release* templates log errors whenever an engine tooltip popup closes, which only an exported
+## build can show (see src/ui/hover_tip.gd).
+func _hints() -> void:
+	await _start_new_game()
+	game.hover_tip.delay = 0.15
+	for i in 3:
+		_press_button(game.hud.tool_buttons["lobby"])
+		await _frames(1)
+		_click(_cell_screen(2 + i * 7, 0))
+		await _frames(1)
+	var buttons: Array[Button] = []
+	for n: Node in game.hud.find_children("*", "Button", true, false):
+		var b := n as Button
+		if b.is_visible_in_tree() and not HoverTip.hint_of(b).is_empty():
+			buttons.append(b)
+	_expect(buttons.size() >= 8, "HUD buttons have hover hints (%d found)" % buttons.size())
+	var actions: Array[String] = ["move_away", "click_world", "undo", "redo", "wheel", "home", "escape",
+		"pause", "save", "load", "other_tool", "build_room", "demolish_room", "press_same"]
+	var vp := get_viewport().get_visible_rect().size
+	var combos := 0
+	for b: Button in buttons:
+		for act: String in actions:
+			QaDriver.current_step = "hint %s then %s" % [b.name, act]
+			if not b.is_visible_in_tree():
+				continue
+			_move(b.get_global_rect().get_center())
+			var t := Time.get_ticks_msec()
+			while Time.get_ticks_msec() - t < 400:
+				await get_tree().process_frame
+			_expect(game.hover_tip.shown_text() == HoverTip.hint_of(b), "Hint shown for %s before %s (shown: \"%s\")" % [b.name, act, game.hover_tip.shown_text()])
+			match act:
+				"move_away": _move(Vector2(vp.x * 0.5, vp.y * 0.45))
+				"click_world": _click(Vector2(vp.x * 0.5, vp.y * 0.45))
+				"undo": _key(KEY_Z, true)
+				"redo": _key(KEY_Y, true)
+				"wheel": _wheel(b.get_global_rect().get_center(), true)
+				"home": _key(KEY_HOME)
+				"escape": _key(KEY_ESCAPE)
+				"pause":
+					game.open_pause_menu()
+					await _frames(2)
+					game.close_all_modals()
+				"save":
+					game.save_to_slot(1)
+					game.close_all_modals()
+				"load":
+					game.saved_revision = game.state.revision
+					if game.store.info(1).valid:
+						game.load_from_slot(1)
+					game.close_all_modals()
+				"other_tool": _press_button(game.hud.tool_buttons["office"])
+				"build_room":
+					_press_button(game.hud.tool_buttons["lobby"])
+					await _frames(1)
+					_click(_cell_screen(40, 0))
+				"demolish_room":
+					_press_button(game.hud.tool_buttons["demolish"])
+					await _frames(1)
+					_click(_cell_screen(40.5, 0))
+				"press_same": _click(b.get_global_rect().get_center())
+			await _frames(3)
+			_move(Vector2(vp.x * 0.5, vp.y * 0.4))
+			await _frames(3)
+			_expect(game.hover_tip.shown_text() == "", "Hint hidden after %s then moving to the world" % act)
+			game.close_all_modals() # Escape may have opened the pause menu
+			await _frames(2)
+			combos += 1
+	var popups := get_tree().root.find_children("*", "Popup", true, false).size()
+	_expect(popups == 0, "No engine Popup windows created (%d found)" % popups)
+	_write_json("hints-report%s.json" % _suffix(), {"buttons": buttons.size(), "combinations": combos, "engine_popups": popups})
 
 
 func _benchmark() -> void:
