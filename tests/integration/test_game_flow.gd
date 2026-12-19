@@ -1,0 +1,321 @@
+## End-to-end tests of the real game scene driven by input events through the viewport.
+extends TestCase
+
+const SAVE_DIR := "user://it_saves"
+const SETTINGS := "user://it_settings.cfg"
+
+var game: GameController
+
+
+func before_each() -> void:
+	_clean()
+	GameController.save_dir_override = SAVE_DIR
+	GameController.settings_path_override = SETTINGS
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(5)
+
+
+func after_each() -> void:
+	if is_instance_valid(game):
+		game.queue_free()
+	await wait_frames(2)
+	GameController.save_dir_override = ""
+	GameController.settings_path_override = ""
+	_clean()
+
+
+func _clean() -> void:
+	var d := DirAccess.open(SAVE_DIR)
+	if d != null:
+		for f: String in d.get_files():
+			d.remove(f)
+	if FileAccess.file_exists(SETTINGS):
+		DirAccess.remove_absolute(SETTINGS)
+
+
+# --- input helpers ----------------------------------------------------------------------------
+
+func _push(e: InputEvent) -> void:
+	tree.root.push_input(e, true)
+
+
+func _click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = pos
+	_push(m)
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.button_index = button
+		e.pressed = pressed
+		_push(e)
+
+
+func _key(code: Key, ctrl: bool = false, shift: bool = false) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = code
+		e.keycode = code
+		e.ctrl_pressed = ctrl
+		e.shift_pressed = shift
+		e.pressed = pressed
+		_push(e)
+
+
+func _cell_screen(bay: float, floor_index: int) -> Vector2:
+	var cam := game.camera
+	var world := Vector2(bay * WorldGrid.BAY_W, -(floor_index + 0.5) * WorldGrid.FLOOR_H)
+	return (world - cam.position) * cam.zoom.x + tree.root.get_visible_rect().size * 0.5
+
+
+func _button(node_name: String) -> Button:
+	return game.find_child(node_name, true, false) as Button
+
+
+func _press(b: Button) -> void:
+	_click(b.get_global_rect().get_center())
+
+
+func _start() -> void:
+	var b := _button("NewGameButton")
+	check(b != null, "main menu has New Game")
+	_press(b)
+	await wait_frames(3)
+	# Frame the lower floors at 100% zoom so world clicks land on known cells.
+	game.camera.set_zoom_level(1.0)
+	game.camera.zoom = Vector2.ONE
+	game.camera.position = Vector2(24 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.0)
+	await wait_frames(2)
+
+
+# --- tests ------------------------------------------------------------------------------------
+
+func test_boots_to_main_menu_with_credit() -> void:
+	check_eq(game.mode, GameController.Mode.MENU, "starts in the main menu")
+	check(not game.hud.visible, "HUD hidden in menu")
+	var credit := game.find_child("Credit", true, false) as Label
+	check(credit != null and credit.text == "Created By Shane BlackbuRn", "credit shown exactly")
+	check(_button("LoadGameButton").disabled, "Load disabled when no saves exist")
+
+
+func test_new_game_and_build_by_clicking() -> void:
+	await _start()
+	check_eq(game.mode, GameController.Mode.PLAYING, "playing after New Game")
+	check_eq(game.state.balance, game.rules.starting_balance, "starting capital")
+	_key(KEY_1)
+	check_eq(game.current_tool, "lobby", "key 1 selects Lobby")
+	_click(_cell_screen(23, 0))
+	await wait_frames(2)
+	check_eq(game.state.room_count(), 1, "click builds a lobby")
+	var lobby := game.state.room_at(23, 0)
+	check(lobby != null and lobby.bay == 20, "lobby centred on the cursor (bays 20-25)")
+	check_eq(game.state.balance, game.rules.starting_balance - 25000, "cost deducted")
+	check(game.view.has_visual(lobby.id), "room is rendered")
+	check(game.is_unsaved(), "marked unsaved")
+
+
+func test_invalid_clicks_change_nothing() -> void:
+	await _start()
+	_key(KEY_3) # office
+	var before := JSON.stringify(SaveCodec.state_to_dict(game.state))
+	_click(_cell_screen(24, 0)) # offices not allowed on the ground floor
+	_click(_cell_screen(24, 1)) # unsupported
+	await wait_frames(2)
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), before, "rejected placements leave state untouched")
+	check(game.hud.toasts.latest_text().begins_with("Unsupported"), "player told why: %s" % game.hud.toasts.latest_text())
+
+
+func test_hud_and_menu_clicks_never_build() -> void:
+	await _start()
+	_key(KEY_1)
+	_click(game.hud.top_bar.get_global_rect().get_center())
+	_click(game.hud.build_bar.get_global_rect().position + Vector2(4, 4))
+	_click(game.hud.info_panel.get_global_rect().get_center())
+	await wait_frames(2)
+	check_eq(game.state.room_count(), 0, "clicks on HUD panels did not build")
+	_key(KEY_Q)
+	_key(KEY_ESCAPE) # no tool active -> pause menu
+	await wait_frames(2)
+	check(game.has_modal(), "Esc opens the pause menu")
+	game.current_tool = "lobby"
+	_click(_cell_screen(23, 0))
+	await wait_frames(2)
+	check_eq(game.state.room_count(), 0, "clicks behind a modal never reach the world")
+	_key(KEY_ESCAPE)
+	await wait_frames(2)
+	check(not game.has_modal(), "Esc closes the pause menu")
+
+
+func test_right_click_cancels_tool() -> void:
+	await _start()
+	_key(KEY_2)
+	check_eq(game.current_tool, "cafe", "cafe tool")
+	_click(_cell_screen(30, 0), MOUSE_BUTTON_RIGHT)
+	check_eq(game.current_tool, Hud.TOOL_SELECT, "right click returns to Select")
+
+
+func test_demolish_undo_redo_via_keyboard() -> void:
+	await _start()
+	_key(KEY_1)
+	_click(_cell_screen(23, 0))
+	_key(KEY_1)
+	_click(_cell_screen(29, 0))
+	_key(KEY_3)
+	_click(_cell_screen(26, 1)) # office spanning both lobbies
+	await wait_frames(2)
+	check_eq(game.state.room_count(), 3, "three rooms")
+	_key(KEY_X)
+	_click(_cell_screen(21, 0))
+	check_eq(game.state.room_count(), 3, "supporting lobby cannot be demolished")
+	_click(_cell_screen(25, 1))
+	check_eq(game.state.room_count(), 2, "office demolished")
+	var after_demolish := game.state.balance
+	check_eq(after_demolish, game.rules.starting_balance - 140000 + 45000, "refund applied")
+	_key(KEY_Z, true)
+	check_eq(game.state.room_count(), 3, "Ctrl+Z restores the office")
+	_key(KEY_Y, true)
+	check_eq(game.state.room_count(), 2, "Ctrl+Y demolishes again")
+	_key(KEY_Z, true)
+	_key(KEY_Z, true, true) # Ctrl+Shift+Z = redo
+	check_eq(game.state.room_count(), 2, "Ctrl+Shift+Z redoes")
+	check(game.hud.redo_button.disabled, "redo button disabled once nothing is left to redo")
+	check(not game.hud.undo_button.disabled, "undo button enabled")
+	check(game.state.verify_integrity().is_empty(), "integrity")
+
+
+func test_select_and_inspect_then_demolish_from_panel() -> void:
+	await _start()
+	_key(KEY_2)
+	_click(_cell_screen(10, 0))
+	_key(KEY_Q)
+	_click(_cell_screen(10, 0))
+	await wait_frames(2)
+	check(game.selected_room_id != -1, "room selected")
+	var demolish_button := _button("InfoDemolishButton")
+	check(demolish_button.visible and not demolish_button.disabled, "demolish button offered")
+	_press(demolish_button)
+	await wait_frames(2)
+	check_eq(game.state.room_count(), 0, "demolished from the info panel")
+	check_eq(game.selected_room_id, -1, "selection cleared")
+
+
+func test_save_close_relaunch_load_restores_exactly() -> void:
+	await _start()
+	game.build_at("lobby", 0, 0)
+	game.build_at("lobby", 6, 0)
+	game.build_at("office", 2, 1)
+	var c := game.build_at("cafe", 20, 0).room
+	game.demolish_room(c.id)
+	var snapshot := JSON.stringify(SaveCodec.state_to_dict(game.state), "", true)
+	check(game.save_to_slot(2), "saved")
+	check(not game.is_unsaved(), "saved state is clean")
+	# "Close and relaunch": free the whole scene and start a new instance.
+	game.queue_free()
+	await wait_frames(2)
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(3)
+	check(not _button("LoadGameButton").disabled, "Load enabled when a save exists")
+	_press(_button("LoadGameButton"))
+	await wait_frames(2)
+	var dialog := game.find_child("LoadDialog", true, false)
+	check(dialog != null, "load dialog opened")
+	var slot2 := dialog.find_child("Slot2", true, false)
+	_press(slot2.find_child("LoadButton", true, false) as Button)
+	await wait_frames(2)
+	check_eq(game.mode, GameController.Mode.PLAYING, "playing after load")
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state), "", true), snapshot, "layout, balance and ledger restored exactly")
+	check_eq(game.view.visual_count(), game.state.room_count(), "all rooms rendered")
+
+
+func test_corrupt_save_fails_safely_and_offers_backup() -> void:
+	await _start()
+	game.build_at("lobby", 0, 0)
+	game.save_to_slot(1)
+	game.build_at("lobby", 6, 0)
+	game.save_to_slot(1) # backup now holds the 1-room save
+	var f := FileAccess.open(game.store.slot_path(1), FileAccess.WRITE)
+	f.store_string("{\"format\":\"rbsb-tower-save\",\"schema")
+	f.close()
+	var before := JSON.stringify(SaveCodec.state_to_dict(game.state))
+	check(not game.load_from_slot(1), "corrupt load reported as failure")
+	await wait_frames(2)
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), before, "current game untouched")
+	var msg := game.find_child("MessageDialog", true, false)
+	check(msg != null, "error dialog shown")
+	var text := ""
+	for l: Node in msg.find_children("*", "Label", true, false):
+		text += (l as Label).text
+	check(text.contains("backup"), "player told a backup exists")
+	game.close_all_modals()
+	check(game.load_from_slot(1, true), "backup loads")
+	check_eq(game.state.room_count(), 1, "backup content restored")
+
+
+func test_unsaved_changes_prompt_before_leaving() -> void:
+	await _start()
+	game.build_at("lobby", 0, 0)
+	game.open_pause_menu()
+	await wait_frames(2)
+	_press(_button("MainMenuButton"))
+	await wait_frames(2)
+	var confirm := game.find_child("ConfirmDialog", true, false)
+	check(confirm != null, "discard confirmation shown")
+	_press(confirm.find_child("CancelButton", true, false) as Button)
+	await wait_frames(2)
+	check_eq(game.mode, GameController.Mode.PLAYING, "cancel keeps playing")
+	check_eq(game.state.room_count(), 1, "nothing lost")
+
+
+func test_camera_zoom_and_reset() -> void:
+	await _start()
+	for i in 40:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_WHEEL_UP
+		e.pressed = true
+		e.position = tree.root.get_visible_rect().size * 0.5
+		_push(e)
+	check_eq(game.camera.target_zoom(), CameraController.MAX_ZOOM, "zoom clamps at maximum")
+	for i in 80:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		e.pressed = true
+		e.position = Vector2(10, 10)
+		_push(e)
+	check_eq(game.camera.target_zoom(), CameraController.MIN_ZOOM, "zoom clamps at minimum")
+	await wait_frames(60)
+	check(game.camera.zoom.x >= CameraController.MIN_ZOOM - 0.001, "actual zoom within range")
+	game.camera.position = Vector2(99999, 99999)
+	game.camera._clamp()
+	var plot := WorldGrid.plot_rect(game.rules.plot_width, game.rules.floor_count)
+	check(plot.grow(2000).has_point(game.camera.position), "camera clamped near the plot")
+	_key(KEY_HOME)
+	await wait_frames(60)
+	check(absf(game.camera.zoom.x - 1.0) < 0.01, "Home resets zoom")
+
+
+func test_settings_dialog_toggles_persist() -> void:
+	game.open_settings()
+	await wait_frames(2)
+	var grid_toggle := game.find_child("ShowconstructiongridToggle", true, false) as CheckButton
+	check(grid_toggle != null, "grid toggle present")
+	var was := game.settings.show_grid
+	_press(grid_toggle)
+	await wait_frames(1)
+	check_eq(game.settings.show_grid, not was, "toggle changes the setting")
+	var reloaded := SettingsStore.new()
+	reloaded.path = SETTINGS
+	reloaded.load_settings()
+	check_eq(reloaded.show_grid, not was, "setting persisted to disk")
+
+
+func test_about_shows_credit_and_version() -> void:
+	game.open_about()
+	await wait_frames(2)
+	var credit := game.find_child("CreditLine", true, false) as Label
+	check(credit != null and credit.text == "Created By Shane BlackbuRn", "About credit exact")
+	var text := ""
+	for l: Node in game.find_child("AboutDialog", true, false).find_children("*", "Label", true, false):
+		text += (l as Label).text
+	check(text.contains("0.1.0"), "version shown")

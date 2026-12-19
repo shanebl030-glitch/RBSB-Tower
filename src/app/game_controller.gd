@@ -1,0 +1,573 @@
+## Application controller: owns the simulation state, history and persistence, connects them
+## to the view and the HUD, and routes player input. Rendering and UI never mutate the
+## simulation directly; every change goes through this controller and TowerState's rules.
+class_name GameController
+extends Node
+
+enum Mode { MENU, PLAYING, FATAL }
+
+## Optional overrides (used by automated tests to isolate files from real player data).
+static var save_dir_override: String = ""
+static var settings_path_override: String = ""
+
+var rules: GameRules
+var settings := SettingsStore.new()
+var store: SaveStore
+var state: TowerState
+var history := ConstructionHistory.new()
+var mode: Mode = Mode.MENU
+
+var world: Node2D
+var view: TowerView
+var camera: CameraController
+var backdrop: Backdrop
+var ui_layer: CanvasLayer
+var hud: Hud
+var modal_host: Control
+
+var current_tool: String = Hud.TOOL_SELECT
+var selected_room_id: int = -1
+var saved_revision: int = 0
+var _right_down: bool = false
+var _right_press_pos: Vector2 = Vector2.ZERO
+var _right_dragged: bool = false
+var _main_menu: Dialogs.MainMenu = null
+
+
+func _ready() -> void:
+	InputSetup.ensure_actions()
+	get_tree().set_auto_accept_quit(false)
+	var qa := QaDriver.requested_scenario()
+	if qa != "":
+		save_dir_override = "user://qa_saves"
+		settings_path_override = "user://qa_settings.cfg"
+		_clear_dir("user://qa_saves")
+	if settings_path_override != "":
+		settings.path = settings_path_override
+	settings.load_settings()
+	rules = GameRules.load_default()
+	_build_scene()
+	if not rules.is_valid():
+		_fatal("The game rules could not be loaded:\n" + "\n".join(rules.errors))
+		return
+	store = SaveStore.new(rules, save_dir_override if save_dir_override != "" else SaveStore.DEFAULT_DIR)
+	hud.setup(rules)
+	_connect_hud()
+	_apply_settings()
+	show_main_menu()
+	if qa != "":
+		var driver := QaDriver.new()
+		driver.name = "QaDriver"
+		driver.game = self
+		add_child(driver)
+
+
+static func _clear_dir(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		return
+	for f: String in d.get_files():
+		d.remove(f)
+
+
+func _build_scene() -> void:
+	get_window().min_size = Vector2i(1024, 720)
+	backdrop = Backdrop.new()
+	add_child(backdrop)
+	world = Node2D.new()
+	world.name = "World"
+	add_child(world)
+	view = TowerView.new()
+	view.name = "TowerView"
+	world.add_child(view)
+	camera = CameraController.new()
+	camera.name = "Camera"
+	world.add_child(camera)
+	camera.make_current()
+	view.camera = camera
+	backdrop.camera = camera
+	ui_layer = CanvasLayer.new()
+	ui_layer.layer = 10
+	add_child(ui_layer)
+	var root := Control.new()
+	root.name = "UiRoot"
+	root.theme = UiTheme.build()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui_layer.add_child(root)
+	hud = Hud.new()
+	hud.name = "Hud"
+	root.add_child(hud)
+	modal_host = Control.new()
+	modal_host.name = "Modals"
+	modal_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	modal_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(modal_host)
+
+
+func _connect_hud() -> void:
+	hud.tool_selected.connect(set_tool)
+	hud.undo_pressed.connect(undo)
+	hud.redo_pressed.connect(redo)
+	hud.save_pressed.connect(open_save_dialog)
+	hud.menu_pressed.connect(open_pause_menu)
+	hud.budget_toggled.connect(toggle_budget)
+	hud.demolish_selected_pressed.connect(func() -> void:
+		if selected_room_id != -1:
+			demolish_room(selected_room_id))
+
+
+# --- game lifecycle ---------------------------------------------------------------------------
+
+func show_main_menu() -> void:
+	mode = Mode.MENU
+	close_all_modals()
+	hud.visible = false
+	view.preview.hide_preview()
+	view.ground.building_mode = false
+	_bind_state(ShowcaseLayout.build(rules), false)
+	camera.input_enabled = false
+	camera.configure(WorldGrid.plot_rect(rules.plot_width, rules.floor_count))
+	camera.position = Vector2(rules.plot_width * WorldGrid.BAY_W * 0.5, -WorldGrid.FLOOR_H * 4.5)
+	camera.set_zoom_level(0.9)
+	_main_menu = Dialogs.MainMenu.new(_has_any_save())
+	_main_menu.new_game.connect(start_new_game)
+	_main_menu.load_game.connect(open_load_dialog)
+	_main_menu.settings.connect(open_settings)
+	_main_menu.controls.connect(open_help)
+	_main_menu.about.connect(open_about)
+	_main_menu.quit.connect(request_quit)
+	_main_menu.open_in(modal_host)
+
+
+func start_new_game() -> void:
+	_confirm_discard(func() -> void:
+		var fresh := TowerState.new(rules)
+		_begin_play(fresh)
+		hud.toast("New game: %s starting capital. Build a Lobby on the ground floor first." % Money.format(rules.starting_balance), ToastStack.Kind.INFO))
+
+
+func _begin_play(p_state: TowerState) -> void:
+	close_all_modals()
+	_main_menu = null
+	history.clear()
+	_bind_state(p_state, true)
+	saved_revision = state.revision
+	mode = Mode.PLAYING
+	hud.visible = true
+	camera.input_enabled = true
+	camera.configure(WorldGrid.plot_rect(rules.plot_width, rules.floor_count))
+	selected_room_id = -1
+	set_tool(Hud.TOOL_SELECT)
+	_refresh_hud()
+
+
+func _bind_state(p_state: TowerState, playing: bool) -> void:
+	if state != null and state.changed.is_connected(_on_state_changed):
+		state.changed.disconnect(_on_state_changed)
+	state = p_state
+	view.effects_enabled = playing
+	view.bind(state)
+	if playing:
+		state.changed.connect(_on_state_changed)
+
+
+func _on_state_changed() -> void:
+	if selected_room_id != -1 and state.get_room(selected_room_id) == null:
+		selected_room_id = -1
+		set_tool(current_tool)
+	_refresh_hud()
+
+
+func is_unsaved() -> bool:
+	return mode == Mode.PLAYING and state != null and state.revision != saved_revision
+
+
+func _refresh_hud() -> void:
+	if mode != Mode.PLAYING:
+		return
+	hud.update_money(state)
+	hud.set_history(history.can_undo(), history.can_redo())
+	hud.set_unsaved(is_unsaved())
+	if selected_room_id != -1:
+		hud.show_room_info(state, state.get_room(selected_room_id))
+
+
+# --- tools and actions ------------------------------------------------------------------------
+
+func set_tool(tool_id: String) -> void:
+	if tool_id != Hud.TOOL_SELECT and tool_id != Hud.TOOL_DEMOLISH and not rules.has_type(tool_id):
+		return
+	current_tool = tool_id
+	if tool_id != Hud.TOOL_SELECT:
+		selected_room_id = -1
+	hud.set_active_tool(tool_id)
+	if tool_id == Hud.TOOL_SELECT and selected_room_id != -1 and state.get_room(selected_room_id) != null:
+		hud.show_room_info(state, state.get_room(selected_room_id))
+	view.ground.building_mode = rules.has_type(tool_id)
+	view.preview.hide_preview()
+
+
+func build_at(type_id: String, bay: int, floor_index: int) -> ActionResult:
+	var result := history.build(state, type_id, bay, floor_index)
+	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
+	return result
+
+
+func demolish_room(room_id: int) -> ActionResult:
+	var result := history.demolish(state, room_id)
+	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
+	return result
+
+
+func undo() -> void:
+	if mode != Mode.PLAYING:
+		return
+	var r := history.undo(state)
+	hud.toast(r.message, ToastStack.Kind.INFO if r.is_ok() else ToastStack.Kind.WARNING)
+	_refresh_hud()
+
+
+func redo() -> void:
+	if mode != Mode.PLAYING:
+		return
+	var r := history.redo(state)
+	hud.toast(r.message, ToastStack.Kind.INFO if r.is_ok() else ToastStack.Kind.WARNING)
+	_refresh_hud()
+
+
+func toggle_budget() -> void:
+	hud.budget_panel.visible = not hud.budget_panel.visible
+	if hud.budget_panel.visible:
+		hud.budget_panel.refresh(state)
+
+
+# --- saving and loading -----------------------------------------------------------------------
+
+func _has_any_save() -> bool:
+	for slot in range(1, SaveStore.SLOT_COUNT + 1):
+		if FileAccess.file_exists(store.slot_path(slot)) or FileAccess.file_exists(store.backup_path(slot)):
+			return true
+	return false
+
+
+func _slot_infos() -> Array[SaveStore.SlotInfo]:
+	var infos: Array[SaveStore.SlotInfo] = []
+	for slot in range(1, SaveStore.SLOT_COUNT + 1):
+		infos.append(store.info(slot))
+	return infos
+
+
+func open_save_dialog() -> void:
+	if mode != Mode.PLAYING:
+		return
+	var d := Dialogs.SaveLoadDialog.new(true, _slot_infos(), store.absolute_dir())
+	d.slot_chosen.connect(func(slot: int, _backup: bool) -> void:
+		if FileAccess.file_exists(store.slot_path(slot)):
+			var c := Dialogs.ConfirmDialog.new("Overwrite slot %d?" % slot,
+					"The current save in slot %d will be replaced. It is kept as this slot's backup, which replaces any older backup." % slot,
+					"Overwrite")
+			c.confirmed.connect(func() -> void: save_to_slot(slot, d))
+			c.open_in(modal_host)
+		else:
+			save_to_slot(slot, d))
+	d.open_in(modal_host)
+
+
+func save_to_slot(slot: int, dialog: ModalDialog = null) -> bool:
+	var result := store.save_slot(slot, state)
+	if result.ok:
+		saved_revision = state.revision
+		if dialog != null:
+			dialog.close()
+		hud.toast("Game saved to slot %d." % slot, ToastStack.Kind.SUCCESS)
+		_refresh_hud()
+		return true
+	Dialogs.MessageDialog.new("Save failed", result.error).open_in(modal_host)
+	return false
+
+
+func open_load_dialog() -> void:
+	_confirm_discard(func() -> void:
+		var d := Dialogs.SaveLoadDialog.new(false, _slot_infos(), store.absolute_dir())
+		d.slot_chosen.connect(func(slot: int, use_backup: bool) -> void: load_from_slot(slot, use_backup))
+		d.open_in(modal_host))
+
+
+func load_from_slot(slot: int, use_backup: bool = false) -> bool:
+	var result := store.load_slot(slot, use_backup)
+	if not result.ok:
+		var message := result.error
+		if not use_backup and store.load_slot(slot, true).ok:
+			message += "\n\nA backup of the previous save in this slot is available: choose \"Load backup\"."
+		Dialogs.MessageDialog.new("Could not load the save", message).open_in(modal_host)
+		return false
+	_begin_play(result.state)
+	hud.toast("Loaded %s of slot %d." % ["the backup" if use_backup else "the save", slot], ToastStack.Kind.SUCCESS)
+	return true
+
+
+# --- menus ------------------------------------------------------------------------------------
+
+func open_pause_menu() -> void:
+	if mode != Mode.PLAYING or has_modal():
+		return
+	view.preview.hide_preview()
+	hud.hide_cursor_tip()
+	var m := Dialogs.PauseMenu.new()
+	m.resume.connect(m.close)
+	m.save_game.connect(func() -> void:
+		m.close()
+		open_save_dialog())
+	m.load_game.connect(func() -> void:
+		m.close()
+		open_load_dialog())
+	m.settings.connect(open_settings)
+	m.controls.connect(open_help)
+	m.about.connect(open_about)
+	m.main_menu.connect(func() -> void: _confirm_discard(show_main_menu))
+	m.quit.connect(request_quit)
+	m.open_in(modal_host)
+
+
+func open_settings() -> void:
+	var d := Dialogs.SettingsDialog.new(settings)
+	d.changed.connect(func() -> void:
+		_apply_settings()
+		settings.save_settings())
+	d.open_in(modal_host)
+
+
+func open_help() -> void:
+	Dialogs.HelpDialog.new().open_in(modal_host)
+
+
+func open_about() -> void:
+	Dialogs.AboutDialog.new().open_in(modal_host)
+
+
+func has_modal() -> bool:
+	for c: Node in modal_host.get_children():
+		if not c.is_queued_for_deletion():
+			return true
+	return false
+
+
+func top_modal() -> ModalDialog:
+	for i in range(modal_host.get_child_count() - 1, -1, -1):
+		var c := modal_host.get_child(i)
+		if not c.is_queued_for_deletion():
+			return c as ModalDialog
+	return null
+
+
+func close_all_modals() -> void:
+	for c: Node in modal_host.get_children():
+		modal_host.remove_child(c)
+		c.queue_free()
+
+
+## Runs `action` immediately, or after the player confirms discarding unsaved changes.
+func _confirm_discard(action: Callable) -> void:
+	if not is_unsaved():
+		action.call()
+		return
+	var c := Dialogs.ConfirmDialog.new("Discard unsaved changes?",
+			"Your tower has changes that have not been saved. They will be lost.", "Discard changes", "Keep playing", true)
+	c.confirmed.connect(action)
+	c.open_in(modal_host)
+
+
+func request_quit() -> void:
+	_confirm_discard(func() -> void:
+		settings.save_settings()
+		get_tree().quit())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if mode == Mode.FATAL or not is_unsaved():
+			settings.save_settings()
+			get_tree().quit()
+		else:
+			request_quit()
+
+
+func _fatal(message: String) -> void:
+	mode = Mode.FATAL
+	hud.visible = false
+	push_error(message)
+	var d := Dialogs.MessageDialog.new("RBSB-Tower cannot start", message)
+	d.escape_closes = false
+	d.closed.connect(func() -> void: get_tree().quit(1))
+	d.open_in(modal_host)
+
+
+func _apply_settings() -> void:
+	var want_full := settings.fullscreen
+	var is_full := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	if want_full != is_full and DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if want_full else DisplayServer.WINDOW_MODE_WINDOWED)
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
+	view.ground.show_grid = settings.show_grid
+	hud.set_fps_visible(settings.show_fps)
+
+
+func toggle_fullscreen() -> void:
+	settings.fullscreen = not settings.fullscreen
+	_apply_settings()
+	settings.save_settings()
+
+
+# --- input ------------------------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("toggle_fullscreen"):
+		toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+		return
+	if mode != Mode.PLAYING or has_modal():
+		return
+	if camera.handle_input(event):
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton:
+		_handle_mouse_button(event as InputEventMouseButton)
+	elif event is InputEventMouseMotion and _right_down:
+		var mm := event as InputEventMouseMotion
+		if not _right_dragged and mm.position.distance_to(_right_press_pos) > 5.0:
+			_right_dragged = true
+		if _right_dragged:
+			camera.position -= mm.relative / camera.zoom.x
+			camera._clamp()
+	elif event is InputEventKey and event.is_pressed() and not event.is_echo():
+		_handle_key(event)
+
+
+func _handle_mouse_button(mb: InputEventMouseButton) -> void:
+	if mb.button_index == MOUSE_BUTTON_RIGHT:
+		if mb.pressed:
+			_right_down = true
+			_right_dragged = false
+			_right_press_pos = mb.position
+		else:
+			_right_down = false
+			if not _right_dragged:
+				set_tool(Hud.TOOL_SELECT)
+		get_viewport().set_input_as_handled()
+		return
+	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		return
+	if hud.is_pointer_over_ui(mb.position):
+		return
+	get_viewport().set_input_as_handled()
+	click_world(camera.screen_to_world(mb.position))
+
+
+## Performs the current tool's action at a world position (also used by automated tests).
+func click_world(world_pos: Vector2) -> void:
+	var cell := WorldGrid.cell_at(world_pos)
+	if rules.has_type(current_tool):
+		var t := rules.get_type(current_tool)
+		build_at(current_tool, WorldGrid.placement_bay(world_pos, t.width_bays), cell.y)
+	elif current_tool == Hud.TOOL_DEMOLISH:
+		var room := state.room_at(cell.x, cell.y)
+		if room == null:
+			hud.toast("There is no room there to demolish.", ToastStack.Kind.WARNING)
+		else:
+			demolish_room(room.id)
+	else:
+		var room := state.room_at(cell.x, cell.y)
+		selected_room_id = room.id if room != null else -1
+		if room != null:
+			hud.show_room_info(state, room)
+		else:
+			set_tool(Hud.TOOL_SELECT)
+
+
+func _handle_key(event: InputEvent) -> void:
+	var handled := true
+	if event.is_action_pressed("redo", false, true):
+		redo()
+	elif event.is_action_pressed("undo", false, true):
+		undo()
+	elif event.is_action_pressed("save_game", false, true):
+		open_save_dialog()
+	elif event.is_action_pressed("load_game", false, true):
+		open_load_dialog()
+	elif event.is_action_pressed("cancel"):
+		if current_tool != Hud.TOOL_SELECT or selected_room_id != -1:
+			selected_room_id = -1
+			set_tool(Hud.TOOL_SELECT)
+		else:
+			open_pause_menu()
+	elif event.is_action_pressed("tool_select"):
+		set_tool(Hud.TOOL_SELECT)
+	elif event.is_action_pressed("tool_demolish"):
+		set_tool(Hud.TOOL_DEMOLISH)
+	elif event.is_action_pressed("toggle_budget"):
+		toggle_budget()
+	elif event.is_action_pressed("toggle_grid"):
+		settings.show_grid = not settings.show_grid
+		_apply_settings()
+		settings.save_settings()
+	elif event.is_action_pressed("show_help"):
+		open_help()
+	elif event.is_action_pressed("reset_view"):
+		camera.reset_view()
+	elif event.is_action_pressed("zoom_in"):
+		camera.zoom_by(CameraController.ZOOM_STEP, get_viewport().get_visible_rect().size * 0.5)
+	elif event.is_action_pressed("zoom_out"):
+		camera.zoom_by(1.0 / CameraController.ZOOM_STEP, get_viewport().get_visible_rect().size * 0.5)
+	else:
+		handled = false
+		var ids := rules.type_ids()
+		for i in mini(ids.size(), 4):
+			if event.is_action_pressed("tool_%d" % (i + 1)):
+				set_tool(ids[i])
+				handled = true
+				break
+	if handled:
+		get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	if mode != Mode.PLAYING:
+		return
+	_update_hover(get_viewport().get_mouse_position())
+
+
+func _update_hover(screen_pos: Vector2) -> void:
+	var vp := get_viewport().get_visible_rect()
+	var world_pos := camera.screen_to_world(screen_pos)
+	var cell := WorldGrid.cell_at(world_pos)
+	var inside := cell.x >= 0 and cell.x < rules.plot_width and cell.y >= 0 and cell.y < rules.floor_count
+	hud.set_cursor_cell(cell, inside, camera.zoom.x)
+	if has_modal() or not vp.has_point(screen_pos) or hud.is_pointer_over_ui(screen_pos) or camera.is_dragging() or _right_dragged:
+		view.preview.hide_preview()
+		hud.hide_cursor_tip()
+		return
+	if rules.has_type(current_tool):
+		var t := rules.get_type(current_tool)
+		var bay := WorldGrid.placement_bay(world_pos, t.width_bays)
+		var check := state.check_build(current_tool, bay, cell.y)
+		view.preview.show_build(current_tool, bay, cell.y, t.width_bays, check.is_ok())
+		if check.is_ok():
+			hud.show_cursor_tip(screen_pos, "%s  %s\nBalance after: %s" % [t.display_name, Money.format(-t.cost), Money.format(state.balance - t.cost)], true)
+		else:
+			hud.show_cursor_tip(screen_pos, check.message, false)
+		return
+	var room := state.room_at(cell.x, cell.y)
+	if room == null:
+		view.preview.hide_preview()
+		hud.hide_cursor_tip()
+		return
+	var rect := WorldGrid.room_rect(room.bay, room.floor_index, room.width)
+	if current_tool == Hud.TOOL_DEMOLISH:
+		var check := state.check_demolish(room.id)
+		view.preview.show_target(rect, check.is_ok(), true)
+		hud.show_cursor_tip(screen_pos, check.message, check.is_ok())
+	else:
+		view.preview.show_target(rect, true, false)
+		hud.hide_cursor_tip()

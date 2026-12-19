@@ -1,0 +1,426 @@
+## Procedural, original artwork for each room type, drawn in room-local coordinates
+## (origin = top-left of the storey, size = room width x WorldGrid.FLOOR_H).
+##
+## `draw_static` renders the cached interior; `draw_animated` renders the few moving details
+## (redrawn only while the room is on screen). Per-room variation comes from a deterministic
+## RNG so the same room always looks the same, including after loading a save.
+class_name RoomArt
+extends RefCounted
+
+const H := WorldGrid.FLOOR_H
+const SLAB := WorldGrid.SLAB
+const FLOOR_Y := H - SLAB # top of the floor slab (where furniture stands)
+const CEIL := 6.0
+
+const SLAB_COLOR := Color("4a4f57")
+const SLAB_EDGE := Color("6b717a")
+const CEILING_COLOR := Color("2d3138")
+const FRAME := Color("1d232b")
+
+const ACCENTS: Array[Color] = [Color("e8a33d"), Color("3cb4a4"), Color("d9654f"), Color("6c8ed8"), Color("9fbf5a"), Color("c77dba")]
+
+
+static func draw_static(ci: CanvasItem, type_id: String, size: Vector2, rng: RandomNumberGenerator) -> void:
+	match type_id:
+		"lobby":
+			_lobby(ci, size, rng)
+		"cafe":
+			_cafe(ci, size, rng)
+		"office":
+			_office(ci, size, rng)
+		"apartment":
+			_apartment(ci, size, rng)
+		_:
+			Paint.vgrad(ci, Rect2(Vector2.ZERO, size), Color("777777"), Color("555555"))
+	_shell(ci, size)
+
+
+static func draw_animated(ci: CanvasItem, type_id: String, size: Vector2, seed_value: int, t: float) -> void:
+	match type_id:
+		"lobby":
+			_lobby_anim(ci, size, seed_value, t)
+		"cafe":
+			_cafe_anim(ci, size, seed_value, t)
+		"office":
+			_office_anim(ci, size, seed_value, t)
+		"apartment":
+			_apartment_anim(ci, size, seed_value, t)
+
+
+# --- shared structure -------------------------------------------------------------------------
+
+## Slab, ceiling, glazing and frame common to every room.
+static func _shell(ci: CanvasItem, s: Vector2) -> void:
+	# Ceiling band.
+	Paint.vgrad(ci, Rect2(0, 0, s.x, CEIL), CEILING_COLOR, CEILING_COLOR.lightened(0.08))
+	# Floor slab with a lit top edge.
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y, s.x, SLAB), SLAB_COLOR, SLAB_COLOR.darkened(0.35))
+	ci.draw_line(Vector2(0, FLOOR_Y + 0.5), Vector2(s.x, FLOOR_Y + 0.5), SLAB_EDGE, 1.0)
+	# Glass curtain wall: faint tint plus diagonal reflections, mullions every two bays.
+	ci.draw_rect(Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color(0.62, 0.82, 0.95, 0.05))
+	var step := 150.0
+	var x := -40.0
+	while x < s.x:
+		ci.draw_colored_polygon(PackedVector2Array([Vector2(x + 30, CEIL), Vector2(x + 52, CEIL),
+			Vector2(x + 22, FLOOR_Y), Vector2(x + 0, FLOOR_Y)]), Color(1, 1, 1, 0.045))
+		ci.draw_colored_polygon(PackedVector2Array([Vector2(x + 60, CEIL), Vector2(x + 66, CEIL),
+			Vector2(x + 36, FLOOR_Y), Vector2(x + 30, FLOOR_Y)]), Color(1, 1, 1, 0.035))
+		x += step
+	var bx := WorldGrid.BAY_W * 2.0
+	while bx < s.x - 1.0:
+		ci.draw_line(Vector2(bx, CEIL), Vector2(bx, FLOOR_Y), Color(0.85, 0.92, 1.0, 0.13), 1.0)
+		bx += WorldGrid.BAY_W * 2.0
+	ci.draw_line(Vector2(0, CEIL + 0.5), Vector2(s.x, CEIL + 0.5), Color(0.9, 0.95, 1.0, 0.18), 1.0)
+	# Party walls at both ends.
+	ci.draw_rect(Rect2(0, 0, 2, FLOOR_Y), FRAME)
+	ci.draw_rect(Rect2(s.x - 2, 0, 2, FLOOR_Y), FRAME)
+
+
+static func _ceiling_lights(ci: CanvasItem, s: Vector2, spacing: float, color: Color, cone_alpha: float, pendant: bool) -> void:
+	var count := maxi(1, int(s.x / spacing))
+	var gap := s.x / count
+	for i in count:
+		var cx := gap * (i + 0.5)
+		if pendant:
+			ci.draw_line(Vector2(cx, CEIL), Vector2(cx, CEIL + 12), Color("1b1b1b"), 1.0)
+			ci.draw_colored_polygon(PackedVector2Array([Vector2(cx - 5, CEIL + 18), Vector2(cx + 5, CEIL + 18), Vector2(cx + 3, CEIL + 12), Vector2(cx - 3, CEIL + 12)]), Color("22262b"))
+			Paint.glow(ci, Vector2(cx, CEIL + 19), Vector2(9, 4), Color(color, 0.55), 12)
+			Paint.light_cone(ci, Vector2(cx, CEIL + 18), 10, 46, FLOOR_Y - CEIL - 18, Color(color, cone_alpha))
+		else:
+			ci.draw_rect(Rect2(cx - 10, CEIL, 20, 2), color.lightened(0.4))
+			Paint.light_cone(ci, Vector2(cx, CEIL + 2), 20, 56, FLOOR_Y - CEIL - 2, Color(color, cone_alpha))
+
+
+static func _plant(ci: CanvasItem, base: Vector2, height: float, rng: RandomNumberGenerator, pot: Color = Color("e6e1d8")) -> void:
+	var pot_w := height * 0.32
+	ci.draw_colored_polygon(PackedVector2Array([base + Vector2(-pot_w * 0.5, -height * 0.28), base + Vector2(pot_w * 0.5, -height * 0.28),
+		base + Vector2(pot_w * 0.38, 0), base + Vector2(-pot_w * 0.38, 0)]), pot)
+	ci.draw_line(base + Vector2(-pot_w * 0.5, -height * 0.28), base + Vector2(pot_w * 0.5, -height * 0.28), pot.darkened(0.2), 1.0)
+	var green := Color("3f7d4a").lerp(Color("5b9a3c"), rng.randf())
+	ci.draw_line(base + Vector2(0, -height * 0.28), base + Vector2(0, -height * 0.6), Color("4a3a28"), 1.5)
+	Paint.leaf_cluster(ci, base + Vector2(0, -height * 0.45), height * 0.4, green, rng)
+
+
+static func _chair_side(ci: CanvasItem, base: Vector2, facing: float, color: Color) -> void:
+	# Simple side-view chair; facing = 1 (back on the left) or -1.
+	var back_x := base.x - 6 * facing
+	ci.draw_line(Vector2(back_x, base.y - 26), Vector2(back_x, base.y), color.darkened(0.3), 2.0)
+	ci.draw_rect(Rect2(minf(back_x, back_x + 12 * facing), base.y - 13, 12, 3), color)
+	ci.draw_line(Vector2(back_x + 11 * facing, base.y - 11), Vector2(back_x + 11 * facing, base.y), color.darkened(0.3), 1.5)
+
+
+# --- lobby ------------------------------------------------------------------------------------
+
+static func _lobby(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> void:
+	# Warm stone back wall with fine coursing.
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("e2d6c1"), Color("c9b89b"))
+	var y := CEIL + 14.0
+	while y < FLOOR_Y - 4:
+		ci.draw_line(Vector2(2, y), Vector2(s.x - 2, y), Color(0.55, 0.45, 0.32, 0.12), 1.0)
+		y += 14.0
+	# Timber feature wall with vertical slats behind the reception.
+	var feature := Rect2(s.x * 0.42, CEIL + 8, s.x * 0.36, FLOOR_Y - CEIL - 8)
+	Paint.vgrad(ci, feature, Color("9a6a43"), Color("7a5133"))
+	var sx := feature.position.x + 3
+	while sx < feature.end.x - 2:
+		ci.draw_line(Vector2(sx, feature.position.y + 2), Vector2(sx, feature.end.y), Color(0, 0, 0, 0.18), 1.0)
+		sx += 5
+	# Abstract tower emblem (original mark).
+	var ec := Vector2(feature.get_center().x, feature.position.y + 22)
+	ci.draw_rect(Rect2(ec.x - 9, ec.y - 12, 6, 22), Color("f3e7cf"))
+	ci.draw_rect(Rect2(ec.x - 2, ec.y - 18, 6, 28), Color("f3c66b"))
+	ci.draw_rect(Rect2(ec.x + 5, ec.y - 7, 6, 17), Color("f3e7cf"))
+	# Polished stone floor band with reflections.
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 3, s.x, 3), Color("50555e"), Color("3a3e45"))
+	# Entrance: glazed revolving door (drum, canopy and floor ring). Wings animate.
+	var dc := Vector2(30, FLOOR_Y)
+	var drum := Rect2(dc.x - 20, FLOOR_Y - 60, 40, 60)
+	ci.draw_rect(drum, Color(0.7, 0.86, 0.95, 0.28))
+	ci.draw_line(Vector2(drum.position.x, drum.position.y), Vector2(drum.position.x, FLOOR_Y), Color("8a939d"), 2.0)
+	ci.draw_line(Vector2(drum.end.x, drum.position.y), Vector2(drum.end.x, FLOOR_Y), Color("8a939d"), 2.0)
+	Paint.box(ci, Rect2(drum.position.x - 5, drum.position.y - 7, drum.size.x + 10, 8), Color("2a3038"), 3)
+	ci.draw_rect(Rect2(drum.position.x - 3, drum.position.y - 3, drum.size.x + 6, 1), Color("d8a24a"))
+	ci.draw_rect(Rect2(drum.position.x - 4, FLOOR_Y - 2, drum.size.x + 8, 2), Color("8a939d"))
+	ci.draw_line(Vector2(dc.x, drum.position.y), Vector2(dc.x, FLOOR_Y), Color("5b636c"), 1.5)
+	# Entrance mat.
+	ci.draw_rect(Rect2(drum.end.x + 4, FLOOR_Y - 1.5, 26, 1.5), Color("2f3338"))
+	# Reception desk.
+	var desk := Rect2(feature.get_center().x - 34, FLOOR_Y - 24, 68, 24)
+	Paint.box(ci, desk, Color("f2efe9"), 2)
+	ci.draw_rect(Rect2(desk.position.x - 2, desk.position.y - 3, desk.size.x + 4, 3), Color("2f3338"))
+	ci.draw_rect(Rect2(desk.position.x + 6, desk.position.y + 9, desk.size.x - 12, 2), Color("d8a24a"))
+	ci.draw_rect(Rect2(desk.position.x + 40, desk.position.y - 13, 14, 10), Color("1f2329"))
+	# Waiting bench and planters.
+	var bench_x := s.x * 0.82
+	ci.draw_rect(Rect2(bench_x - 18, FLOOR_Y - 13, 36, 5), Color("2f3338"))
+	ci.draw_rect(Rect2(bench_x - 16, FLOOR_Y - 8, 2, 8), Color("2f3338"))
+	ci.draw_rect(Rect2(bench_x + 14, FLOOR_Y - 8, 2, 8), Color("2f3338"))
+	_plant(ci, Vector2(s.x * 0.31, FLOOR_Y), 44, rng, Color("3b3f46"))
+	_plant(ci, Vector2(s.x - 12, FLOOR_Y), 36, rng, Color("3b3f46"))
+	_ceiling_lights(ci, s, 64, Color("ffe2a8"), 0.16, true)
+
+
+static func _lobby_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) -> void:
+	# Revolving door wings seen from the side: four panels at 90 degrees projected onto x.
+	var dc := Vector2(30, FLOOR_Y)
+	var angle := t * 0.9 + seed_value * 0.01
+	for k in 4:
+		var a := angle + k * PI * 0.5
+		var x := dc.x + cos(a) * 18.0
+		var depth := sin(a) # > 0: front half
+		var col := Color(0.92, 0.97, 1.0, 0.55) if depth > 0.0 else Color(0.55, 0.65, 0.72, 0.35)
+		ci.draw_line(Vector2(x, FLOOR_Y - 58), Vector2(x, FLOOR_Y - 2), col, 2.0 if depth > 0.0 else 1.2)
+		if depth > 0.0:
+			ci.draw_rect(Rect2(minf(x, dc.x), FLOOR_Y - 58, absf(x - dc.x), 56), Color(1, 1, 1, 0.05))
+	# Slow sheen travelling across the polished floor.
+	var phase := fposmod(t * 0.12 + (seed_value % 97) / 97.0, 1.0)
+	var sx := -60.0 + phase * (s.x + 120.0)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(sx, FLOOR_Y - 3), Vector2(sx + 26, FLOOR_Y - 3),
+		Vector2(sx + 18, FLOOR_Y), Vector2(sx - 8, FLOOR_Y)]), Color(1, 1, 1, 0.22))
+	# Reception screen glow.
+	var desk_cx := s.x * 0.42 + s.x * 0.18
+	var g := 0.5 + 0.2 * sin(t * 1.7 + seed_value)
+	ci.draw_rect(Rect2(desk_cx + 7, FLOOR_Y - 36, 12, 8), Color(0.45, 0.8, 1.0, g))
+
+
+# --- café -------------------------------------------------------------------------------------
+
+static func _cafe(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> void:
+	var wall_top := Color("efe2cc")
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), wall_top, Color("e3d1b3"))
+	# Timber wainscot.
+	var wain := Rect2(0, FLOOR_Y - 30, s.x, 30)
+	Paint.vgrad(ci, wain, Color("8d5b3a"), Color("6f442a"))
+	var px := 6.0
+	while px < s.x:
+		ci.draw_line(Vector2(px, wain.position.y), Vector2(px, wain.end.y), Color(0, 0, 0, 0.15), 1.0)
+		px += 12.0
+	ci.draw_rect(Rect2(0, wain.position.y - 2, s.x, 2), Color("5a3622"))
+	# Menu board.
+	var board := Rect2(s.x * 0.55, CEIL + 10, s.x * 0.34, 30)
+	Paint.box(ci, board, Color("2f3a34"), 2, Color("6f442a"), 2)
+	for i in 4:
+		var lw := board.size.x * rng.randf_range(0.35, 0.7)
+		ci.draw_line(board.position + Vector2(6, 8 + i * 6), board.position + Vector2(6 + lw, 8 + i * 6), Color(0.95, 0.93, 0.85, 0.7), 1.0)
+		ci.draw_line(board.position + Vector2(board.size.x - 14, 8 + i * 6), board.position + Vector2(board.size.x - 6, 8 + i * 6), Color("f3c66b"), 1.0)
+	# Counter with marble top, espresso machine and pastry case.
+	var counter := Rect2(s.x * 0.52, FLOOR_Y - 26, s.x * 0.44, 26)
+	Paint.vgrad(ci, counter, Color("4a3021"), Color("38241a"))
+	ci.draw_rect(Rect2(counter.position.x - 2, counter.position.y - 3, counter.size.x + 4, 3), Color("ece9e4"))
+	var machine := Rect2(counter.position.x + 6, counter.position.y - 17, 18, 14)
+	Paint.box(ci, machine, Color("b9c0c7"), 2)
+	ci.draw_rect(Rect2(machine.position.x + 3, machine.position.y + 3, 12, 3), Color("2a2f35"))
+	ci.draw_rect(Rect2(machine.position.x + 6, machine.end.y, 2, 3), Color("2a2f35"))
+	var case_r := Rect2(counter.end.x - 30, counter.position.y - 14, 26, 11)
+	ci.draw_rect(case_r, Color(0.8, 0.92, 1.0, 0.35))
+	ci.draw_rect(case_r, Color("d9dde2"), false, 1.0)
+	for i in 5:
+		ci.draw_circle(Vector2(case_r.position.x + 4 + i * 4.5, case_r.end.y - 3), 1.8, ACCENTS[rng.randi() % ACCENTS.size()].lightened(0.2), true, -1.0, true)
+	# Tables and chairs.
+	var tables := maxi(1, int((s.x * 0.5) / 44.0))
+	for i in tables:
+		var tx := 22.0 + i * 44.0
+		ci.draw_line(Vector2(tx, FLOOR_Y - 18), Vector2(tx, FLOOR_Y), Color("2b2b2b"), 1.5)
+		ci.draw_rect(Rect2(tx - 9, FLOOR_Y - 20, 18, 2.5), Color("d8cfc2"))
+		ci.draw_rect(Rect2(tx - 4, FLOOR_Y - 1, 8, 1), Color("2b2b2b"))
+		_chair_side(ci, Vector2(tx - 14, FLOOR_Y), 1.0, Color("355e5a"))
+		_chair_side(ci, Vector2(tx + 14, FLOOR_Y), -1.0, Color("355e5a"))
+		ci.draw_rect(Rect2(tx - 3, FLOOR_Y - 24, 5, 4), Color("f4f1ec"))
+	_plant(ci, Vector2(s.x * 0.47, FLOOR_Y - 30), 22, rng, Color("c9734f"))
+	_ceiling_lights(ci, s, 46, Color("ffc982"), 0.2, true)
+
+
+static func _cafe_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) -> void:
+	var machine_x := s.x * 0.52 + 13.0
+	var top_y := FLOOR_Y - 26 - 18
+	_steam(ci, Vector2(machine_x, top_y), t, seed_value, 16.0)
+	var tables := maxi(1, int((s.x * 0.5) / 44.0))
+	for i in tables:
+		_steam(ci, Vector2(22.0 + i * 44.0 - 0.5, FLOOR_Y - 25), t + i * 0.7, seed_value + i, 10.0)
+
+
+static func _steam(ci: CanvasItem, origin: Vector2, t: float, seed_value: int, height: float) -> void:
+	for k in 2:
+		var pts := PackedVector2Array()
+		var phase := t * 1.6 + k * 2.1 + seed_value * 0.37
+		for j in 7:
+			var f := j / 6.0
+			pts.append(origin + Vector2(sin(phase + f * 5.0) * 2.0 + k * 2.0 - 1.0, -f * height))
+		ci.draw_polyline(pts, Color(1, 1, 1, 0.28 + 0.12 * sin(phase)), 1.2, true)
+
+
+# --- office -----------------------------------------------------------------------------------
+
+static func _office(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> void:
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("e3e8ec"), Color("cdd5dc"))
+	var accent := ACCENTS[rng.randi() % ACCENTS.size()]
+	# Accent wall stripe with company-neutral graphic.
+	ci.draw_rect(Rect2(0, CEIL + 18, s.x * 0.62, 3), Color(accent, 0.65))
+	# Carpet.
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 3, s.x, 3), Color("5f6c78"), Color("4c5761"))
+	# Glass meeting room at one end (side chosen per room).
+	var meet_w := WorldGrid.BAY_W * 2.6
+	var left_meeting := rng.randf() < 0.5
+	var meet := Rect2(4 if left_meeting else s.x - meet_w - 4, CEIL + 6, meet_w, FLOOR_Y - CEIL - 6)
+	ci.draw_rect(meet, Color(0.78, 0.9, 0.98, 0.25))
+	ci.draw_rect(Rect2(meet.position, Vector2(meet.size.x, 2)), Color("3a424c"))
+	ci.draw_line(Vector2(meet.position.x if not left_meeting else meet.end.x, meet.position.y), Vector2(meet.position.x if not left_meeting else meet.end.x, FLOOR_Y), Color("3a424c"), 2.0)
+	var wb := Rect2(meet.position.x + 10, meet.position.y + 12, meet.size.x - 20, 22)
+	Paint.box(ci, wb, Color("fbfbfb"), 1, Color("9aa3ad"), 1)
+	ci.draw_polyline(PackedVector2Array([wb.position + Vector2(4, 16), wb.position + Vector2(14, 10), wb.position + Vector2(24, 13), wb.position + Vector2(36, 5)]), Color(accent, 0.9), 1.2, true)
+	ci.draw_rect(Rect2(meet.get_center().x - 22, FLOOR_Y - 18, 44, 3), Color("f2f2f2"))
+	ci.draw_line(Vector2(meet.get_center().x, FLOOR_Y - 15), Vector2(meet.get_center().x, FLOOR_Y), Color("50565e"), 2.0)
+	_chair_side(ci, Vector2(meet.get_center().x - 26, FLOOR_Y), 1.0, Color("3d4a57"))
+	_chair_side(ci, Vector2(meet.get_center().x + 26, FLOOR_Y), -1.0, Color("3d4a57"))
+	# Desks with monitors in the open-plan area.
+	var open_start := meet.end.x + 10 if left_meeting else 10.0
+	var open_end := s.x - 10 if left_meeting else meet.position.x - 8
+	var desk_count := maxi(1, int((open_end - open_start) / 46.0))
+	var desk_gap := (open_end - open_start) / desk_count
+	for i in desk_count:
+		var dx := open_start + desk_gap * (i + 0.5)
+		ci.draw_rect(Rect2(dx - 18, FLOOR_Y - 21, 36, 2.5), Color("f4f4f2"))
+		ci.draw_line(Vector2(dx - 16, FLOOR_Y - 19), Vector2(dx - 16, FLOOR_Y), Color("4b5158"), 1.5)
+		ci.draw_line(Vector2(dx + 16, FLOOR_Y - 19), Vector2(dx + 16, FLOOR_Y), Color("4b5158"), 1.5)
+		ci.draw_rect(Rect2(dx - 11, FLOOR_Y - 36, 18, 12), Color("22272e"))
+		ci.draw_rect(Rect2(dx - 3, FLOOR_Y - 24, 2, 3), Color("22272e"))
+		ci.draw_rect(Rect2(dx + 10, FLOOR_Y - 24, 5, 3), Color(accent, 0.9))
+		# Task chair.
+		var cx := dx + 2
+		ci.draw_rect(Rect2(cx - 5, FLOOR_Y - 12, 10, 3), Color("2e3640"))
+		ci.draw_line(Vector2(cx + 5, FLOOR_Y - 24), Vector2(cx + 5, FLOOR_Y - 11), Color("2e3640"), 2.5)
+		ci.draw_line(Vector2(cx, FLOOR_Y - 9), Vector2(cx, FLOOR_Y - 2), Color("6b737c"), 1.2)
+		ci.draw_line(Vector2(cx - 5, FLOOR_Y - 1), Vector2(cx + 5, FLOOR_Y - 1), Color("6b737c"), 1.2)
+	_plant(ci, Vector2(open_end - 4 if left_meeting else open_start - 2, FLOOR_Y), 30, rng)
+	_ceiling_lights(ci, s, 54, Color("e9f3ff"), 0.12, false)
+
+
+static func _office_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) -> void:
+	var rng := Paint.rng_for(seed_value)
+	var meet_w := WorldGrid.BAY_W * 2.6
+	rng.randi() # accent (keep sequence in sync with _office)
+	var left_meeting := rng.randf() < 0.5
+	var meet_x := 4.0 if left_meeting else s.x - meet_w - 4
+	var open_start := meet_x + meet_w + 10 if left_meeting else 10.0
+	var open_end := s.x - 10 if left_meeting else meet_x - 8
+	var desk_count := maxi(1, int((open_end - open_start) / 46.0))
+	var desk_gap := (open_end - open_start) / desk_count
+	for i in desk_count:
+		var dx := open_start + desk_gap * (i + 0.5)
+		var screen := Rect2(dx - 10, FLOOR_Y - 35, 16, 10)
+		var hue := 0.52 + 0.05 * sin(seed_value + i)
+		ci.draw_rect(screen, Color.from_hsv(hue, 0.55, 0.55))
+		var scroll := fposmod(t * 3.0 + i * 1.3 + seed_value, 4.0)
+		for line in 4:
+			var ly := screen.position.y + 1.5 + fposmod(line * 2.5 - scroll, 9.0)
+			var lw := 4.0 + float((line * 7 + i * 3 + seed_value) % 9)
+			ci.draw_line(Vector2(screen.position.x + 1.5, ly), Vector2(screen.position.x + 1.5 + lw, ly), Color(1, 1, 1, 0.55), 0.8)
+		if fposmod(t * 2.0 + i * 0.5, 1.0) < 0.5:
+			ci.draw_rect(Rect2(screen.end.x - 3, screen.end.y - 3, 1.5, 2), Color.WHITE)
+		Paint.glow(ci, screen.get_center() + Vector2(0, 2), Vector2(14, 8), Color(0.55, 0.85, 1.0, 0.12), 10)
+
+
+# --- apartment --------------------------------------------------------------------------------
+
+static func _apartment(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> void:
+	var palettes: Array[Array] = [
+		[Color("ede6da"), Color("dcd2c1"), Color("8a6a55")],
+		[Color("e4e9e1"), Color("d0d9cd"), Color("5b6f8a")],
+		[Color("efe0dc"), Color("dfcac4"), Color("6a7d5c")],
+	]
+	var pal: Array = palettes[rng.randi() % palettes.size()]
+	var wall_a: Color = pal[0]
+	var wall_b: Color = pal[1]
+	var sofa_c: Color = pal[2]
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), wall_a, wall_b)
+	# Timber floor.
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 3, s.x, 3), Color("a47d56"), Color("85613f"))
+	var bay := WorldGrid.BAY_W
+	var living_end := bay * 5.0
+	var kitchen_end := bay * 8.0
+	# Interior partitions with door openings.
+	for wx: float in [living_end, kitchen_end]:
+		ci.draw_rect(Rect2(wx - 2, CEIL, 4, FLOOR_Y - CEIL - 62), Color("bfb6a8"))
+		ci.draw_rect(Rect2(wx - 2, FLOOR_Y - 62, 4, 2), Color("a69c8c"))
+	# Living room: rear window, sofa, rug, coffee table, TV unit, floor lamp, shelves.
+	_window(ci, Rect2(bay * 1.2, CEIL + 10, bay * 2.2, 40))
+	ci.draw_rect(Rect2(bay * 0.6, FLOOR_Y - 3, bay * 3.6, 2), Color(sofa_c.lightened(0.45), 0.9))
+	var sofa := Rect2(bay * 0.5, FLOOR_Y - 22, 62, 18)
+	Paint.box(ci, Rect2(sofa.position.x, sofa.position.y - 8, sofa.size.x, 14), sofa_c.darkened(0.1), 4)
+	Paint.box(ci, sofa, sofa_c, 4)
+	ci.draw_rect(Rect2(sofa.position.x + 3, sofa.end.y, 3, 4), Color("3a2e24"))
+	ci.draw_rect(Rect2(sofa.end.x - 6, sofa.end.y, 3, 4), Color("3a2e24"))
+	ci.draw_circle(Vector2(sofa.position.x + 12, sofa.position.y - 2), 4, ACCENTS[rng.randi() % ACCENTS.size()], true, -1.0, true)
+	ci.draw_rect(Rect2(sofa.end.x + 10, FLOOR_Y - 11, 26, 3), Color("6b4a33"))
+	ci.draw_rect(Rect2(sofa.end.x + 12, FLOOR_Y - 8, 2, 8), Color("6b4a33"))
+	ci.draw_rect(Rect2(sofa.end.x + 32, FLOOR_Y - 8, 2, 8), Color("6b4a33"))
+	# TV unit and screen on the partition side.
+	ci.draw_rect(Rect2(living_end - 46, FLOOR_Y - 12, 40, 12), Color("3a3f46"))
+	ci.draw_rect(Rect2(living_end - 42, FLOOR_Y - 42, 32, 20), Color("15181c"))
+	# Floor lamp.
+	ci.draw_line(Vector2(bay * 0.25, FLOOR_Y), Vector2(bay * 0.25, FLOOR_Y - 46), Color("2d2d2d"), 1.5)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(bay * 0.25 - 7, FLOOR_Y - 46), Vector2(bay * 0.25 + 7, FLOOR_Y - 46), Vector2(bay * 0.25 + 4, FLOOR_Y - 56), Vector2(bay * 0.25 - 4, FLOOR_Y - 56)]), Color("f1e3c6"))
+	Paint.glow(ci, Vector2(bay * 0.25, FLOOR_Y - 46), Vector2(18, 12), Color(1.0, 0.85, 0.55, 0.35), 14)
+	# Kitchen: base and wall cabinets, hob, fridge.
+	var k0 := living_end + 4
+	var kw := kitchen_end - living_end - 8
+	ci.draw_rect(Rect2(k0, FLOOR_Y - 24, kw - 22, 24), Color("f3f1ec"))
+	ci.draw_rect(Rect2(k0 - 1, FLOOR_Y - 26, kw - 20, 2), Color("3b3f45"))
+	for i in 3:
+		ci.draw_line(Vector2(k0 + (kw - 22) * (i + 1) / 3.0, FLOOR_Y - 23), Vector2(k0 + (kw - 22) * (i + 1) / 3.0, FLOOR_Y - 1), Color(0, 0, 0, 0.12), 1.0)
+	ci.draw_rect(Rect2(k0, CEIL + 12, kw - 22, 18), Color("f3f1ec"))
+	ci.draw_rect(Rect2(k0, CEIL + 30, kw - 22, 1), Color(0, 0, 0, 0.12))
+	ci.draw_rect(Rect2(k0 + 8, FLOOR_Y - 28, 14, 2), Color("1e2226"))
+	ci.draw_rect(Rect2(k0 + 30, FLOOR_Y - 34, 8, 8), Color(sofa_c, 0.85))
+	var fridge := Rect2(kitchen_end - 24, FLOOR_Y - 60, 18, 60)
+	Paint.box(ci, fridge, Color("dfe3e7"), 2, Color("b7bec6"), 1)
+	ci.draw_line(Vector2(fridge.position.x, fridge.position.y + 22), Vector2(fridge.end.x, fridge.position.y + 22), Color("b7bec6"), 1.0)
+	ci.draw_line(Vector2(fridge.position.x + 3, fridge.position.y + 8), Vector2(fridge.position.x + 3, fridge.position.y + 16), Color("8a929b"), 1.5)
+	# Bedroom: bed, headboard, side table with lamp, wardrobe, rear window.
+	var b0 := kitchen_end + 4
+	_window(ci, Rect2(b0 + bay * 1.6, CEIL + 10, bay * 1.6, 36))
+	var bed := Rect2(b0 + 8, FLOOR_Y - 16, 66, 12)
+	ci.draw_rect(Rect2(bed.position.x - 4, FLOOR_Y - 34, 5, 34), Color("6b4a33"))
+	Paint.box(ci, bed, Color("f5f2ec"), 3)
+	Paint.box(ci, Rect2(bed.position.x + 22, bed.position.y - 2, bed.size.x - 22, 9), ACCENTS[rng.randi() % ACCENTS.size()].lightened(0.25), 3)
+	Paint.box(ci, Rect2(bed.position.x + 2, bed.position.y - 6, 16, 7), Color("ffffff"), 3)
+	ci.draw_rect(Rect2(bed.position.x, FLOOR_Y - 4, 66, 4), Color("6b4a33"))
+	var nx := bed.end.x + 6
+	ci.draw_rect(Rect2(nx, FLOOR_Y - 14, 12, 14), Color("8a6447"))
+	ci.draw_line(Vector2(nx + 6, FLOOR_Y - 14), Vector2(nx + 6, FLOOR_Y - 21), Color("2d2d2d"), 1.0)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(nx + 1, FLOOR_Y - 21), Vector2(nx + 11, FLOOR_Y - 21), Vector2(nx + 9, FLOOR_Y - 28), Vector2(nx + 3, FLOOR_Y - 28)]), Color("f1e3c6"))
+	Paint.glow(ci, Vector2(nx + 6, FLOOR_Y - 22), Vector2(14, 9), Color(1.0, 0.85, 0.55, 0.3), 12)
+	var wardrobe := Rect2(s.x - 30, FLOOR_Y - 64, 24, 64)
+	Paint.box(ci, wardrobe, Color("cbb79c"), 1, Color("a8916f"), 1)
+	ci.draw_line(Vector2(wardrobe.get_center().x, wardrobe.position.y + 2), Vector2(wardrobe.get_center().x, wardrobe.end.y - 2), Color("a8916f"), 1.0)
+	_ceiling_lights(ci, s, 70, Color("ffe3b3"), 0.1, false)
+
+
+static func _window(ci: CanvasItem, r: Rect2) -> void:
+	Paint.vgrad(ci, r, Color("8fc3e8"), Color("d9ecf5"))
+	ci.draw_colored_polygon(PackedVector2Array([r.position + Vector2(r.size.x * 0.1, r.size.y), r.position + Vector2(r.size.x * 0.3, r.size.y * 0.55),
+		r.position + Vector2(r.size.x * 0.55, r.size.y * 0.8), r.position + Vector2(r.size.x * 0.8, r.size.y * 0.5), r.end]), Color(0.42, 0.55, 0.68, 0.55))
+	ci.draw_rect(r, Color("f4f1ea"), false, 2.0)
+	ci.draw_line(Vector2(r.get_center().x, r.position.y), Vector2(r.get_center().x, r.end.y), Color("f4f1ea"), 1.5)
+	ci.draw_rect(Rect2(r.position.x - 3, r.end.y, r.size.x + 6, 2), Color("f4f1ea"))
+
+
+static func _apartment_anim(ci: CanvasItem, _s: Vector2, seed_value: int, t: float) -> void:
+	var bay := WorldGrid.BAY_W
+	var living_end := bay * 5.0
+	# Television: shifting colours and a soft spill of light.
+	var tv := Rect2(living_end - 41, FLOOR_Y - 41, 30, 18)
+	var hue := fposmod(t * 0.05 + seed_value * 0.13, 1.0)
+	var flicker := 0.75 + 0.15 * sin(t * 7.3 + seed_value) + 0.1 * sin(t * 13.1)
+	ci.draw_rect(tv, Color.from_hsv(hue, 0.45, flicker * 0.85))
+	ci.draw_rect(Rect2(tv.position.x + 2, tv.position.y + 10, 26 * (0.5 + 0.5 * sin(t * 0.9)), 3), Color(1, 1, 1, 0.25))
+	Paint.glow(ci, tv.get_center() + Vector2(0, 8), Vector2(42, 20), Color.from_hsv(hue, 0.4, 1.0, 0.12 * flicker), 14)
+	# Curtains drifting at the living-room window.
+	var wx := bay * 1.2
+	var sway := sin(t * 0.8 + seed_value) * 1.5
+	for side in 2:
+		var x0 := wx - 4 if side == 0 else wx + bay * 2.2 - 6
+		ci.draw_colored_polygon(PackedVector2Array([Vector2(x0, CEIL + 8), Vector2(x0 + 10, CEIL + 8),
+			Vector2(x0 + 10 + sway, CEIL + 52), Vector2(x0 + sway, CEIL + 52)]), Color(0.96, 0.94, 0.9, 0.9))
+		ci.draw_line(Vector2(x0 + 5, CEIL + 9), Vector2(x0 + 5 + sway, CEIL + 51), Color(0, 0, 0, 0.07), 1.0)
+	ci.draw_line(Vector2(wx - 6, CEIL + 8), Vector2(wx + bay * 2.2 + 6, CEIL + 8), Color("5a5048"), 1.5)

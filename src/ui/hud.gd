@@ -1,0 +1,341 @@
+## In-game heads-up display: money, tools, context information, cursor tooltip and toasts.
+## The HUD only reports user intent through signals; GameController applies the changes.
+class_name Hud
+extends Control
+
+signal tool_selected(tool_id: String)
+signal undo_pressed
+signal redo_pressed
+signal save_pressed
+signal menu_pressed
+signal budget_toggled
+signal demolish_selected_pressed
+
+const TOOL_SELECT := "select"
+const TOOL_DEMOLISH := "demolish"
+
+var rules: GameRules
+var toasts: ToastStack
+var tool_buttons: Dictionary[String, Button] = {}
+var undo_button: Button
+var redo_button: Button
+var save_button: Button
+var budget_button: Button
+var menu_button: Button
+var top_bar: PanelContainer
+var build_bar: PanelContainer
+var info_panel: PanelContainer
+var budget_panel: BudgetPanel
+
+var _balance_label: Label
+var _spent_label: Label
+var _dirty_label: Label
+var _info_title: Label
+var _info_body: Label
+var _info_demolish: Button
+var _tip: PanelContainer
+var _tip_label: Label
+var _coords: Label
+var _fps: Label
+var _group := ButtonGroup.new()
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func setup(p_rules: GameRules) -> void:
+	rules = p_rules
+	# Container-based layout: resizes correctly at any window size.
+	var column := _ignore(VBoxContainer.new())
+	column.name = "Layout"
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.add_theme_constant_override("separation", 0)
+	add_child(column)
+	_build_top_bar(column)
+	var middle := _ignore(MarginContainer.new())
+	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for side: String in ["left", "right", "top", "bottom"]:
+		middle.add_theme_constant_override("margin_" + side, 12)
+	column.add_child(middle)
+	var middle_row := _ignore(HBoxContainer.new())
+	middle.add_child(middle_row)
+	var left := _ignore(VBoxContainer.new())
+	left.name = "LeftColumn"
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle_row.add_child(left)
+	budget_panel = BudgetPanel.new()
+	budget_panel.visible = false
+	budget_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	left.add_child(budget_panel)
+	var left_spacer := _ignore(Control.new())
+	left_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(left_spacer)
+	toasts = ToastStack.new()
+	toasts.name = "Toasts"
+	toasts.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	toasts.custom_minimum_size = Vector2(330, 0)
+	left.add_child(toasts)
+	var right := _ignore(VBoxContainer.new())
+	right.name = "RightColumn"
+	middle_row.add_child(right)
+	_build_info_panel(right)
+	var right_spacer := _ignore(Control.new())
+	right_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(right_spacer)
+	_coords = UiTheme.label("", "DimLabel", HORIZONTAL_ALIGNMENT_RIGHT)
+	right.add_child(_coords)
+	var bottom := _ignore(MarginContainer.new())
+	bottom.add_theme_constant_override("margin_bottom", 10)
+	column.add_child(bottom)
+	var center := _ignore(CenterContainer.new())
+	bottom.add_child(center)
+	_build_tool_bar(center)
+	_build_overlays()
+
+
+static func _ignore(c: Control) -> Control:
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
+# --- construction of the layout ---------------------------------------------------------------
+
+func _build_top_bar(parent: Control) -> void:
+	top_bar = PanelContainer.new()
+	top_bar.name = "TopBar"
+	top_bar.theme_type_variation = "TopBar"
+	parent.add_child(top_bar)
+	var row := _ignore(HBoxContainer.new())
+	row.add_theme_constant_override("separation", 14)
+	top_bar.add_child(row)
+	var title := UiTheme.label("RBSB-Tower", "HeadingLabel")
+	title.add_theme_color_override("font_color", UiTheme.ACCENT)
+	row.add_child(title)
+	row.add_child(VSeparator.new())
+	_balance_label = _stat(row, "BALANCE")
+	_spent_label = _stat(row, "CONSTRUCTION SPENT")
+	var spacer := _ignore(Control.new())
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	_dirty_label = UiTheme.label("", "DimLabel")
+	row.add_child(_dirty_label)
+	undo_button = _bar_button(row, "Undo", "Undo last construction or demolition (Ctrl+Z)", undo_pressed)
+	redo_button = _bar_button(row, "Redo", "Redo (Ctrl+Y or Ctrl+Shift+Z)", redo_pressed)
+	budget_button = _bar_button(row, "Budget", "Show the construction budget (B)", budget_toggled)
+	save_button = _bar_button(row, "Save", "Save the game (Ctrl+S)", save_pressed)
+	menu_button = _bar_button(row, "Menu", "Pause menu (Esc)", menu_pressed)
+
+
+func _stat(row: HBoxContainer, caption: String) -> Label:
+	var box := _ignore(VBoxContainer.new())
+	box.add_theme_constant_override("separation", -2)
+	box.add_child(UiTheme.label(caption, "CaptionLabel"))
+	var value := UiTheme.label("$0", "ValueLabel")
+	box.add_child(value)
+	row.add_child(box)
+	return value
+
+
+func _bar_button(row: HBoxContainer, text: String, tip: String, sig: Signal) -> Button:
+	var b := UiTheme.button(text)
+	b.name = text + "Button"
+	b.tooltip_text = tip
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(func() -> void: sig.emit())
+	row.add_child(b)
+	return b
+
+
+func _build_tool_bar(parent: Control) -> void:
+	build_bar = PanelContainer.new()
+	build_bar.name = "BuildBar"
+	parent.add_child(build_bar)
+	var row := _ignore(HBoxContainer.new())
+	row.add_theme_constant_override("separation", 6)
+	build_bar.add_child(row)
+	_add_tool(row, TOOL_SELECT, "Select", "Inspect", "Q", "select")
+	row.add_child(VSeparator.new())
+	var key := 1
+	for id: String in rules.type_ids():
+		var t := rules.get_type(id)
+		_add_tool(row, id, t.display_name, Money.format(t.cost), str(key), id)
+		key += 1
+	row.add_child(VSeparator.new())
+	_add_tool(row, TOOL_DEMOLISH, "Demolish", "%d%% refund" % rules.refund_percent, "X", "demolish")
+
+
+func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: String, key: String, icon: String) -> void:
+	var b := Button.new()
+	b.name = "Tool_" + tool_id
+	b.toggle_mode = true
+	b.button_group = _group
+	b.focus_mode = Control.FOCUS_ALL
+	b.custom_minimum_size = Vector2(112, 58)
+	b.tooltip_text = "%s (%s)" % [title, key]
+	var content := _ignore(HBoxContainer.new())
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.offset_left = 8
+	content.offset_right = -6
+	content.add_theme_constant_override("separation", 6)
+	content.add_child(ToolIcon.new(icon))
+	var text := VBoxContainer.new()
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text.alignment = BoxContainer.ALIGNMENT_CENTER
+	text.add_theme_constant_override("separation", -3)
+	var tl := UiTheme.label(title)
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sl := UiTheme.label("%s · %s" % [key, subtitle], "DimLabel")
+	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text.add_child(tl)
+	text.add_child(sl)
+	content.add_child(text)
+	b.add_child(content)
+	# Size the button to its content so labels are never clipped (re-evaluated whenever the
+	# content's minimum size changes, e.g. once fonts are resolved).
+	var fit := func() -> void:
+		b.custom_minimum_size.x = maxf(112.0, content.get_combined_minimum_size().x + 16.0)
+	content.minimum_size_changed.connect(fit)
+	fit.call_deferred()
+	b.pressed.connect(func() -> void: tool_selected.emit(tool_id))
+	row.add_child(b)
+	tool_buttons[tool_id] = b
+
+
+func _build_info_panel(parent: Control) -> void:
+	info_panel = PanelContainer.new()
+	info_panel.name = "InfoPanel"
+	info_panel.custom_minimum_size = Vector2(264, 0)
+	info_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	parent.add_child(info_panel)
+	var col := _ignore(VBoxContainer.new())
+	col.add_theme_constant_override("separation", 6)
+	info_panel.add_child(col)
+	_info_title = UiTheme.label("", "HeadingLabel")
+	col.add_child(_info_title)
+	_info_body = UiTheme.label("")
+	_info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info_body.custom_minimum_size = Vector2(240, 0)
+	_info_body.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	col.add_child(_info_body)
+	_info_demolish = UiTheme.button("Demolish this room", "DangerButton")
+	_info_demolish.name = "InfoDemolishButton"
+	_info_demolish.pressed.connect(func() -> void: demolish_selected_pressed.emit())
+	col.add_child(_info_demolish)
+
+
+func _build_overlays() -> void:
+	_fps = UiTheme.label("", "DimLabel")
+	_fps.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fps)
+	_fps.position = Vector2(14, 70)
+	_fps.visible = false
+	_tip = PanelContainer.new()
+	_tip.theme_type_variation = "Tooltip"
+	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.visible = false
+	_tip_label = UiTheme.label("")
+	_tip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.add_child(_tip_label)
+	add_child(_tip)
+
+
+# --- updates ----------------------------------------------------------------------------------
+
+func update_money(state: TowerState) -> void:
+	_balance_label.text = Money.format(state.balance)
+	_spent_label.text = Money.format(state.total_spent)
+	if budget_panel.visible:
+		budget_panel.refresh(state)
+
+
+func set_unsaved(unsaved: bool) -> void:
+	_dirty_label.text = "Unsaved changes" if unsaved else ""
+
+
+func set_history(can_undo: bool, can_redo: bool) -> void:
+	undo_button.disabled = not can_undo
+	redo_button.disabled = not can_redo
+
+
+func set_active_tool(tool_id: String) -> void:
+	# set_pressed_no_signal does not update the ButtonGroup, so set every button explicitly.
+	for id: String in tool_buttons:
+		tool_buttons[id].set_pressed_no_signal(id == tool_id)
+	if tool_id == TOOL_SELECT:
+		show_info("Select", "Click a room to inspect it.\n\nMouse wheel: zoom · Middle/right drag or WASD/arrows: pan · Home: reset view · F1: all controls.", false)
+	elif tool_id == TOOL_DEMOLISH:
+		show_info("Demolish", "Click a room to remove it. You receive a %d%% refund of its construction cost.\n\nRooms that support other rooms cannot be removed until the rooms above are gone." % rules.refund_percent, false)
+	else:
+		var t := rules.get_type(tool_id)
+		show_info(t.display_name, "%s\n\nCost: %s\nWidth: %d bays\nFloors: %s\nDemolition refund: %s\n\nLeft click to build · Right click or Esc to cancel." % [
+			t.description, Money.format(t.cost), t.width_bays, t.floor_rule_text(), Money.format(rules.refund_for(t.id))], false)
+
+
+func show_info(title: String, body: String, demolish_button: bool) -> void:
+	_info_title.text = title
+	_info_body.text = body
+	_info_demolish.visible = demolish_button
+
+
+func show_room_info(state: TowerState, room: RoomInstance) -> void:
+	var t := rules.get_type(room.type_id)
+	var floor_name := "Ground floor" if room.floor_index == 0 else "Floor %d" % room.floor_index
+	var check := state.check_demolish(room.id)
+	var body := "%s · %s\n%s, bays %d–%d\n\nConstruction cost: %s\nRefund if demolished: %s" % [
+		t.category, t.description.get_slice(".", 0), floor_name, room.bay, room.end_bay() - 1,
+		Money.format(t.cost), Money.format(rules.refund_for(room.type_id))]
+	if not check.is_ok():
+		body += "\n\n" + check.message
+	body += "\n\nTenants and income arrive in a later version."
+	show_info(t.display_name, body, true)
+	_info_demolish.disabled = not check.is_ok()
+
+
+func show_cursor_tip(screen_pos: Vector2, text: String, ok: bool) -> void:
+	_tip_label.text = text
+	_tip_label.add_theme_color_override("font_color", UiTheme.TEXT if ok else UiTheme.NEGATIVE)
+	_tip.visible = true
+	_tip.reset_size()
+	var p := screen_pos + Vector2(18, 20)
+	var vp := get_viewport_rect().size
+	p.x = minf(p.x, vp.x - _tip.size.x - 6)
+	p.y = minf(p.y, vp.y - _tip.size.y - 6)
+	_tip.position = p
+
+
+func hide_cursor_tip() -> void:
+	_tip.visible = false
+
+
+func cursor_tip_text() -> String:
+	return _tip_label.text if _tip.visible else ""
+
+
+func set_cursor_cell(cell: Vector2i, inside: bool, zoom: float) -> void:
+	var where := ""
+	if inside:
+		where = ("Ground floor" if cell.y == 0 else "Floor %d" % cell.y) + " · Bay %d   " % cell.x
+	_coords.text = "%sZoom %d%%" % [where, roundi(zoom * 100.0)]
+
+
+func set_fps_visible(v: bool) -> void:
+	_fps.visible = v
+
+
+func _process(_delta: float) -> void:
+	if _fps.visible:
+		_fps.text = "%d FPS · %.1f ms" % [Engine.get_frames_per_second(), 1000.0 / maxf(1.0, Engine.get_frames_per_second())]
+
+
+func toast(message: String, kind: ToastStack.Kind = ToastStack.Kind.INFO) -> void:
+	toasts.push(message, kind)
+
+
+## True when the pointer is over an interactive HUD element (so the world must ignore it).
+func is_pointer_over_ui(screen_pos: Vector2) -> bool:
+	for c: Control in [top_bar, build_bar, info_panel, budget_panel]:
+		if c.visible and c.get_global_rect().has_point(screen_pos):
+			return true
+	return false

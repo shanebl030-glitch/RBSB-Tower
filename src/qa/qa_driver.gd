@@ -1,0 +1,492 @@
+## Automated QA scenarios that run inside the real game build. Activated only by command-line
+## user arguments (after `--`), never during normal play:
+##   --qa=smoke | screenshots | soak | benchmark
+##   --qa-out=<absolute folder>      where reports and screenshots are written
+##   --qa-minutes=<n>                soak duration (default 30)
+##   --qa-seconds=<n>                benchmark duration (default 60)
+##   --qa-tag=<text>                 label added to output file names (e.g. the resolution)
+## QA runs use an isolated save folder (user://qa_saves) so player saves are never touched.
+## The process exit code is 0 when the scenario passed and 1 when it failed.
+class_name QaDriver
+extends Node
+
+var game: GameController
+var scenario: String = ""
+var out_dir: String = ""
+var tag: String = ""
+var minutes: float = 30.0
+var seconds: float = 60.0
+var _capture := QaErrorLog.new()
+var _failures: PackedStringArray = PackedStringArray()
+
+
+static func requested_scenario() -> String:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--qa="):
+			return a.trim_prefix("--qa=")
+	return ""
+
+
+func _ready() -> void:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--qa="):
+			scenario = a.trim_prefix("--qa=")
+		elif a.begins_with("--qa-out="):
+			out_dir = a.trim_prefix("--qa-out=")
+		elif a.begins_with("--qa-minutes="):
+			minutes = a.trim_prefix("--qa-minutes=").to_float()
+		elif a.begins_with("--qa-seconds="):
+			seconds = a.trim_prefix("--qa-seconds=").to_float()
+		elif a.begins_with("--qa-tag="):
+			tag = a.trim_prefix("--qa-tag=")
+	if out_dir.is_empty():
+		out_dir = OS.get_user_data_dir().path_join("qa_out")
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	OS.add_logger(_capture)
+	_run.call_deferred()
+
+
+func _run() -> void:
+	await _frames(10)
+	match scenario:
+		"smoke":
+			await _smoke()
+		"screenshots":
+			await _screenshots()
+		"soak":
+			await _soak()
+		"benchmark":
+			await _benchmark()
+		_:
+			_failures.append("Unknown QA scenario '%s'." % scenario)
+	var errors := _capture.take()
+	for e: String in errors:
+		_failures.append("Engine error: " + e)
+	OS.remove_logger(_capture)
+	var ok := _failures.is_empty()
+	_write_json("qa-%s%s-result.json" % [scenario, _suffix()], {
+		"scenario": scenario, "passed": ok, "failures": Array(_failures),
+		"engine": Engine.get_version_info()["string"], "game_version": ProjectSettings.get_setting("application/config/version"),
+		"os": OS.get_name(), "distro": OS.get_distribution_name(), "os_version": OS.get_version(),
+		"cpu": OS.get_processor_name(), "cpu_threads": OS.get_processor_count(),
+		"adapter": RenderingServer.get_video_adapter_name(), "adapter_vendor": RenderingServer.get_video_adapter_vendor(),
+		"api": RenderingServer.get_video_adapter_api_version(), "renderer": ProjectSettings.get_setting("rendering/renderer/rendering_method"),
+		"window_size": [get_window().size.x, get_window().size.y], "logical_size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y],
+	})
+	print("QA %s: %s" % [scenario, "PASS" if ok else "FAIL"])
+	for f: String in _failures:
+		print("  - " + f)
+	get_tree().quit(0 if ok else 1)
+
+
+func _suffix() -> String:
+	return "" if tag.is_empty() else "-" + tag
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _expect(cond: bool, message: String) -> void:
+	if not cond:
+		_failures.append(message)
+
+
+func _write_json(file_name: String, data: Dictionary) -> void:
+	var f := FileAccess.open(out_dir.path_join(file_name), FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data, "\t"))
+		f.close()
+
+
+func _shot(file_name: String) -> void:
+	await _frames(3)
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(out_dir.path_join("%s%s.png" % [file_name, _suffix()]))
+
+
+# --- input helpers (real events through the viewport, like a player) --------------------------
+
+func _move(pos: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.position = pos
+	e.global_position = pos
+	get_viewport().warp_mouse(pos)
+	get_viewport().push_input(e, true)
+
+
+func _click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	_move(pos)
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.global_position = pos
+		e.button_index = button
+		e.pressed = pressed
+		get_viewport().push_input(e, true)
+
+
+func _key(code: Key, ctrl: bool = false, shift: bool = false) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = code
+		e.keycode = code
+		e.ctrl_pressed = ctrl
+		e.shift_pressed = shift
+		e.pressed = pressed
+		get_viewport().push_input(e, true)
+
+
+func _world_to_screen(world: Vector2) -> Vector2:
+	var cam := game.camera
+	return (world - cam.position) * cam.zoom.x + get_viewport().get_visible_rect().size * 0.5
+
+
+func _cell_screen(bay: float, floor_index: int) -> Vector2:
+	return _world_to_screen(Vector2(bay * WorldGrid.BAY_W, -(floor_index + 0.5) * WorldGrid.FLOOR_H))
+
+
+func _press_button(b: Button) -> void:
+	_click(b.get_global_rect().get_center())
+
+
+# --- scenarios --------------------------------------------------------------------------------
+
+func _start_new_game() -> void:
+	var b: Button = game.modal_host.find_child("NewGameButton", true, false)
+	_expect(b != null, "Main menu has a New Game button")
+	if b != null:
+		_press_button(b)
+	await _frames(5)
+	_expect(game.mode == GameController.Mode.PLAYING, "New Game starts play")
+
+
+func _smoke() -> void:
+	await _start_new_game()
+	game.camera.set_zoom_level(1.0)
+	game.camera.position = Vector2(20 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2)
+	await _frames(30)
+	_press_button(game.hud.tool_buttons["lobby"])
+	await _frames(2)
+	_click(_cell_screen(23, 0))
+	await _frames(5)
+	_expect(game.state.room_count() == 1, "Clicking in the world builds a lobby (rooms=%d)" % game.state.room_count())
+	_expect(game.save_to_slot(1), "Saving to slot 1 succeeds")
+	var balance := game.state.balance
+	_expect(game.load_from_slot(1), "Loading slot 1 succeeds")
+	_expect(game.state.room_count() == 1 and game.state.balance == balance, "Loaded state matches")
+	await _frames(30)
+
+
+func _sample_tower() -> void:
+	var plan: Array[Array] = [
+		["lobby", 16, 0], ["lobby", 22, 0], ["lobby", 28, 0], ["cafe", 34, 0], ["lobby", 40, 0],
+		["office", 16, 1], ["office", 24, 1], ["apartment", 32, 1], ["cafe", 44, 1] , ["office", 16, 2], ["apartment", 24, 2],
+		["cafe", 36, 2], ["office", 18, 3], ["office", 26, 3], ["apartment", 20, 4],
+	]
+	for p: Array in plan:
+		game.build_at(p[0], p[1], p[2])
+	game.close_all_modals()
+
+
+func _screenshots() -> void:
+	await _frames(40)
+	await _shot("01-main-menu")
+	_layout_check("main-menu")
+	await _start_new_game()
+	await _frames(20)
+	await _shot("02-new-game")
+	_sample_tower()
+	await _frames(60)
+	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
+	game.camera.set_zoom_level(0.75)
+	await _frames(60)
+	_press_button(game.hud.tool_buttons["office"])
+	_move(_cell_screen(38, 3))
+	await _frames(20)
+	await _shot("03-tower-valid-preview")
+	_layout_check("gameplay")
+	_move(_cell_screen(10, 5))
+	await _frames(10)
+	await _shot("04-invalid-preview")
+	_key(KEY_ESCAPE)
+	game.camera.set_zoom_level(2.2)
+	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.4)
+	await _frames(60)
+	_move(Vector2(5, 5))
+	await _shot("05-detail-zoom")
+	game.camera.set_zoom_level(0.75)
+	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
+	await _frames(40)
+	game.toggle_budget()
+	await _frames(5)
+	await _shot("06-budget")
+	_layout_check("budget")
+	game.toggle_budget()
+	game.open_save_dialog()
+	await _frames(10)
+	await _shot("07-save-dialog")
+	_layout_check("save-dialog")
+	game.close_all_modals()
+	game.open_pause_menu()
+	await _frames(10)
+	await _shot("08-pause-menu")
+	_layout_check("pause-menu")
+	game.close_all_modals()
+	game.open_about()
+	await _frames(10)
+	await _shot("09-about")
+	game.close_all_modals()
+	game.open_help()
+	await _frames(10)
+	await _shot("10-controls")
+	_layout_check("controls")
+	game.close_all_modals()
+	await _frames(5)
+
+
+## Verifies that every visible interactive control lies fully inside the viewport and that
+## the main HUD regions don't overlap each other.
+func _layout_check(label: String) -> void:
+	var vp := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	var report: Array[String] = []
+	var controls: Array[Control] = []
+	_collect(game.ui_layer, controls)
+	for c: Control in controls:
+		var r := c.get_global_rect()
+		if r.size.x < 1 or r.size.y < 1:
+			continue
+		if not vp.grow(0.5).encloses(r):
+			report.append("%s '%s' %s outside viewport %s" % [c.get_class(), c.name, r, vp.size])
+	if game.mode == GameController.Mode.PLAYING and not game.has_modal():
+		var regions: Array[Control] = [game.hud.top_bar, game.hud.build_bar, game.hud.info_panel]
+		for i in regions.size():
+			for j in range(i + 1, regions.size()):
+				if regions[i].visible and regions[j].visible and regions[i].get_global_rect().intersects(regions[j].get_global_rect()):
+					report.append("%s overlaps %s" % [regions[i].name, regions[j].name])
+		for b: Button in game.hud.tool_buttons.values():
+			for l: Label in _labels_in(b):
+				if l.get_minimum_size().x > b.size.x:
+					report.append("Tool button text clipped: %s" % l.text)
+	for line: String in report:
+		_failures.append("[layout %s] %s" % [label, line])
+	_write_json("layout-%s%s.json" % [label, _suffix()], {"viewport": [vp.size.x, vp.size.y], "problems": report, "controls_checked": controls.size()})
+
+
+func _collect(node: Node, out: Array[Control]) -> void:
+	for c: Node in node.get_children():
+		if c is Control:
+			var ctl := c as Control
+			if not ctl.is_visible_in_tree():
+				continue
+			if ctl is BaseButton:
+				out.append(ctl)
+		_collect(c, out)
+
+
+func _labels_in(node: Node) -> Array[Label]:
+	var out: Array[Label] = []
+	for c: Node in node.get_children():
+		if c is Label:
+			out.append(c as Label)
+		out.append_array(_labels_in(c))
+	return out
+
+
+func _soak() -> void:
+	await _start_new_game()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261219
+	var end_ms := Time.get_ticks_msec() + int(minutes * 60000.0)
+	var actions := 0
+	var builds := 0
+	var demolitions := 0
+	var saves := 0
+	var loads := 0
+	var undos := 0
+	var frame_samples: PackedFloat32Array = PackedFloat32Array()
+	var mem_start := Performance.get_monitor(Performance.MEMORY_STATIC)
+	var mem_peak := mem_start
+	var last_report := Time.get_ticks_msec()
+	var timeline: Array[Dictionary] = []
+	while Time.get_ticks_msec() < end_ms:
+		var roll := rng.randf()
+		var vp := get_viewport().get_visible_rect().size
+		if roll < 0.45:
+			var ids := game.rules.type_ids()
+			var tool_id: String = ids[rng.randi() % ids.size()]
+			_press_button(game.hud.tool_buttons[tool_id])
+			await _frames(1)
+			var target := _cell_screen(rng.randi_range(0, game.rules.plot_width), rng.randi_range(0, mini(game.state.highest_floor() + 2, game.rules.floor_count)))
+			var before := game.state.room_count()
+			_click(target)
+			if game.state.room_count() > before:
+				builds += 1
+		elif roll < 0.6:
+			_press_button(game.hud.tool_buttons["demolish"])
+			var rooms := game.state.rooms()
+			if not rooms.is_empty():
+				var r: RoomInstance = rooms[rng.randi() % rooms.size()]
+				var before := game.state.room_count()
+				_click(_cell_screen(r.bay + 0.5, r.floor_index))
+				if game.state.room_count() < before:
+					demolitions += 1
+		elif roll < 0.68:
+			_key(KEY_Z, true)
+			undos += 1
+		elif roll < 0.72:
+			_key(KEY_Y, true)
+		elif roll < 0.82:
+			# Camera: wheel zoom at a random point, keyboard pan, occasional reset.
+			var e := InputEventMouseButton.new()
+			e.position = Vector2(rng.randf() * vp.x, rng.randf() * vp.y)
+			e.button_index = MOUSE_BUTTON_WHEEL_UP if rng.randf() < 0.5 else MOUSE_BUTTON_WHEEL_DOWN
+			e.pressed = true
+			e.factor = 1.0
+			get_viewport().push_input(e, true)
+			if rng.randf() < 0.1:
+				_key(KEY_HOME)
+		elif roll < 0.86:
+			# Clicks on HUD controls must never build.
+			var before_rooms := game.state.room_count()
+			_press_button(game.hud.tool_buttons["office"])
+			_click(game.hud.top_bar.get_global_rect().get_center())
+			_click(game.hud.build_bar.get_global_rect().position + Vector2(3, 3))
+			_expect(game.state.room_count() == before_rooms, "Clicking HUD panels never builds")
+			_key(KEY_ESCAPE)
+		elif roll < 0.9:
+			game.open_pause_menu()
+			await _frames(2)
+			var before_rooms := game.state.room_count()
+			_click(Vector2(vp.x * 0.1, vp.y * 0.5)) # click on the dim backdrop behind the menu
+			_expect(game.state.room_count() == before_rooms, "Clicks behind a modal never reach the world")
+			game.close_all_modals()
+		elif roll < 0.95:
+			var slot := rng.randi_range(1, SaveStore.SLOT_COUNT)
+			var snapshot := JSON.stringify(SaveCodec.state_to_dict(game.state), "", true)
+			if game.save_to_slot(slot):
+				saves += 1
+				var loaded := game.store.load_slot(slot)
+				_expect(loaded.ok and JSON.stringify(SaveCodec.state_to_dict(loaded.state), "", true) == snapshot, "Saved slot %d reloads identically" % slot)
+			game.close_all_modals()
+		else:
+			var slot := rng.randi_range(1, SaveStore.SLOT_COUNT)
+			if game.store.info(slot).valid:
+				var expected := JSON.stringify(SaveCodec.state_to_dict(game.store.load_slot(slot).state), "", true)
+				game.saved_revision = game.state.revision # treat as saved so no discard prompt appears
+				if game.load_from_slot(slot):
+					loads += 1
+					_expect(JSON.stringify(SaveCodec.state_to_dict(game.state), "", true) == expected, "Loaded slot %d matches file" % slot)
+			game.close_all_modals()
+		actions += 1
+		var t0 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		frame_samples.append((Time.get_ticks_usec() - t0) / 1000.0)
+		var problems := game.state.verify_integrity()
+		if not problems.is_empty():
+			_failures.append("Integrity failure after %d actions: %s" % [actions, problems[0]])
+			break
+		if game.view.visual_count() != game.state.room_count():
+			await _frames(2)
+			_expect(game.view.visual_count() == game.state.room_count(), "View and state room counts agree")
+		_expect(game.state.balance == game.rules.starting_balance - game.state.total_spent + game.state.total_refunded, "Ledger balanced")
+		if _failures.size() > 20:
+			break
+		mem_peak = maxf(mem_peak, Performance.get_monitor(Performance.MEMORY_STATIC))
+		if Time.get_ticks_msec() - last_report > 60000:
+			last_report = Time.get_ticks_msec()
+			timeline.append({"minute": timeline.size() + 1, "actions": actions, "rooms": game.state.room_count(),
+				"memory_static_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+				"objects": Performance.get_monitor(Performance.OBJECT_COUNT), "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+				"fps": Engine.get_frames_per_second()})
+			print("soak minute %d: %d actions, %d rooms, %.1f MB, %d nodes" % [timeline.size(), actions, game.state.room_count(), Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
+	_write_json("soak-report%s.json" % _suffix(), {
+		"minutes_requested": minutes, "actions": actions, "builds": builds, "demolitions": demolitions,
+		"undo_presses": undos, "saves_verified": saves, "loads_verified": loads, "final_rooms": game.state.room_count(),
+		"memory_static_start_mb": mem_start / 1048576.0, "memory_static_peak_mb": mem_peak / 1048576.0,
+		"memory_static_end_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+		"timeline": timeline, "frame_ms": _stats(frame_samples),
+	})
+
+
+func _benchmark() -> void:
+	await _start_new_game()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	# Deterministic "dense tower" scenario: ground floor of lobbies, then alternating rows.
+	var s := game.state
+	var b := 0
+	while b + 6 <= game.rules.plot_width:
+		game.history.build(s, "lobby", b, 0)
+		b += 6
+	var pattern: Array[String] = ["office", "apartment", "cafe"]
+	for f in range(1, 14):
+		var x := 0
+		var t: String = pattern[f % 3]
+		var w := game.rules.get_type(t).width_bays
+		while x + w <= 60:
+			if not s.check_build(t, x, f).is_ok():
+				break
+			game.history.build(s, t, x, f)
+			x += w
+	game.close_all_modals()
+	await _frames(120) # let construction effects finish
+	var rooms := s.room_count()
+	var samples := PackedFloat32Array()
+	var start := Time.get_ticks_usec()
+	var duration_us := int(seconds * 1_000_000.0)
+	var last := start
+	var top := -14.0 * WorldGrid.FLOOR_H
+	while Time.get_ticks_usec() - start < duration_us:
+		var p := float(Time.get_ticks_usec() - start) / duration_us
+		# Fixed camera path: sweep across the tower while zooming between 0.5x and 1.6x.
+		game.camera.set_zoom_level(1.05 + 0.55 * sin(p * TAU * 2.0))
+		game.camera.position = Vector2(game.rules.plot_width * WorldGrid.BAY_W * (0.5 + 0.35 * sin(p * TAU)), top * (0.5 + 0.4 * cos(p * TAU * 1.5)))
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		samples.append((now - last) / 1000.0)
+		last = now
+	_write_json("benchmark%s.json" % _suffix(), {
+		"rooms": rooms, "seconds": seconds, "vsync": "disabled",
+		"frame_ms": _stats(samples), "memory_static_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+		"draw_calls_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		"canvas_items_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+	})
+
+
+func _stats(samples: PackedFloat32Array) -> Dictionary:
+	if samples.is_empty():
+		return {}
+	var sorted := samples.duplicate()
+	sorted.sort()
+	var total := 0.0
+	for v: float in samples:
+		total += v
+	var avg := total / samples.size()
+	var pick := func(q: float) -> float: return sorted[clampi(int(q * (sorted.size() - 1)), 0, sorted.size() - 1)]
+	return {"frames": samples.size(), "avg": avg, "avg_fps": 1000.0 / avg, "p50": pick.call(0.5), "p95": pick.call(0.95),
+		"p99": pick.call(0.99), "max": sorted[sorted.size() - 1], "min": sorted[0]}
+
+
+class QaErrorLog extends Logger:
+	var _m := Mutex.new()
+	var _e: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String,
+			_editor_notify: bool, error_type: int, _bt: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		_m.lock()
+		_e.append("%s (%s:%d %s)" % [rationale if not rationale.is_empty() else code, file, line, function])
+		_m.unlock()
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+	func take() -> PackedStringArray:
+		_m.lock()
+		var c := _e.duplicate()
+		_e.clear()
+		_m.unlock()
+		return c

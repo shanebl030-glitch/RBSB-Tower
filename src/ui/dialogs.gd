@@ -1,0 +1,252 @@
+## Concrete dialogs. Each is a small ModalDialog subclass with signals for the controller.
+class_name Dialogs
+extends RefCounted
+
+
+class ConfirmDialog extends ModalDialog:
+	signal confirmed
+	signal cancelled
+
+	func _init(title: String, message: String, confirm_text: String, cancel_text: String = "Cancel", danger: bool = false) -> void:
+		super()
+		name = "ConfirmDialog"
+		add_title(title)
+		add_text(message, "", 420)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_END
+		row.add_theme_constant_override("separation", 10)
+		content.add_child(row)
+		var cancel := UiTheme.button(cancel_text)
+		cancel.name = "CancelButton"
+		cancel.pressed.connect(func() -> void:
+			cancelled.emit()
+			close())
+		row.add_child(cancel)
+		var ok := UiTheme.button(confirm_text, "DangerButton" if danger else "PrimaryButton")
+		ok.name = "ConfirmButton"
+		ok.pressed.connect(func() -> void:
+			confirmed.emit()
+			close())
+		row.add_child(ok)
+
+	func focus_first() -> void:
+		(content.find_child("CancelButton", true, false) as Control).grab_focus()
+
+
+class MessageDialog extends ModalDialog:
+	func _init(title: String, message: String) -> void:
+		super()
+		name = "MessageDialog"
+		add_title(title)
+		add_text(message, "", 440)
+		add_button("OK", close, "PrimaryButton")
+
+
+class MainMenu extends ModalDialog:
+	signal new_game
+	signal load_game
+	signal settings
+	signal controls
+	signal about
+	signal quit
+
+	func _init(has_saves: bool) -> void:
+		super()
+		name = "MainMenu"
+		escape_closes = false
+		set_dim(0.25)
+		var title := add_title("RBSB-Tower")
+		title.add_theme_color_override("font_color", UiTheme.ACCENT)
+		title.add_theme_font_size_override("font_size", 40)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var sub := UiTheme.label("Tower construction · v%s" % ProjectSettings.get_setting("application/config/version"), "DimLabel", HORIZONTAL_ALIGNMENT_CENTER)
+		content.add_child(sub)
+		content.add_child(HSeparator.new())
+		for spec: Array in [["New Game", new_game, "PrimaryButton"], ["Load Game", load_game, ""], ["Settings", settings, ""],
+				["Controls", controls, ""], ["About", about, ""], ["Quit", quit, ""]]:
+			var sig: Signal = spec[1]
+			var b := add_button(spec[0], func() -> void: sig.emit(), spec[2])
+			b.custom_minimum_size = Vector2(300, 40)
+			if spec[0] == "Load Game":
+				b.disabled = not has_saves
+				if not has_saves:
+					b.tooltip_text = "No saved games yet."
+		add_credit()
+
+
+class PauseMenu extends ModalDialog:
+	signal resume
+	signal save_game
+	signal load_game
+	signal settings
+	signal controls
+	signal about
+	signal main_menu
+	signal quit
+
+	func _init() -> void:
+		super()
+		name = "PauseMenu"
+		var title := add_title("Paused")
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		for spec: Array in [["Resume", resume, "PrimaryButton"], ["Save Game", save_game, ""], ["Load Game", load_game, ""],
+				["Settings", settings, ""], ["Controls", controls, ""], ["About", about, ""], ["Main Menu", main_menu, ""], ["Quit", quit, ""]]:
+			var sig: Signal = spec[1]
+			var b := add_button(spec[0], func() -> void: sig.emit(), spec[2])
+			b.custom_minimum_size = Vector2(280, 38)
+		add_credit()
+
+
+class SaveLoadDialog extends ModalDialog:
+	signal slot_chosen(slot: int, use_backup: bool)
+
+	var saving: bool
+
+	func _init(p_saving: bool, infos: Array[SaveStore.SlotInfo], folder: String) -> void:
+		super()
+		saving = p_saving
+		name = "SaveDialog" if saving else "LoadDialog"
+		add_title("Save Game" if saving else "Load Game")
+		for info: SaveStore.SlotInfo in infos:
+			content.add_child(_slot_row(info))
+		var where := add_text("Saves are stored in:\n%s" % folder, "DimLabel", 520)
+		where.name = "FolderLabel"
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_END
+		content.add_child(row)
+		var close_b := UiTheme.button("Close")
+		close_b.name = "CloseButton"
+		close_b.pressed.connect(close)
+		row.add_child(close_b)
+
+	func _slot_row(info: SaveStore.SlotInfo) -> PanelContainer:
+		var p := PanelContainer.new()
+		p.name = "Slot%d" % info.slot
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		p.add_child(row)
+		var text := VBoxContainer.new()
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.custom_minimum_size = Vector2(300, 0)
+		row.add_child(text)
+		text.add_child(UiTheme.label("Slot %d" % info.slot, "HeadingLabel"))
+		var detail := ""
+		if not info.exists:
+			detail = "Empty"
+		elif info.valid:
+			var when := Time.get_datetime_string_from_unix_time(info.saved_at_unix + _tz_offset_seconds(), true) if info.saved_at_unix > 0 else "unknown time"
+			detail = "%d rooms · %s · saved %s" % [info.room_count, Money.format(info.balance), when]
+		else:
+			detail = "Cannot be loaded: %s" % info.error
+			if info.backup_valid:
+				detail += "\nA valid backup of the previous save is available."
+		var dl := UiTheme.label(detail, "DimLabel")
+		dl.name = "Detail"
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.custom_minimum_size = Vector2(300, 0)
+		if info.exists and not info.valid:
+			dl.add_theme_color_override("font_color", UiTheme.NEGATIVE)
+		text.add_child(dl)
+		if saving:
+			var b := UiTheme.button("Save here", "PrimaryButton")
+			b.name = "SaveButton"
+			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			b.pressed.connect(func() -> void: slot_chosen.emit(info.slot, false))
+			row.add_child(b)
+		else:
+			var b := UiTheme.button("Load", "PrimaryButton")
+			b.name = "LoadButton"
+			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			b.disabled = not info.valid
+			b.pressed.connect(func() -> void: slot_chosen.emit(info.slot, false))
+			row.add_child(b)
+			if info.backup_valid:
+				var bb := UiTheme.button("Load backup")
+				bb.name = "LoadBackupButton"
+				bb.tooltip_text = "Load the save that was in this slot before the most recent save."
+				bb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				bb.pressed.connect(func() -> void: slot_chosen.emit(info.slot, true))
+				row.add_child(bb)
+		return p
+
+	static func _tz_offset_seconds() -> int:
+		return int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+
+
+class SettingsDialog extends ModalDialog:
+	signal changed
+
+	func _init(settings: SettingsStore) -> void:
+		super()
+		name = "SettingsDialog"
+		add_title("Settings")
+		_toggle("Fullscreen (F11)", settings.fullscreen, func(v: bool) -> void:
+			settings.fullscreen = v
+			changed.emit())
+		_toggle("Vertical sync", settings.vsync, func(v: bool) -> void:
+			settings.vsync = v
+			changed.emit())
+		_toggle("Show construction grid (G)", settings.show_grid, func(v: bool) -> void:
+			settings.show_grid = v
+			changed.emit())
+		_toggle("Show frame rate", settings.show_fps, func(v: bool) -> void:
+			settings.show_fps = v
+			changed.emit())
+		add_text("Settings are saved automatically.", "DimLabel", 360)
+		add_button("Close", close, "PrimaryButton")
+
+	func _toggle(text: String, value: bool, on_change: Callable) -> void:
+		var c := CheckButton.new()
+		c.text = text
+		c.name = text.get_slice(" (", 0).replace(" ", "") + "Toggle"
+		c.button_pressed = value
+		c.focus_mode = Control.FOCUS_ALL
+		c.toggled.connect(on_change)
+		content.add_child(c)
+
+
+class AboutDialog extends ModalDialog:
+	func _init() -> void:
+		super()
+		name = "AboutDialog"
+		var t := add_title("RBSB-Tower")
+		t.add_theme_color_override("font_color", UiTheme.ACCENT)
+		add_text("Version %s (pre-alpha construction foundation)" % ProjectSettings.get_setting("application/config/version"), "DimLabel")
+		var credit := add_text(CREDIT, "HeadingLabel")
+		credit.name = "CreditLine"
+		add_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.")
+		add_text("Built with Godot Engine %s (MIT licence, © Juan Linietsky, Ariel Manzur and Godot Engine contributors). The interface uses the engine's bundled default font." % Engine.get_version_info()["string"], "DimLabel")
+		add_text("Works fully offline. No accounts, telemetry, advertising or network access.", "DimLabel")
+		add_button("Close", close, "PrimaryButton")
+
+
+class HelpDialog extends ModalDialog:
+	func _init() -> void:
+		super()
+		name = "HelpDialog"
+		add_title("Controls")
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 28)
+		grid.add_theme_constant_override("v_separation", 5)
+		content.add_child(grid)
+		for pair: Array in [
+				["Left click", "Build / select / demolish (depending on tool)"],
+				["Right click or Esc", "Cancel the current tool"],
+				["Right or middle drag", "Pan the view"],
+				["W A S D / arrow keys", "Pan the view"],
+				["Mouse wheel / + and -", "Zoom in and out"],
+				["Home", "Reset the view to the plot"],
+				["Q", "Select tool"],
+				["1 – 4", "Room tools"],
+				["X or Delete", "Demolish tool"],
+				["Ctrl+Z / Ctrl+Y", "Undo / redo"],
+				["Ctrl+S / Ctrl+O", "Save / load"],
+				["B", "Construction budget"],
+				["G", "Toggle construction grid"],
+				["F11", "Toggle fullscreen"],
+				["F1", "This help"],
+				["Esc (no tool active)", "Pause menu"]]:
+			grid.add_child(UiTheme.label(pair[0]))
+			grid.add_child(UiTheme.label(pair[1], "DimLabel"))
+		add_button("Close", close, "PrimaryButton")
