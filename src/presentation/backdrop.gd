@@ -70,9 +70,17 @@ class BackdropCanvas extends Node2D:
 		var mid := Color("7fb0d6")
 		var haze := Color("f1d3b0")
 		var h_clamped := clampf(horizon, -vp.y, vp.y * 2.0)
-		Paint.vgrad(self, Rect2(0, minf(0, h_clamped - vp.y * 1.2), vp.x, maxf(vp.y * 1.2, h_clamped) - minf(0, h_clamped - vp.y * 1.2)), top, mid)
-		Paint.vgrad(self, Rect2(0, h_clamped - vp.y * 0.25, vp.x, vp.y * 0.25), Color(mid, 0.0), haze)
-		draw_rect(Rect2(0, h_clamped, vp.x, maxf(0, vp.y - h_clamped) + 2), haze)
+		# Fill only what can be seen: the world's opaque street and soil cover everything below
+		# street level, and the distant street band (drawn last) covers everything from just
+		# below the horizon down. Gradients are clipped with vgrad_band so they look the same.
+		var street_y := vp.y * 0.5 - cam_pos.y * zoom
+		var bottom := clampf(street_y + 2.0, 0.0, vp.y)
+		var under_band := minf(h_clamped + 12.0, bottom)
+		var sky := Rect2(0, minf(0, h_clamped - vp.y * 1.2), vp.x, maxf(vp.y * 1.2, h_clamped) - minf(0, h_clamped - vp.y * 1.2))
+		Paint.vgrad_band(self, sky, top, mid, sky.position.y, under_band)
+		Paint.vgrad_band(self, Rect2(0, h_clamped - vp.y * 0.25, vp.x, vp.y * 0.25), Color(mid, 0.0), haze, -INF, under_band)
+		if under_band > h_clamped:
+			draw_rect(Rect2(0, h_clamped, vp.x, under_band - h_clamped), haze)
 		# Sun glow.
 		Paint.glow(self, Vector2(vp.x * 0.78, h_clamped - vp.y * 0.32), Vector2(240, 180), Color(1.0, 0.93, 0.75, 0.35), 28)
 		draw_circle(Vector2(vp.x * 0.78, h_clamped - vp.y * 0.32), 26, Color(1.0, 0.97, 0.88, 0.9), true, -1.0, true)
@@ -85,12 +93,12 @@ class BackdropCanvas extends Node2D:
 		# Skylines.
 		var far_scale := 0.75 + 0.25 * zoom
 		var near_scale := 0.7 + 0.5 * zoom
-		_skyline(_far, h_clamped + 6, cam_pos.x * zoom * 0.08, far_scale, Color("a9bccd"), Color(1.0, 0.95, 0.8, 0.0), vp)
-		_skyline(_near, h_clamped + 10, cam_pos.x * zoom * 0.18, near_scale, Color("7d93a8"), Color(1.0, 0.93, 0.72, 0.45), vp)
+		_skyline(_far, h_clamped + 6, cam_pos.x * zoom * 0.08, far_scale, Color("a9bccd"), Color(1.0, 0.95, 0.8, 0.0), vp, under_band)
+		_skyline(_near, h_clamped + 10, cam_pos.x * zoom * 0.18, near_scale, Color("7d93a8"), Color(1.0, 0.93, 0.72, 0.45), vp, under_band)
 		# Distant street level fades into the foreground.
-		Paint.vgrad(self, Rect2(0, h_clamped + 10, vp.x, maxf(0.0, vp.y - h_clamped)), Color("6f8397"), Color("5d6f80"))
+		Paint.vgrad_band(self, Rect2(0, h_clamped + 10, vp.x, maxf(0.0, vp.y - h_clamped)), Color("6f8397"), Color("5d6f80"), -INF, bottom)
 
-	func _skyline(list: Array[Tower], base_y: float, scroll: float, s: float, color: Color, window: Color, vp: Vector2) -> void:
+	func _skyline(list: Array[Tower], base_y: float, scroll: float, s: float, color: Color, window: Color, vp: Vector2, fill_to: float) -> void:
 		var span := Backdrop.REPEAT * s
 		var start := -fposmod(scroll, span) - span
 		while start < vp.x:
@@ -99,9 +107,8 @@ class BackdropCanvas extends Node2D:
 				if x > vp.x or x + tw.w * s < 0:
 					continue
 				var r := Rect2(x, base_y - tw.h * s, tw.w * s, tw.h * s)
-				# Extend every building down past the bottom of the screen so no gap shows
-				# between the skyline and the street.
-				draw_rect(Rect2(r.position, Vector2(r.size.x, maxf(r.size.y, vp.y - r.position.y + 4))), color)
+				# Extend each building down to the street band so no gap shows between them.
+				draw_rect(Rect2(r.position, Vector2(r.size.x, maxf(r.size.y, fill_to - r.position.y))), color)
 				draw_rect(Rect2(r.position.x, r.position.y, 2 * s, r.size.y), color.lightened(0.08))
 				match tw.crown:
 					1:

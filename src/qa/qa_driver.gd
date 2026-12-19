@@ -5,6 +5,8 @@
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
 ##   --qa-tag=<text>                 label added to output file names (e.g. the resolution)
+##   --qa-hide=<a,b>                 benchmark profiling only: hide layers (backdrop, ground,
+##                                   structure, rooms, anim, ui) to measure what each costs
 ## QA runs use an isolated per-process folder (user://qa_runs/<pid>) so player saves are never
 ## touched and parallel QA runs cannot interfere; it is deleted when the run ends.
 ## The process exit code is 0 when the scenario passed and 1 when it failed.
@@ -17,6 +19,7 @@ var out_dir: String = ""
 var tag: String = ""
 var minutes: float = 30.0
 var seconds: float = 60.0
+var hide_layers: PackedStringArray = PackedStringArray()
 var _capture := QaErrorLog.new()
 var _failures: PackedStringArray = PackedStringArray()
 
@@ -38,6 +41,8 @@ func _ready() -> void:
 			minutes = a.trim_prefix("--qa-minutes=").to_float()
 		elif a.begins_with("--qa-seconds="):
 			seconds = a.trim_prefix("--qa-seconds=").to_float()
+		elif a.begins_with("--qa-hide="):
+			hide_layers = a.trim_prefix("--qa-hide=").split(",", false)
 		elif a.begins_with("--qa-tag="):
 			tag = a.trim_prefix("--qa-tag=")
 	if out_dir.is_empty():
@@ -479,8 +484,14 @@ func _benchmark() -> void:
 	game._begin_play(s)
 	game.close_all_modals()
 	await _frames(120) # let construction effects finish
+	_apply_hidden_layers()
+	var vp_rid := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
 	var rooms := s.room_count()
 	var samples := PackedFloat32Array()
+	var render_cpu := PackedFloat32Array()
+	var render_gpu := PackedFloat32Array()
+	var process_ms := PackedFloat32Array()
 	var start := Time.get_ticks_usec()
 	var duration_us := int(seconds * 1_000_000.0)
 	var last := start
@@ -494,12 +505,31 @@ func _benchmark() -> void:
 		var now := Time.get_ticks_usec()
 		samples.append((now - last) / 1000.0)
 		last = now
+		render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu())
+		render_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp_rid))
+		process_ms.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 	_write_json("benchmark%s.json" % _suffix(), {
-		"rooms": rooms, "seconds": seconds, "vsync": "disabled",
+		"rooms": rooms, "seconds": seconds, "vsync": "disabled", "hidden_layers": Array(hide_layers),
 		"frame_ms": _stats(samples), "process_rss_mb": _rss_mb(),
+		"render_cpu_ms": _stats(render_cpu), "render_gpu_ms": _stats(render_gpu), "script_process_ms": _stats(process_ms),
 		"draw_calls_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		"canvas_items_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 	})
+
+
+func _apply_hidden_layers() -> void:
+	for layer: String in hide_layers:
+		match layer:
+			"backdrop": game.backdrop.visible = false
+			"ground": game.view.ground.visible = false
+			"structure": game.view.structure.visible = false
+			"rooms": game.view.rooms_root.visible = false
+			"ui": game.ui_layer.visible = false
+			"anim":
+				for v: Node in game.view.rooms_root.get_children():
+					if v is RoomVisual:
+						(v as RoomVisual)._anim.visible = false
+			_: _failures.append("Unknown --qa-hide layer '%s'." % layer)
 
 
 ## Resident memory of this process in MiB (Linux /proc; -1 where unavailable). Godot's own

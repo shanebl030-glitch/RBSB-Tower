@@ -187,6 +187,39 @@ func test_all_polygons_go_through_paint() -> void:
 	check(offenders.is_empty(), "no direct polygon submissions outside Paint: %s" % [offenders])
 
 
+func test_gradient_band_matches_full_gradient() -> void:
+	var full := ArtMesh.new()
+	Paint.vgrad(full, Rect2(0, 0, 10, 100), Color.BLACK, Color.WHITE)
+	var band := ArtMesh.new()
+	Paint.vgrad_band(band, Rect2(0, 0, 10, 100), Color.BLACK, Color.WHITE, 25.0, 75.0)
+	check_eq(band.verts.size(), 6, "band drawn as one quad")
+	var ys: Array[float] = []
+	for v: Vector2 in band.verts:
+		ys.append(v.y)
+	check(ys.min() == 25.0 and ys.max() == 75.0, "band clipped to 25..75")
+	for i in band.verts.size():
+		var expected := Color.BLACK.lerp(Color.WHITE, band.verts[i].y / 100.0)
+		check(band.cols[i].is_equal_approx(expected), "colour at y=%s matches the full gradient" % band.verts[i].y)
+	var empty := ArtMesh.new()
+	Paint.vgrad_band(empty, Rect2(0, 0, 10, 100), Color.BLACK, Color.WHITE, 120.0, 200.0)
+	check_eq(empty.verts.size(), 0, "band outside the rect draws nothing")
+
+
+func test_antialiased_lines_get_feathered_edges() -> void:
+	var plain := ArtMesh.new()
+	plain.draw_line(Vector2(0, 0), Vector2(10, 0), Color.WHITE, 2.0)
+	check_eq(plain.verts.size(), 6, "plain line is one quad")
+	var aa := ArtMesh.new()
+	aa.draw_line(Vector2(0, 0), Vector2(10, 0), Color.WHITE, 2.0, true)
+	check_eq(aa.verts.size(), 18, "antialiased line adds two feather strips")
+	var max_y := 0.0
+	for i in aa.verts.size():
+		if absf(aa.verts[i].y) > 1.0 + 0.001:
+			check(is_zero_approx(aa.cols[i].a), "feather vertices are transparent")
+		max_y = maxf(max_y, absf(aa.verts[i].y))
+	check(is_equal_approx(max_y, 1.0 + ArtMesh.FEATHER), "feather extends FEATHER beyond the line edge")
+
+
 func test_paint_helpers_skip_zero_area_shapes() -> void:
 	var audit := PolygonAudit.new()
 	Paint.vgrad(audit, Rect2(0, 10, 100, 0), Color.RED, Color.BLUE)

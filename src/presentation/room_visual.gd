@@ -55,9 +55,17 @@ func play_build_effect() -> void:
 class RoomAnimLayer extends Node2D:
 	var owner_visual: RoomVisual
 
+	## Kept so the mesh outlives this frame's draw command, which refers to it only by RID.
+	var _mesh: ArrayMesh
+
 	func _draw() -> void:
+		# Each refresh (30 Hz while on screen) is recorded into one mesh: one draw call per room
+		# instead of one per shape.
 		var t := Time.get_ticks_msec() / 1000.0
-		RoomArt.draw_animated(self, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t)
+		var rec := ArtMesh.new()
+		RoomArt.draw_animated(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t)
+		_mesh = rec.build()
+		draw_mesh(_mesh, null)
 
 
 ## Scaffold and safety-mesh overlay that slides away as construction completes.

@@ -60,6 +60,18 @@ static func vgrad(ci: Object, r: Rect2, top: Color, bottom: Color) -> void:
 			PackedColorArray([top, top, bottom, bottom]))
 
 
+## The part of vgrad(r, top, bottom) between y_lo and y_hi, with the colours it would have had,
+## so a gradient can be clipped to its visible band without changing how it looks.
+static func vgrad_band(ci: Object, r: Rect2, top: Color, bottom: Color, y_lo: float, y_hi: float) -> void:
+	var a := maxf(r.position.y, y_lo)
+	var b := minf(r.end.y, y_hi)
+	if b <= a or r.size.y <= 0.0:
+		return
+	var ca := top.lerp(bottom, (a - r.position.y) / r.size.y)
+	var cb := top.lerp(bottom, (b - r.position.y) / r.size.y)
+	vgrad(ci, Rect2(r.position.x, a, r.size.x, b - a), ca, cb)
+
+
 static func hgrad(ci: Object, r: Rect2, left: Color, right: Color) -> void:
 	polygon(ci, PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
 			PackedColorArray([left, right, right, left]))

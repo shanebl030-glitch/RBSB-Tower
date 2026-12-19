@@ -40,17 +40,26 @@ func draw_rect(rect: Rect2, color: Color, filled: bool = true, width: float = -1
 	draw_rect(Rect2(r.end.x - h, r.position.y + h, w, r.size.y - w), color)
 
 
-func draw_line(from: Vector2, to: Vector2, color: Color, width: float = -1.0, _aa: bool = false) -> void:
+func draw_line(from: Vector2, to: Vector2, color: Color, width: float = -1.0, antialiased: bool = false) -> void:
 	var d := to - from
 	if d.length_squared() < 0.000001:
 		return
-	var n := d.normalized().orthogonal() * (maxf(width, 1.0) * 0.5)
+	var dir := d.normalized().orthogonal()
+	var n := dir * (maxf(width, 1.0) * 0.5)
 	quad(from + n, to + n, to - n, from - n, color)
+	if antialiased:
+		# Feathered edges fading to transparent, like the renderer's own antialiased lines.
+		var clear := Color(color, 0.0)
+		var f := dir * FEATHER
+		tri(from + n, to + n, to + n + f, color, color, clear)
+		tri(from + n, to + n + f, from + n + f, color, clear, clear)
+		tri(from - n, to - n - f, to - n, color, clear, color)
+		tri(from - n, from - n - f, to - n - f, color, clear, clear)
 
 
-func draw_polyline(points: PackedVector2Array, color: Color, width: float = -1.0, _aa: bool = false) -> void:
+func draw_polyline(points: PackedVector2Array, color: Color, width: float = -1.0, antialiased: bool = false) -> void:
 	for i in points.size() - 1:
-		draw_line(points[i], points[i + 1], color, width)
+		draw_line(points[i], points[i + 1], color, width, antialiased)
 
 
 ## Triangles already computed by Paint.polygon(). `colors` holds one colour or one per point.
