@@ -52,6 +52,17 @@ func _click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 		_push(e)
 
 
+## Wheel steps arrive from a real mouse as a press followed by a release.
+func _wheel(pos: Vector2, up: bool) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+		e.pressed = pressed
+		e.factor = 1.0
+		_push(e)
+
+
 func _key(code: Key, ctrl: bool = false, shift: bool = false) -> void:
 	for pressed: bool in [true, false]:
 		var e := InputEventKey.new()
@@ -313,21 +324,44 @@ func test_unsaved_changes_prompt_before_leaving() -> void:
 	check_eq(game.state.room_count(), 1, "nothing lost")
 
 
+## Regression for the stray-tooltip engine error found by the large-tower soak: a wheel press
+## with no release made Godot treat the control under the cursor as holding the mouse, so every
+## later motion (and that control's tooltip) followed the cursor over the world.
+func test_wheel_over_hud_button_does_not_capture_the_mouse() -> void:
+	await _start()
+	var found := game.hud.build_bar.find_children("*", "BaseButton", true, false)
+	var button: Control = found[0] if not found.is_empty() else null
+	check(button != null, "Build bar has a button")
+	if button == null:
+		return
+	var routed := [0]
+	var spy := func(ev: InputEvent) -> void:
+		if ev is InputEventMouseMotion:
+			routed[0] += 1
+	button.gui_input.connect(spy)
+	var over := button.get_global_rect().get_center()
+	var m := InputEventMouseMotion.new()
+	m.position = over
+	_push(m)
+	await wait_frames(1)
+	_wheel(over, true)
+	await wait_frames(1)
+	routed[0] = 0
+	var away := InputEventMouseMotion.new()
+	away.position = tree.root.get_visible_rect().size * 0.5
+	_push(away)
+	await wait_frames(1)
+	button.gui_input.disconnect(spy)
+	check_eq(routed[0], 0, "Motion over the world is not routed to the HUD button after a wheel step")
+
+
 func test_camera_zoom_and_reset() -> void:
 	await _start()
 	for i in 40:
-		var e := InputEventMouseButton.new()
-		e.button_index = MOUSE_BUTTON_WHEEL_UP
-		e.pressed = true
-		e.position = tree.root.get_visible_rect().size * 0.5
-		_push(e)
+		_wheel(tree.root.get_visible_rect().size * 0.5, true)
 	check_eq(game.camera.target_zoom(), CameraController.MAX_ZOOM, "zoom clamps at maximum")
 	for i in 80:
-		var e := InputEventMouseButton.new()
-		e.button_index = MOUSE_BUTTON_WHEEL_DOWN
-		e.pressed = true
-		e.position = Vector2(10, 10)
-		_push(e)
+		_wheel(Vector2(10, 10), false)
 	check_eq(game.camera.target_zoom(), CameraController.MIN_ZOOM, "zoom clamps at minimum")
 	await wait_frames(60)
 	check(game.camera.zoom.x >= CameraController.MIN_ZOOM - 0.001, "actual zoom within range")

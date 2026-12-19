@@ -5,6 +5,9 @@
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
 ##   --qa-tag=<text>                 label added to output file names (e.g. the resolution)
+##   --qa-soak-rooms=<n>             soak: grow and keep a tower of about n rooms using valid,
+##                                   real-input placements (0 = fully random actions)
+##   --qa-capital=<n>                QA only: starting capital for this run (rules are otherwise unchanged)
 ##   --qa-hide=<a,b>                 benchmark profiling only: hide layers (backdrop, ground,
 ##                                   structure, rooms, anim, ui) to measure what each costs
 ## QA runs use an isolated per-process folder (user://qa_runs/<pid>) so player saves are never
@@ -14,12 +17,16 @@ class_name QaDriver
 extends Node
 
 var game: GameController
+## What the running scenario is doing right now; attached to any engine error it logs.
+static var current_step: String = "startup"
 var scenario: String = ""
 var out_dir: String = ""
 var tag: String = ""
 var minutes: float = 30.0
 var seconds: float = 60.0
 var hide_layers: PackedStringArray = PackedStringArray()
+var soak_rooms: int = 0
+var capital: int = -1
 var _capture := QaErrorLog.new()
 var _failures: PackedStringArray = PackedStringArray()
 
@@ -41,6 +48,10 @@ func _ready() -> void:
 			minutes = a.trim_prefix("--qa-minutes=").to_float()
 		elif a.begins_with("--qa-seconds="):
 			seconds = a.trim_prefix("--qa-seconds=").to_float()
+		elif a.begins_with("--qa-soak-rooms="):
+			soak_rooms = a.trim_prefix("--qa-soak-rooms=").to_int()
+		elif a.begins_with("--qa-capital="):
+			capital = a.trim_prefix("--qa-capital=").to_int()
 		elif a.begins_with("--qa-hide="):
 			hide_layers = a.trim_prefix("--qa-hide=").split(",", false)
 		elif a.begins_with("--qa-tag="):
@@ -174,6 +185,7 @@ func _press_button(b: Button) -> void:
 # --- scenarios --------------------------------------------------------------------------------
 
 func _start_new_game() -> void:
+	QaDriver.current_step = "start new game"
 	var b: Button = game.modal_host.find_child("NewGameButton", true, false)
 	_expect(b != null, "Main menu has a New Game button")
 	if b != null:
@@ -342,6 +354,8 @@ func _labels_in(node: Node) -> Array[Label]:
 
 
 func _soak() -> void:
+	if capital > 0:
+		game.rules.starting_balance = mini(capital, GameRules.MAX_MONEY)
 	await _start_new_game()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261219
@@ -357,10 +371,20 @@ func _soak() -> void:
 	var rss_peak := rss_start
 	var last_report := Time.get_ticks_msec()
 	var timeline: Array[Dictionary] = []
+	var minute_frames := PackedFloat32Array()
+	var max_rooms := 0
 	while Time.get_ticks_msec() < end_ms:
 		var roll := rng.randf()
 		var vp := get_viewport().get_visible_rect().size
-		if roll < 0.45:
+		var growing := soak_rooms > 0 and game.state.room_count() < soak_rooms
+		QaDriver.current_step = "soak action %d (roll %.2f)" % [actions, roll]
+		if soak_rooms > 0 and (roll < 0.45 or (growing and roll < 0.6)):
+			if await _soak_build_valid(rng):
+				builds += 1
+		elif soak_rooms > 0 and roll < 0.6:
+			if await _soak_demolish_valid(rng):
+				demolitions += 1
+		elif roll < 0.45:
 			var ids := game.rules.type_ids()
 			var tool_id: String = ids[rng.randi() % ids.size()]
 			_press_button(game.hud.tool_buttons[tool_id])
@@ -379,19 +403,14 @@ func _soak() -> void:
 				_click(_cell_screen(r.bay + 0.5, r.floor_index))
 				if game.state.room_count() < before:
 					demolitions += 1
-		elif roll < 0.68:
+		elif roll < 0.68 and not growing:
 			_key(KEY_Z, true)
 			undos += 1
 		elif roll < 0.72:
 			_key(KEY_Y, true)
 		elif roll < 0.82:
 			# Camera: wheel zoom at a random point, keyboard pan, occasional reset.
-			var e := InputEventMouseButton.new()
-			e.position = Vector2(rng.randf() * vp.x, rng.randf() * vp.y)
-			e.button_index = MOUSE_BUTTON_WHEEL_UP if rng.randf() < 0.5 else MOUSE_BUTTON_WHEEL_DOWN
-			e.pressed = true
-			e.factor = 1.0
-			get_viewport().push_input(e, true)
+			_wheel(Vector2(rng.randf() * vp.x, rng.randf() * vp.y), rng.randf() < 0.5)
 			if rng.randf() < 0.1:
 				_key(KEY_HOME)
 		elif roll < 0.86:
@@ -430,6 +449,8 @@ func _soak() -> void:
 		var t0 := Time.get_ticks_usec()
 		await get_tree().process_frame
 		frame_samples.append((Time.get_ticks_usec() - t0) / 1000.0)
+		minute_frames.append(frame_samples[frame_samples.size() - 1])
+		max_rooms = maxi(max_rooms, game.state.room_count())
 		var problems := game.state.verify_integrity()
 		if not problems.is_empty():
 			_failures.append("Integrity failure after %d actions: %s" % [actions, problems[0]])
@@ -444,17 +465,95 @@ func _soak() -> void:
 			rss_peak = maxf(rss_peak, _rss_mb())
 		if Time.get_ticks_msec() - last_report > 60000:
 			last_report = Time.get_ticks_msec()
+			var mstats := _stats(minute_frames)
+			minute_frames = PackedFloat32Array()
 			timeline.append({"minute": timeline.size() + 1, "actions": actions, "rooms": game.state.room_count(),
-				"rss_mb": _rss_mb(),
+				"rss_mb": _rss_mb(), "frame_ms_avg": mstats.get("avg", 0.0), "frame_ms_p95": mstats.get("p95", 0.0),
+				"frame_ms_max": mstats.get("max", 0.0), "errors_so_far": _capture.count(),
 				"objects": Performance.get_monitor(Performance.OBJECT_COUNT), "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
 				"fps": Engine.get_frames_per_second()})
-			print("soak minute %d: %d actions, %d rooms, %.1f MB RSS, %d nodes" % [timeline.size(), actions, game.state.room_count(), _rss_mb(), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
+			print("soak minute %d: %d actions, %d rooms, %.1f MB RSS, %d nodes, frame avg %.1f ms" % [timeline.size(), actions, game.state.room_count(), _rss_mb(), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), mstats.get("avg", 0.0)])
 	_write_json("soak-report%s.json" % _suffix(), {
-		"minutes_requested": minutes, "actions": actions, "builds": builds, "demolitions": demolitions,
+		"minutes_requested": minutes, "target_rooms": soak_rooms, "max_rooms": max_rooms,
+		"starting_capital": game.rules.starting_balance, "actions": actions, "builds": builds, "demolitions": demolitions,
 		"undo_presses": undos, "saves_verified": saves, "loads_verified": loads, "final_rooms": game.state.room_count(),
 		"rss_start_mb": rss_start, "rss_peak_mb": rss_peak, "rss_end_mb": _rss_mb(),
 		"timeline": timeline, "frame_ms": _stats(frame_samples),
 	})
+
+
+## Large-tower soak: finds a placement the rules accept, frames it on screen and builds it with
+## a real tool-button press and mouse click. Returns true if the click built the room.
+func _soak_build_valid(rng: RandomNumberGenerator) -> bool:
+	# Random guesses almost never hit a free, supported spot once the tower is dense, so scan
+	# floors in random order and pick a random accepted placement on the first floor that has one.
+	var ids := game.rules.type_ids()
+	var tool_id: String = ids[rng.randi() % ids.size()]
+	var w := game.rules.get_type(tool_id).width_bays
+	var floors: Array = range(0, mini(game.state.highest_floor() + 2, game.rules.floor_count))
+	for i in range(floors.size() - 1, 0, -1): # seeded shuffle keeps the soak reproducible
+		var j := rng.randi_range(0, i)
+		var tmp: int = floors[i]
+		floors[i] = floors[j]
+		floors[j] = tmp
+	for f: int in floors:
+		var bays: Array[int] = []
+		for bay in range(0, game.rules.plot_width - w + 1):
+			if game.state.check_build(tool_id, bay, f).is_ok():
+				bays.append(bay)
+		if bays.is_empty():
+			continue
+		var bay: int = bays[rng.randi() % bays.size()]
+		_press_button(game.hud.tool_buttons[tool_id])
+		game.camera.position = Vector2((bay + w * 0.5) * WorldGrid.BAY_W, -(f + 0.5) * WorldGrid.FLOOR_H)
+		await _frames(1)
+		var target := _cell_screen(bay + w * 0.5, f)
+		if _over_hud(target):
+			return false
+		var before := game.state.room_count()
+		_click(target)
+		return game.state.room_count() > before
+	return false
+
+
+## Demolishes, by real click, a room the rules allow to be removed (nothing above it).
+func _soak_demolish_valid(rng: RandomNumberGenerator) -> bool:
+	var candidates: Array[RoomInstance] = []
+	for r: RoomInstance in game.state.rooms():
+		if game.state.check_demolish(r.id).is_ok():
+			candidates.append(r)
+	if candidates.is_empty():
+		return false
+	var r := candidates[rng.randi() % candidates.size()]
+	_press_button(game.hud.tool_buttons["demolish"])
+	game.camera.position = Vector2((r.bay + r.width * 0.5) * WorldGrid.BAY_W, -(r.floor_index + 0.5) * WorldGrid.FLOOR_H)
+	await _frames(1)
+	var target := _cell_screen(r.bay + r.width * 0.5, r.floor_index)
+	if _over_hud(target):
+		return false
+	var before := game.state.room_count()
+	_click(target)
+	return game.state.room_count() < before
+
+
+## A real mouse sends every wheel step as a press followed by a release. Sending only the press
+## leaves Godot believing a button is held on whatever control was under the cursor, which then
+## keeps mouse focus (and produced stray tooltips plus engine errors in an earlier soak).
+func _wheel(pos: Vector2, up: bool) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+		e.pressed = pressed
+		e.factor = 1.0
+		get_viewport().push_input(e, true)
+
+
+func _over_hud(p: Vector2) -> bool:
+	for c: Control in [game.hud.top_bar, game.hud.build_bar, game.hud.info_panel]:
+		if c.is_visible_in_tree() and c.get_global_rect().grow(4).has_point(p):
+			return true
+	return false
 
 
 func _benchmark() -> void:
@@ -576,11 +675,17 @@ class QaErrorLog extends Logger:
 				where = " <- %s:%d %s" % [b.get_frame_file(0), b.get_frame_line(0), b.get_frame_function(0)]
 				break
 		_m.lock()
-		_e.append("%s (%s:%d %s)%s" % [rationale if not rationale.is_empty() else code, file, line, function, where])
+		_e.append("%s (%s:%d %s)%s [during: %s]" % [rationale if not rationale.is_empty() else code, file, line, function, where, QaDriver.current_step])
 		_m.unlock()
 
 	func _log_message(_message: String, _error: bool) -> void:
 		pass
+
+	func count() -> int:
+		_m.lock()
+		var n := _e.size()
+		_m.unlock()
+		return n
 
 	func take() -> PackedStringArray:
 		_m.lock()
