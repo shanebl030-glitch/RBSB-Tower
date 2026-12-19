@@ -34,4 +34,7 @@ fi
 if [[ "$TARGET" == windows || "$TARGET" == all ]]; then
   export_one "Windows x86_64" windows RBSB-Tower.exe
 fi
+# Regenerate checksums for whatever is in build/ now, so the file can never describe an older export.
+(cd build && find . -type f ! -name SHA256SUMS.txt -printf '%P\n' | sort | xargs -r sha256sum > SHA256SUMS.txt)
 echo "Exported RBSB-Tower $VERSION with $engine"
+cat build/SHA256SUMS.txt
