@@ -15,7 +15,7 @@ save/load. Tenants, income, people and elevators are not implemented yet. No rel
 1. Install [Godot 4.7.2-stable](https://godotengine.org/download/archive/4.7.2-stable/) (standard build).
 2. `godot --path /path/to/RBSB-Tower` — or open `project.godot` in the editor and press F5.
 
-Tests: `tools/run_tests.sh` and `tools/smoke_headless.sh`. Builds: `tools/build.sh`. Full details:
+Tests: `tools/run_tests.sh` and `tools/smoke_headless.sh`. Builds: `tools/build.sh`; test-candidate archives: `tools/package.sh`. Full details:
 [docs/BUILDING.md](docs/BUILDING.md) · saves: [docs/SAVES.md](docs/SAVES.md) ·
 design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · provenance: [docs/ASSETS.md](docs/ASSETS.md) ·
 QA: [docs/QA-REPORT-0.1.0.md](docs/QA-REPORT-0.1.0.md) · genre: [docs/GENRE-RESEARCH.md](docs/GENRE-RESEARCH.md) ·

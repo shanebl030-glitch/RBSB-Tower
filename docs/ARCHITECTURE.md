@@ -25,7 +25,8 @@ src/presentation/        draws the state; never mutates it
   camera_controller.gd   zoom-to-cursor, pan, clamping
   placement_preview.gd   ghost/highlight for the active tool
   effects.gd             dust and collapse effects (cosmetic)
-src/ui/                  theme, HUD, dialogs — report intent through signals only
+src/ui/                  theme, HUD, dialogs, hover hints — report intent through signals only
+                         (hover hints replace engine tooltips; see hover_tip.gd for why)
 src/app/                 GameController (wiring + input routing), input bindings, main scene
 src/qa/qa_driver.gd      command-line-only QA scenarios inside the real build
 tests/                   dependency-free runner, unit tests, integration tests
