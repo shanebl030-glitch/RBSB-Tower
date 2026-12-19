@@ -44,7 +44,7 @@ different widths that need support below, offices, apartments (resident housing)
 construction budget and demolition. Deliberately absent so far and **not implied by the UI**: people,
 transport, time, income, stress.
 
-## Proposed roadmap adjustment (needs Shano's approval)
+## Roadmap adjustment (approved by Shano, 2026-12-19, applied to ROADMAP.md)
 
 The current roadmap puts finance/tenancy in 0.2.0, people and elevators in 0.3.0 and time in 0.4.0.
 Elevators and people are what make a tower game feel like this genre, and they all depend on a clock.

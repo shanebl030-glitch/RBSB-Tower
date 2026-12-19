@@ -34,5 +34,6 @@ Construction foundation. Pre-alpha; not yet approved for release.
 - The placement cost tip could cover the info panel's build instructions near the right edge.
 
 ### Not included (planned)
-- Tenants, income and operating costs (0.2.0); people and elevators (0.3.0); time simulation (0.4.0);
+- Game clock, income, running costs and tenants (0.2.0); people, elevators and stress (0.3.0);
+  progression, hotels and shops (0.4.0);
   audio (0.8.0).
