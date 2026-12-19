@@ -1,0 +1,147 @@
+## Validated, read-only game rules: plot size, economy and room catalogue.
+##
+## Rules are data-driven (data/game_rules.json). Every value is validated on load so a
+## malformed rules file produces a clear error instead of undefined behaviour.
+class_name GameRules
+extends RefCounted
+
+const RULES_PATH := "res://data/game_rules.json"
+const SUPPORTED_SCHEMA := 1
+const MAX_PLOT_WIDTH := 256
+const MAX_FLOORS := 100
+const MAX_MONEY := 1_000_000_000_000 # Well inside the 2^53 exact-integer range of JSON numbers.
+
+var plot_width: int = 0
+var floor_count: int = 0
+var starting_balance: int = 0
+var refund_percent: int = 0
+var _types: Dictionary[String, RoomType] = {}
+var _type_order: Array[String] = []
+
+## Errors collected during the last parse. Empty means the rules are valid.
+var errors: PackedStringArray = PackedStringArray()
+
+
+static func load_default() -> GameRules:
+	var rules := GameRules.new()
+	if not FileAccess.file_exists(RULES_PATH):
+		rules.errors.append("Rules file is missing: %s" % RULES_PATH)
+		return rules
+	var text := FileAccess.get_file_as_string(RULES_PATH)
+	rules.parse_json(text)
+	return rules
+
+
+func is_valid() -> bool:
+	return errors.is_empty() and not _types.is_empty()
+
+
+func parse_json(text: String) -> void:
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		errors.append("Rules JSON error at line %d: %s" % [json.get_error_line(), json.get_error_message()])
+		return
+	if typeof(json.data) != TYPE_DICTIONARY:
+		errors.append("Rules root must be an object.")
+		return
+	parse_dict(json.data)
+
+
+func parse_dict(data: Dictionary) -> void:
+	errors.clear()
+	_types.clear()
+	_type_order.clear()
+	if _read_int(data, "schema_version", 1, 1000) != SUPPORTED_SCHEMA:
+		errors.append("Unsupported rules schema_version (expected %d)." % SUPPORTED_SCHEMA)
+		return
+	var plot: Dictionary = _read_dict(data, "plot")
+	plot_width = _read_int(plot, "width_bays", 8, MAX_PLOT_WIDTH)
+	floor_count = _read_int(plot, "floors", 1, MAX_FLOORS)
+	var economy: Dictionary = _read_dict(data, "economy")
+	starting_balance = _read_int(economy, "starting_balance", 0, MAX_MONEY)
+	refund_percent = _read_int(economy, "demolition_refund_percent", 0, 100)
+	if not data.has("rooms") or typeof(data["rooms"]) != TYPE_ARRAY:
+		errors.append("'rooms' must be an array.")
+		return
+	for entry: Variant in data["rooms"]:
+		if typeof(entry) != TYPE_DICTIONARY:
+			errors.append("Each room entry must be an object.")
+			continue
+		_parse_room(entry)
+	if _types.is_empty():
+		errors.append("At least one room type is required.")
+
+
+func _parse_room(entry: Dictionary) -> void:
+	var before := errors.size()
+	var id := _read_string(entry, "id")
+	var type_name := _read_string(entry, "name")
+	var category := _read_string(entry, "category")
+	var description := _read_string(entry, "description")
+	var width := _read_int(entry, "width_bays", 1, plot_width if plot_width > 0 else MAX_PLOT_WIDTH)
+	var cost := _read_int(entry, "cost", 1, MAX_MONEY)
+	var min_floor := _read_int(entry, "min_floor", 0, MAX_FLOORS - 1)
+	var max_floor := _read_int(entry, "max_floor", 0, MAX_FLOORS - 1)
+	if not id.is_empty() and not id.is_valid_ascii_identifier():
+		errors.append("Room id '%s' must be a lowercase identifier." % id)
+	if _types.has(id):
+		errors.append("Duplicate room id '%s'." % id)
+	if max_floor < min_floor:
+		errors.append("Room '%s': max_floor is below min_floor." % id)
+	if floor_count > 0 and max_floor >= floor_count:
+		errors.append("Room '%s': max_floor %d exceeds plot floors." % [id, max_floor])
+	if errors.size() != before:
+		return
+	_types[id] = RoomType.new(id, type_name, category, width, cost, min_floor, max_floor, description)
+	_type_order.append(id)
+
+
+func has_type(type_id: String) -> bool:
+	return _types.has(type_id)
+
+
+func get_type(type_id: String) -> RoomType:
+	return _types.get(type_id, null)
+
+
+## Room type ids in catalogue order (the order of the rules file).
+func type_ids() -> Array[String]:
+	return _type_order.duplicate()
+
+
+## Deterministic demolition refund for a room of the given type.
+func refund_for(type_id: String) -> int:
+	var t := get_type(type_id)
+	if t == null:
+		return 0
+	return (t.cost * refund_percent) / 100
+
+
+# --- strict readers -------------------------------------------------------------------------
+
+func _read_dict(data: Dictionary, key: String) -> Dictionary:
+	if not data.has(key) or typeof(data[key]) != TYPE_DICTIONARY:
+		errors.append("'%s' must be an object." % key)
+		return {}
+	return data[key]
+
+
+func _read_string(data: Dictionary, key: String) -> String:
+	if not data.has(key) or typeof(data[key]) != TYPE_STRING or String(data[key]).strip_edges().is_empty():
+		errors.append("'%s' must be a non-empty string." % key)
+		return ""
+	return String(data[key])
+
+
+func _read_int(data: Dictionary, key: String, min_value: int, max_value: int) -> int:
+	if not data.has(key):
+		errors.append("'%s' is missing." % key)
+		return 0
+	var result := JsonInt.to_int(data[key])
+	if not result.ok:
+		errors.append("'%s' must be a whole number." % key)
+		return 0
+	if result.value < min_value or result.value > max_value:
+		errors.append("'%s' must be between %d and %d." % [key, min_value, max_value])
+		return 0
+	return result.value

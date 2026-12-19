@@ -1,0 +1,56 @@
+; Engine configuration file for RBSB-Tower.
+; Pinned engine: Godot 4.7.2-stable (see docs/BUILDING.md).
+
+config_version=5
+
+[application]
+
+config/name="RBSB-Tower"
+config/description="An original high-definition 2D tower construction game. Created By Shane BlackbuRn."
+config/version="0.1.0"
+run/main_scene="res://src/app/main.tscn"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="RBSB-Tower"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+run/max_fps=0
+boot_splash/bg_color=Color(0.07, 0.09, 0.12, 1)
+boot_splash/show_image=false
+
+[debug]
+
+gdscript/warnings/untyped_declaration=1
+gdscript/warnings/unsafe_property_access=0
+gdscript/warnings/unsafe_method_access=0
+gdscript/warnings/integer_division=0
+
+[display]
+
+window/size/viewport_width=1024
+window/size/viewport_height=720
+window/size/window_width_override=1600
+window/size/window_height_override=900
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/dpi/allow_hidpi=true
+window/vsync/vsync_mode=1
+
+[gui]
+
+theme/default_font_multichannel_signed_distance_field=true
+theme/default_font_generate_mipmaps=true
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=1
+environment/defaults/default_clear_color=Color(0.07, 0.09, 0.12, 1)

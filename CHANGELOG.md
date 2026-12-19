@@ -1,0 +1,75 @@
+# Changelog
+
+All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
+
+## [0.1.0] — unreleased (in review)
+
+Construction foundation. Pre-alpha; not yet approved for release.
+
+### Added
+- Godot 4.7.2 project (Compatibility renderer), offline, no network access.
+- New game with $2,000,000 starting capital on a 64-bay × 30-floor plot.
+- Four room types defined in `data/game_rules.json`: Lobby (ground floor), Café (any floor),
+  Office Suite (floor 1+), Apartment (floor 1+), each with its own width and cost.
+- Placement preview with cost, balance after construction and an explicit reason for every rejected
+  placement (out of bounds, floor not allowed, overlap, unsupported, insufficient funds).
+- Demolition with a deterministic 50% refund; rooms supporting other rooms cannot be removed.
+- Exact undo/redo of construction and demolition (session only).
+- Original procedural high-definition artwork: furnished, lit interiors, glazing, roofs and rooftop
+  equipment, street scenery, parallax sky and skyline; animated details (revolving doors, screens,
+  steam, televisions, curtains, clouds) and construction/demolition effects.
+- Camera: smooth zoom toward the cursor (25%–300%), mouse and keyboard panning, reset view, resizable
+  window and fullscreen (F11).
+- HUD with balance, construction spending, tools, room inspector and construction budget panel.
+- Three save slots with versioned, checksummed, validated saves, atomic writes, automatic backup of the
+  previous save and backup recovery.
+- Main menu, pause menu, settings (fullscreen, V-Sync, grid, FPS counter), controls help and About
+  (Created By Shane BlackbuRn).
+- Automated unit/integration tests, headless smoke test, in-build QA scenarios (screenshots/layout,
+  soak, benchmark), cross-process save/load check, CI workflow and reproducible build script
+  (which also writes `build/SHA256SUMS.txt`).
+- QA report (`docs/QA-REPORT-0.1.0.md`) and genre research note (`docs/GENRE-RESEARCH.md`).
+
+### Fixed during review preparation
+- The placement cost tip could cover the info panel's build instructions near the right edge.
+- Intermittent "Invalid polygon data, triangulation failed" engine error (root cause: Godot re-triangulates
+  polygons in absolute float32 coordinates, so tiny clipped slivers such as the lobby floor sheen could
+  flip winding and be rejected). All filled shapes now go through one path that triangulates in local
+  coordinates and skips invisible slivers; regression tests reproduce the engine behaviour.
+- Rendering: room art, animation layers, ground and structure are drawn as batched meshes and the backdrop
+  is clipped to what is visible (dense benchmark: about 1,440 → 307 draw calls; software-rendered frame
+  time and memory reduced; GPU performance not measured).
+- Exports are now byte-reproducible: the main scene's root node had no fixed `unique_id`, so each
+  export got a random one and every `.pck` checksum differed (this was the local/CI pack mismatch).
+
+- Hovering any button logged two engine errors ("Attempt to disconnect a nonexistent connection")
+  when its tooltip closed. Root cause: a defect in the official Godot 4.7.2 release export templates
+  (reproduced with a minimal project; the debug template and editor are unaffected), triggered by any
+  engine tooltip popup. Buttons now use the game's own hover hints (`src/ui/hover_tip.gd`, same delay
+  and behaviour, also set as the accessibility description); no engine popups are created.
+- A dialog opened and closed within one frame logged a `grab_focus` engine error.
+
+- Saving over an existing slot read that file in full before checking its size; every save-file read
+  now goes through one size-checked reader (review finding; regression tests added).
+
+### Changed
+- **Linux Mint (x86-64) is the only target platform** (owner decision, 2026-12-19). Windows export
+  preset, CI templates and Windows candidate package removed; earlier Windows evidence is kept in the
+  QA report history.
+
+### Development tooling
+- Versioned, reproducible test-candidate packages (`tools/package.sh`) with README, run/rollback
+  steps and SHA-256 checksums; CI builds, verifies, smoke-tests and uploads them for every commit.
+- CI tests the exact pushed commit and prints it, and checks that a second export is byte-identical.
+- Large-tower soak mode (`--qa-soak-rooms`, `--qa-capital`) and per-minute frame/memory/error timeline.
+- Test fixtures live in a folder private to each test run (`user://test_runs/<pid>`), emptied at
+  start and removed at the end, so stale files or concurrent runs cannot cause false failures.
+- Hover-hint QA matrix (`--qa=hints`) run on the exported release build in CI.
+- QA harness fix: simulated mouse-wheel input now sends press and release like a real mouse (the
+  press-only events left a HUD button holding mouse focus and caused stray tooltip engine errors in
+  the soak; not reachable with real hardware input).
+
+### Not included (planned)
+- Game clock, income, running costs and tenants (0.2.0); people, elevators and stress (0.3.0);
+  progression, hotels and shops (0.4.0);
+  audio (0.8.0).

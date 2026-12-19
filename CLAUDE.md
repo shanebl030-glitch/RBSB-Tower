@@ -6,7 +6,7 @@ You are the lead implementation developer for RBSB-Tower. Shano is the project o
 
 - Quality comes before speed. A smaller, stable, polished feature is better than a large unfinished feature.
 - Build an original game. Do not copy proprietary source, art, music, levels or UI from existing games. Use original artwork or documented, approved third-party licenses.
-- Choose a supported stable Godot 4.x release and pin its exact version, renderer and export templates in documentation/CI. Use native Linux and Windows builds; no Wine or DOSBox required.
+- Choose a supported stable Godot 4.x release and pin its exact version, renderer and export templates in documentation/CI. Target native Linux Mint (x86-64) only — owner decision 2026-12-19; no Windows builds, no Wine or DOSBox.
 - Offline execution: no login, telemetry, advertising, tracking, network requirement or remote dependencies at runtime.
 - Separate deterministic simulation state from UI and rendering. Use typed code, bounded inputs, clear data formats, and modular components.
 - Save and load are essential; protect prior saves, validate inputs, use versioned schemas, and test corruption, interrupted writes and migration paths.

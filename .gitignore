@@ -1,0 +1,13 @@
+# Godot caches and generated files
+.godot/
+*.import
+*.uid.tmp
+export_credentials.cfg
+# Build outputs and test artefacts
+/build/
+/test-output/
+# Never commit personal saves or settings
+*.rbsbsave
+*.rbsbsave.bak
+*.rbsbsave.tmp
+/dist/

@@ -1,0 +1,64 @@
+# Architecture (v0.1.0)
+
+```
+project.godot            engine config (Godot 4.7.2, Compatibility renderer, 1024x720 logical base)
+data/game_rules.json     plot size, economy and room catalogue (data, validated on load)
+src/core/                deterministic simulation — no nodes, rendering, input or files
+  game_rules.gd          strict parser/validator for data/game_rules.json
+  room_type.gd           immutable room definition
+  room_instance.gd       placed room value (id, type, bay, floor, width)
+  tower_state.gd         authoritative state + placement/demolition rules + signals
+  construction_history.gd exact undo/redo (session only)
+  action_result.gd       success/failure result with stable codes and player-facing text
+  json_int.gd, money.gd  strict JSON integers; integer currency formatting
+src/persistence/         files only — no rendering or input
+  save_codec.gd          versioned, checksummed JSON save format; validation; migration hook
+  save_store.gd          slot files, atomic replace, verified temp file, protected backup
+  settings_store.gd      user preferences (ConfigFile)
+src/presentation/        draws the state; never mutates it
+  tower_view.gd          room visuals in sync with TowerState signals; on-screen animation only
+  room_art.gd, paint.gd  original procedural vector artwork (no bitmap assets)
+  room_visual.gd         cached static interior + animated layer + construction reveal
+  structure_layer.gd     roofs/parapets/facade columns derived from the layout
+  ground_layer.gd        street scenery and construction grid
+  backdrop.gd            screen-space sky, parallax skyline, clouds
+  camera_controller.gd   zoom-to-cursor, pan, clamping
+  placement_preview.gd   ghost/highlight for the active tool
+  effects.gd             dust and collapse effects (cosmetic)
+src/ui/                  theme, HUD, dialogs, hover hints — report intent through signals only
+                         (hover hints replace engine tooltips; see hover_tip.gd for why)
+src/app/                 GameController (wiring + input routing), input bindings, main scene
+src/qa/qa_driver.gd      command-line-only QA scenarios inside the real build
+tests/                   dependency-free runner, unit tests, integration tests
+tools/                   build, test, smoke and screenshot scripts
+```
+
+## Data flow
+
+```
+input ──► GameController ──► ConstructionHistory ──► TowerState ──(signals)──► TowerView / HUD
+                     │                                    ▲
+                     └──► SaveStore ──► SaveCodec ────────┘ (decode builds a fresh, validated TowerState)
+```
+
+- **Simulation boundary:** `TowerState` is the only owner of rooms and money. Every mutation is validated and
+  is all-or-nothing; failed requests return an `ActionResult` and change nothing. Money is integer-only.
+- **Presentation boundary:** views subscribe to `room_added`, `room_removed` and `changed`. Room visuals
+  derive their look from a deterministic seed, so a loaded tower looks identical.
+- **Persistence boundary:** the codec works on plain dictionaries and constructs a `TowerState` via
+  `restore_room`, which applies the same geometry rules as building.
+- **Input safety:** HUD panels and modal dialogs consume mouse events; the world only acts on unhandled input,
+  the controller additionally checks the pointer is not over a HUD panel, and all world input is ignored while
+  any dialog is open.
+
+## Placement rules (v0.1.0)
+
+A room may be built only if: its type exists; it is fully inside the 64-bay × 30-floor plot; its type allows
+the floor (Lobby: ground only; Office and Apartment: floor 1+; Café: any); it overlaps nothing; every bay
+beneath it is occupied (floors above ground); and the balance covers the cost. Demolition is refused while any
+room rests on the room. Refund = 50% of cost, rounded down.
+
+## Deliberately deferred
+
+Tenants, income, people, elevators/stairs, time simulation and audio are not implemented and nothing in the
+UI implies that they work. The budget panel states that income is planned for v0.2.0.

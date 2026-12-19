@@ -1,0 +1,46 @@
+## Outcome of a construction, demolition, undo or redo request.
+##
+## Failed results never change the tower. `message` is player-facing; `code` is stable for tests.
+class_name ActionResult
+extends RefCounted
+
+enum Code {
+	OK,
+	UNKNOWN_TYPE,
+	OUT_OF_BOUNDS,
+	FLOOR_NOT_ALLOWED,
+	OVERLAP,
+	UNSUPPORTED,
+	INSUFFICIENT_FUNDS,
+	NOT_FOUND,
+	SUPPORTS_ROOMS_ABOVE,
+	NOTHING_TO_UNDO,
+	NOTHING_TO_REDO,
+	INVALID_STATE,
+}
+
+var code: Code = Code.OK
+var message: String = ""
+## Money change applied (negative = spent). Zero on failure.
+var money_delta: int = 0
+## Room created or removed, when applicable.
+var room: RoomInstance = null
+
+
+static func success(p_message: String, p_delta: int = 0, p_room: RoomInstance = null) -> ActionResult:
+	var r := ActionResult.new()
+	r.message = p_message
+	r.money_delta = p_delta
+	r.room = p_room
+	return r
+
+
+static func failure(p_code: Code, p_message: String) -> ActionResult:
+	var r := ActionResult.new()
+	r.code = p_code
+	r.message = p_message
+	return r
+
+
+func is_ok() -> bool:
+	return code == Code.OK

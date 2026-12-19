@@ -1,0 +1,53 @@
+{
+	"schema_version": 1,
+	"plot": {
+		"width_bays": 64,
+		"floors": 30
+	},
+	"economy": {
+		"starting_balance": 2000000,
+		"demolition_refund_percent": 50
+	},
+	"rooms": [
+		{
+			"id": "lobby",
+			"name": "Lobby",
+			"category": "Public",
+			"width_bays": 6,
+			"cost": 25000,
+			"min_floor": 0,
+			"max_floor": 0,
+			"description": "Bright glazed entrance hall. Ground floor only. Upper floors must stand on built space."
+		},
+		{
+			"id": "cafe",
+			"name": "Café",
+			"category": "Commercial",
+			"width_bays": 6,
+			"cost": 55000,
+			"min_floor": 0,
+			"max_floor": 29,
+			"description": "Compact café with counter seating. Can be placed on any floor, including the ground floor."
+		},
+		{
+			"id": "office",
+			"name": "Office Suite",
+			"category": "Office",
+			"width_bays": 8,
+			"cost": 90000,
+			"min_floor": 1,
+			"max_floor": 29,
+			"description": "Open-plan workspace with desks and meeting space. Floor 1 and above."
+		},
+		{
+			"id": "apartment",
+			"name": "Apartment",
+			"category": "Residential",
+			"width_bays": 12,
+			"cost": 140000,
+			"min_floor": 1,
+			"max_floor": 29,
+			"description": "Two-bedroom residence with living area and kitchen. Floor 1 and above."
+		}
+	]
+}

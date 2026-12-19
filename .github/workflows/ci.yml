@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_RELEASE: "4.7.2-stable"
+
+jobs:
+  test-and-build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # Test the exact commit that was pushed (for pull requests GitHub would otherwise check out a
+      # temporary merge commit), so reports can name the tested revision unambiguously.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Tested revision
+        run: git log -1 --format='Testing commit %H (%cI) %s'
+
+      - name: Cache Godot editor and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-dist
+          key: godot-${{ env.GODOT_RELEASE }}-linux-templates-v2
+
+      - name: Download and verify Godot ${{ env.GODOT_RELEASE }}
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot-dist && cd ~/godot-dist
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
+          curl -fsSL -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          for f in "Godot_v${GODOT_RELEASE}_linux.x86_64.zip" "Godot_v${GODOT_RELEASE}_export_templates.tpz"; do
+            curl -fsSL -o "$f" "$base/$f"
+            grep " $f\$" SHA512-SUMS.txt | sha512sum -c -
+          done
+          unzip -q "Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          # Linux Mint (x86_64) is the only target platform: keep only the Linux templates.
+          mkdir -p templates
+          unzip -q -j "Godot_v${GODOT_RELEASE}_export_templates.tpz" \
+            'templates/linux_release.x86_64' 'templates/linux_debug.x86_64' \
+            'templates/version.txt' -d templates
+          rm -f "Godot_v${GODOT_RELEASE}_export_templates.tpz" "Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+
+      - name: Install Godot
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 ~/godot-dist/Godot_v${GODOT_RELEASE}_linux.x86_64 /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          cp ~/godot-dist/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          godot --headless --version
+
+      - name: Unit and integration tests
+        run: tools/run_tests.sh
+
+      - name: Headless smoke test
+        run: tools/smoke_headless.sh
+
+      - name: Cross-process save/load check
+        run: tools/persist_check.sh
+
+      - name: Export the Linux build
+        run: tools/build.sh
+
+      - name: Smoke test exported Linux build (Xvfb, software OpenGL)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          mkdir -p test-output/ci-smoke
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=smoke --qa-out="$PWD/test-output/ci-smoke" 2>&1 | tee test-output/ci-smoke/log.txt
+          grep -q "QA smoke: PASS" test-output/ci-smoke/log.txt
+
+      - name: Hover-hint matrix on the exported release build (no engine errors)
+        run: |
+          mkdir -p test-output/ci-hints
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=hints --qa-out="$PWD/test-output/ci-hints" 2>&1 | tee test-output/ci-hints/log.txt
+          grep -q "QA hints: PASS" test-output/ci-hints/log.txt
+
+      - name: Verify the export is reproducible (second export must be byte-identical)
+        run: |
+          mkdir -p /tmp/reexport
+          godot --headless --path . --export-release "Linux x86_64" /tmp/reexport/RBSB-Tower.x86_64
+          cmp build/linux/RBSB-Tower.pck /tmp/reexport/RBSB-Tower.pck
+          cmp build/linux/RBSB-Tower.x86_64 /tmp/reexport/RBSB-Tower.x86_64
+          echo "Export reproducible: pack and executable identical"
+
+      - name: Package test candidates and checksums
+        run: tools/package.sh
+
+      - name: Smoke test the packaged Linux candidate as a user would extract it
+        run: |
+          mkdir -p /tmp/candidate test-output/candidate-smoke
+          tar -xzf dist/*-linux-x86_64.tar.gz -C /tmp/candidate
+          cd /tmp/candidate/*/ && sha256sum -c SHA256SUMS.txt
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
+          grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: test-output/
+          retention-days: 14
+
+      - name: Upload test candidates (for owner testing; not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: rbsb-tower-test-candidate-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist/
+          retention-days: 30
+
+      - name: Upload builds (CI artefacts, not releases)
+        uses: actions/upload-artifact@v4
+        with:
+          name: rbsb-tower-ci-builds
+          path: build/
+          retention-days: 7

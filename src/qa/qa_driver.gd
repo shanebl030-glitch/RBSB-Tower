@@ -1,0 +1,781 @@
+## Automated QA scenarios that run inside the real game build. Activated only by command-line
+## user arguments (after `--`), never during normal play:
+##   --qa=smoke | screenshots | soak | benchmark | hints
+##   --qa-out=<absolute folder>      where reports and screenshots are written
+##   --qa-minutes=<n>                soak duration (default 30)
+##   --qa-seconds=<n>                benchmark duration (default 60)
+##                                   (hints = hover-hint matrix: each HUD hint x each follow-up action)
+##   --qa-tag=<text>                 label added to output file names (e.g. the resolution)
+##   --qa-soak-rooms=<n>             soak: grow and keep a tower of about n rooms using valid,
+##                                   real-input placements (0 = fully random actions)
+##   --qa-capital=<n>                QA only: starting capital for this run (rules are otherwise unchanged)
+##   --qa-hide=<a,b>                 benchmark profiling only: hide layers (backdrop, ground,
+##                                   structure, rooms, anim, ui) to measure what each costs
+## QA runs use an isolated per-process folder (user://qa_runs/<pid>) so player saves are never
+## touched and parallel QA runs cannot interfere; it is deleted when the run ends.
+## The process exit code is 0 when the scenario passed and 1 when it failed.
+class_name QaDriver
+extends Node
+
+var game: GameController
+## What the running scenario is doing right now; attached to any engine error it logs.
+static var current_step: String = "startup"
+var scenario: String = ""
+var out_dir: String = ""
+var tag: String = ""
+var minutes: float = 30.0
+var seconds: float = 60.0
+var hide_layers: PackedStringArray = PackedStringArray()
+var soak_rooms: int = 0
+var capital: int = -1
+var _capture := QaErrorLog.new()
+var _failures: PackedStringArray = PackedStringArray()
+
+
+static func requested_scenario() -> String:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--qa="):
+			return a.trim_prefix("--qa=")
+	return ""
+
+
+func _ready() -> void:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--qa="):
+			scenario = a.trim_prefix("--qa=")
+		elif a.begins_with("--qa-out="):
+			out_dir = a.trim_prefix("--qa-out=")
+		elif a.begins_with("--qa-minutes="):
+			minutes = a.trim_prefix("--qa-minutes=").to_float()
+		elif a.begins_with("--qa-seconds="):
+			seconds = a.trim_prefix("--qa-seconds=").to_float()
+		elif a.begins_with("--qa-soak-rooms="):
+			soak_rooms = a.trim_prefix("--qa-soak-rooms=").to_int()
+		elif a.begins_with("--qa-capital="):
+			capital = a.trim_prefix("--qa-capital=").to_int()
+		elif a.begins_with("--qa-hide="):
+			hide_layers = a.trim_prefix("--qa-hide=").split(",", false)
+		elif a.begins_with("--qa-tag="):
+			tag = a.trim_prefix("--qa-tag=")
+	if out_dir.is_empty():
+		out_dir = OS.get_user_data_dir().path_join("qa_out")
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	OS.add_logger(_capture)
+	_run.call_deferred()
+
+
+func _run() -> void:
+	await _frames(10)
+	match scenario:
+		"smoke":
+			await _smoke()
+		"screenshots":
+			await _screenshots()
+		"soak":
+			await _soak()
+		"hints":
+			await _hints()
+		"benchmark":
+			await _benchmark()
+		_:
+			_failures.append("Unknown QA scenario '%s'." % scenario)
+	var errors := _capture.take()
+	for e: String in errors:
+		_failures.append("Engine error: " + e)
+	OS.remove_logger(_capture)
+	var ok := _failures.is_empty()
+	_write_json("qa-%s%s-result.json" % [scenario, _suffix()], {
+		"scenario": scenario, "passed": ok, "failures": Array(_failures),
+		"engine": Engine.get_version_info()["string"], "game_version": ProjectSettings.get_setting("application/config/version"),
+		"os": OS.get_name(), "distro": OS.get_distribution_name(), "os_version": OS.get_version(),
+		"cpu": OS.get_processor_name(), "cpu_threads": OS.get_processor_count(),
+		"adapter": RenderingServer.get_video_adapter_name(), "adapter_vendor": RenderingServer.get_video_adapter_vendor(),
+		"api": RenderingServer.get_video_adapter_api_version(), "renderer": ProjectSettings.get_setting("rendering/renderer/rendering_method"),
+		"window_size": [get_window().size.x, get_window().size.y], "logical_size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y],
+	})
+	_remove_run_dir()
+	print("QA %s: %s" % [scenario, "PASS" if ok else "FAIL"])
+	for f: String in _failures:
+		print("  - " + f)
+	get_tree().quit(0 if ok else 1)
+
+
+func _remove_run_dir() -> void:
+	var run_dir := GameController.save_dir_override.get_base_dir()
+	if not run_dir.begins_with("user://qa_runs/"):
+		return
+	for sub: String in [GameController.save_dir_override, run_dir]:
+		var d := DirAccess.open(sub)
+		if d != null:
+			for f: String in d.get_files():
+				d.remove(f)
+		DirAccess.remove_absolute(sub)
+
+
+func _suffix() -> String:
+	return "" if tag.is_empty() else "-" + tag
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _expect(cond: bool, message: String) -> void:
+	if not cond:
+		_failures.append(message)
+
+
+func _write_json(file_name: String, data: Dictionary) -> void:
+	var f := FileAccess.open(out_dir.path_join(file_name), FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data, "\t"))
+		f.close()
+
+
+func _shot(file_name: String) -> void:
+	await _frames(3)
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(out_dir.path_join("%s%s.png" % [file_name, _suffix()]))
+
+
+# --- input helpers (real events through the viewport, like a player) --------------------------
+
+func _move(pos: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.position = pos
+	e.global_position = pos
+	get_viewport().warp_mouse(pos)
+	get_viewport().push_input(e, true)
+
+
+func _click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	_move(pos)
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.global_position = pos
+		e.button_index = button
+		e.pressed = pressed
+		get_viewport().push_input(e, true)
+
+
+func _key(code: Key, ctrl: bool = false, shift: bool = false) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = code
+		e.keycode = code
+		e.ctrl_pressed = ctrl
+		e.shift_pressed = shift
+		e.pressed = pressed
+		get_viewport().push_input(e, true)
+
+
+func _world_to_screen(world: Vector2) -> Vector2:
+	var cam := game.camera
+	return (world - cam.position) * cam.zoom.x + get_viewport().get_visible_rect().size * 0.5
+
+
+func _cell_screen(bay: float, floor_index: int) -> Vector2:
+	return _world_to_screen(Vector2(bay * WorldGrid.BAY_W, -(floor_index + 0.5) * WorldGrid.FLOOR_H))
+
+
+func _press_button(b: Button) -> void:
+	_click(b.get_global_rect().get_center())
+
+
+# --- scenarios --------------------------------------------------------------------------------
+
+func _start_new_game() -> void:
+	QaDriver.current_step = "start new game"
+	var b: Button = game.modal_host.find_child("NewGameButton", true, false)
+	_expect(b != null, "Main menu has a New Game button")
+	if b != null:
+		_press_button(b)
+	await _frames(5)
+	_expect(game.mode == GameController.Mode.PLAYING, "New Game starts play")
+
+
+func _smoke() -> void:
+	await _start_new_game()
+	game.camera.set_zoom_level(1.0)
+	game.camera.position = Vector2(20 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2)
+	await _frames(30)
+	_press_button(game.hud.tool_buttons["lobby"])
+	await _frames(2)
+	_click(_cell_screen(23, 0))
+	await _frames(5)
+	_expect(game.state.room_count() == 1, "Clicking in the world builds a lobby (rooms=%d)" % game.state.room_count())
+	_expect(game.save_to_slot(1), "Saving to slot 1 succeeds")
+	var balance := game.state.balance
+	_expect(game.load_from_slot(1), "Loading slot 1 succeeds")
+	_expect(game.state.room_count() == 1 and game.state.balance == balance, "Loaded state matches")
+	await _frames(30)
+
+
+func _sample_tower() -> void:
+	var plan: Array[Array] = [
+		["lobby", 16, 0], ["lobby", 22, 0], ["lobby", 28, 0], ["cafe", 34, 0], ["lobby", 40, 0],
+		["office", 16, 1], ["office", 24, 1], ["apartment", 32, 1], ["cafe", 44, 1] , ["office", 16, 2], ["apartment", 24, 2],
+		["cafe", 36, 2], ["office", 18, 3], ["office", 26, 3], ["apartment", 20, 4],
+	]
+	for p: Array in plan:
+		game.build_at(p[0], p[1], p[2])
+	game.close_all_modals()
+
+
+func _screenshots() -> void:
+	await _frames(40)
+	await _shot("01-main-menu")
+	_layout_check("main-menu")
+	await _start_new_game()
+	await _frames(20)
+	await _shot("02-new-game")
+	_sample_tower()
+	await _frames(60)
+	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
+	game.camera.set_zoom_level(0.75)
+	await _frames(60)
+	_press_button(game.hud.tool_buttons["office"])
+	_move(_cell_screen(38, 3))
+	await _frames(20)
+	await _shot("03-tower-valid-preview")
+	_layout_check("gameplay")
+	_move(_cell_screen(10, 5))
+	await _frames(10)
+	await _shot("04-invalid-preview")
+	_key(KEY_ESCAPE)
+	game.camera.set_zoom_level(2.2)
+	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.4)
+	await _frames(60)
+	_move(Vector2(5, 5))
+	await _shot("05-detail-zoom")
+	game.camera.set_zoom_level(0.75)
+	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
+	await _frames(40)
+	game.toggle_budget()
+	await _frames(5)
+	await _shot("06-budget")
+	_layout_check("budget")
+	game.toggle_budget()
+	game.open_save_dialog()
+	await _frames(10)
+	await _shot("07-save-dialog")
+	_layout_check("save-dialog")
+	game.close_all_modals()
+	game.open_pause_menu()
+	await _frames(10)
+	await _shot("08-pause-menu")
+	_layout_check("pause-menu")
+	game.close_all_modals()
+	game.open_about()
+	await _frames(10)
+	await _shot("09-about")
+	game.close_all_modals()
+	game.open_help()
+	await _frames(10)
+	await _shot("10-controls")
+	_layout_check("controls")
+	game.close_all_modals()
+	await _frames(5)
+	# Hover hint on a tool button (drawn by HoverTip; must stay inside the window).
+	_move(game.hud.tool_buttons["demolish"].get_global_rect().get_center())
+	var t := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t < int(HoverTip.DELAY * 1000.0) + 400:
+		await get_tree().process_frame
+	_expect(not game.hover_tip.shown_text().is_empty(), "Hover hint appears after resting on a button")
+	_expect(get_viewport().get_visible_rect().encloses(game.hover_tip.get_global_rect()), "Hover hint lies inside the window")
+	await _shot("11-hover-hint")
+	_move(Vector2(5, 5))
+	await _frames(5)
+	await _resize_and_fullscreen()
+
+
+## Runtime window changes: resize to the minimum and a wide size, then toggle fullscreen.
+func _resize_and_fullscreen() -> void:
+	var w := get_window()
+	var original := w.size
+	var results: Array[Dictionary] = []
+	for target: Vector2i in [Vector2i(1024, 720), Vector2i(1500, 1000)]:
+		w.size = target
+		await _frames(15)
+		results.append({"requested": [target.x, target.y], "actual": [w.size.x, w.size.y],
+			"logical": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y]})
+		_layout_check("resized-%dx%d" % [target.x, target.y])
+	w.size = original
+	await _frames(15)
+	game.toggle_fullscreen()
+	await _frames(20)
+	var mode_after := DisplayServer.window_get_mode()
+	results.append({"fullscreen_requested": true, "window_mode": mode_after, "size": [w.size.x, w.size.y]})
+	_layout_check("fullscreen")
+	game.toggle_fullscreen()
+	await _frames(20)
+	results.append({"fullscreen_requested": false, "window_mode": DisplayServer.window_get_mode(), "size": [w.size.x, w.size.y]})
+	_expect(not game.settings.fullscreen, "Fullscreen toggles back off")
+	_write_json("window-changes%s.json" % _suffix(), {"steps": results,
+		"note": "window_mode 0=windowed, 3=fullscreen, 4=exclusive fullscreen. Under Xvfb there is no window manager."})
+
+
+## Verifies that every visible interactive control lies fully inside the viewport and that
+## the main HUD regions don't overlap each other.
+func _layout_check(label: String) -> void:
+	var vp := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	var report: Array[String] = []
+	var controls: Array[Control] = []
+	_collect(game.ui_layer, controls)
+	for c: Control in controls:
+		var r := c.get_global_rect()
+		if r.size.x < 1 or r.size.y < 1:
+			continue
+		if not vp.grow(0.5).encloses(r):
+			report.append("%s '%s' %s outside viewport %s" % [c.get_class(), c.name, r, vp.size])
+	if game.mode == GameController.Mode.PLAYING and not game.has_modal():
+		var regions: Array[Control] = [game.hud.top_bar, game.hud.build_bar, game.hud.info_panel]
+		for i in regions.size():
+			for j in range(i + 1, regions.size()):
+				if regions[i].visible and regions[j].visible and regions[i].get_global_rect().intersects(regions[j].get_global_rect()):
+					report.append("%s overlaps %s" % [regions[i].name, regions[j].name])
+		for b: Button in game.hud.tool_buttons.values():
+			for l: Label in _labels_in(b):
+				if l.get_minimum_size().x > b.size.x:
+					report.append("Tool button text clipped: %s" % l.text)
+	for line: String in report:
+		_failures.append("[layout %s] %s" % [label, line])
+	_write_json("layout-%s%s.json" % [label, _suffix()], {"viewport": [vp.size.x, vp.size.y], "problems": report, "controls_checked": controls.size()})
+
+
+func _collect(node: Node, out: Array[Control]) -> void:
+	for c: Node in node.get_children():
+		if c is Control:
+			var ctl := c as Control
+			if not ctl.is_visible_in_tree():
+				continue
+			if ctl is BaseButton:
+				out.append(ctl)
+		_collect(c, out)
+
+
+func _labels_in(node: Node) -> Array[Label]:
+	var out: Array[Label] = []
+	for c: Node in node.get_children():
+		if c is Label:
+			out.append(c as Label)
+		out.append_array(_labels_in(c))
+	return out
+
+
+func _soak() -> void:
+	if capital > 0:
+		game.rules.starting_balance = mini(capital, GameRules.MAX_MONEY)
+	await _start_new_game()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261219
+	var end_ms := Time.get_ticks_msec() + int(minutes * 60000.0)
+	var actions := 0
+	var builds := 0
+	var demolitions := 0
+	var saves := 0
+	var loads := 0
+	var undos := 0
+	var frame_samples: PackedFloat32Array = PackedFloat32Array()
+	var rss_start := _rss_mb()
+	var rss_peak := rss_start
+	var last_report := Time.get_ticks_msec()
+	var timeline: Array[Dictionary] = []
+	var minute_frames := PackedFloat32Array()
+	var max_rooms := 0
+	while Time.get_ticks_msec() < end_ms:
+		var roll := rng.randf()
+		var vp := get_viewport().get_visible_rect().size
+		var growing := soak_rooms > 0 and game.state.room_count() < soak_rooms
+		QaDriver.current_step = "soak action %d (roll %.2f)" % [actions, roll]
+		if soak_rooms > 0 and (roll < 0.45 or (growing and roll < 0.6)):
+			if await _soak_build_valid(rng):
+				builds += 1
+		elif soak_rooms > 0 and roll < 0.6:
+			if await _soak_demolish_valid(rng):
+				demolitions += 1
+		elif roll < 0.45:
+			var ids := game.rules.type_ids()
+			var tool_id: String = ids[rng.randi() % ids.size()]
+			_press_button(game.hud.tool_buttons[tool_id])
+			await _frames(1)
+			var target := _cell_screen(rng.randi_range(0, game.rules.plot_width), rng.randi_range(0, mini(game.state.highest_floor() + 2, game.rules.floor_count)))
+			var before := game.state.room_count()
+			_click(target)
+			if game.state.room_count() > before:
+				builds += 1
+		elif roll < 0.6:
+			_press_button(game.hud.tool_buttons["demolish"])
+			var rooms := game.state.rooms()
+			if not rooms.is_empty():
+				var r: RoomInstance = rooms[rng.randi() % rooms.size()]
+				var before := game.state.room_count()
+				_click(_cell_screen(r.bay + 0.5, r.floor_index))
+				if game.state.room_count() < before:
+					demolitions += 1
+		elif roll < 0.68 and not growing:
+			_key(KEY_Z, true)
+			undos += 1
+		elif roll < 0.72:
+			_key(KEY_Y, true)
+		elif roll < 0.82:
+			# Camera: wheel zoom at a random point, keyboard pan, occasional reset.
+			_wheel(Vector2(rng.randf() * vp.x, rng.randf() * vp.y), rng.randf() < 0.5)
+			if rng.randf() < 0.1:
+				_key(KEY_HOME)
+		elif roll < 0.86:
+			# Clicks on HUD controls must never build.
+			var before_rooms := game.state.room_count()
+			_press_button(game.hud.tool_buttons["office"])
+			_click(game.hud.top_bar.get_global_rect().get_center())
+			_click(game.hud.build_bar.get_global_rect().position + Vector2(3, 3))
+			_expect(game.state.room_count() == before_rooms, "Clicking HUD panels never builds")
+			_key(KEY_ESCAPE)
+		elif roll < 0.9:
+			game.open_pause_menu()
+			await _frames(2)
+			var before_rooms := game.state.room_count()
+			_click(Vector2(vp.x * 0.1, vp.y * 0.5)) # click on the dim backdrop behind the menu
+			_expect(game.state.room_count() == before_rooms, "Clicks behind a modal never reach the world")
+			game.close_all_modals()
+		elif roll < 0.95:
+			var slot := rng.randi_range(1, SaveStore.SLOT_COUNT)
+			var snapshot := JSON.stringify(SaveCodec.state_to_dict(game.state), "", true)
+			if game.save_to_slot(slot):
+				saves += 1
+				var loaded := game.store.load_slot(slot)
+				_expect(loaded.ok and JSON.stringify(SaveCodec.state_to_dict(loaded.state), "", true) == snapshot, "Saved slot %d reloads identically" % slot)
+			game.close_all_modals()
+		else:
+			var slot := rng.randi_range(1, SaveStore.SLOT_COUNT)
+			if game.store.info(slot).valid:
+				var expected := JSON.stringify(SaveCodec.state_to_dict(game.store.load_slot(slot).state), "", true)
+				game.saved_revision = game.state.revision # treat as saved so no discard prompt appears
+				if game.load_from_slot(slot):
+					loads += 1
+					_expect(JSON.stringify(SaveCodec.state_to_dict(game.state), "", true) == expected, "Loaded slot %d matches file" % slot)
+			game.close_all_modals()
+		actions += 1
+		var t0 := Time.get_ticks_usec()
+		await get_tree().process_frame
+		frame_samples.append((Time.get_ticks_usec() - t0) / 1000.0)
+		minute_frames.append(frame_samples[frame_samples.size() - 1])
+		max_rooms = maxi(max_rooms, game.state.room_count())
+		var problems := game.state.verify_integrity()
+		if not problems.is_empty():
+			_failures.append("Integrity failure after %d actions: %s" % [actions, problems[0]])
+			break
+		if game.view.visual_count() != game.state.room_count():
+			await _frames(2)
+			_expect(game.view.visual_count() == game.state.room_count(), "View and state room counts agree")
+		_expect(game.state.balance == game.rules.starting_balance - game.state.total_spent + game.state.total_refunded, "Ledger balanced")
+		if _failures.size() > 20:
+			break
+		if actions % 50 == 0:
+			rss_peak = maxf(rss_peak, _rss_mb())
+		if Time.get_ticks_msec() - last_report > 60000:
+			last_report = Time.get_ticks_msec()
+			var mstats := _stats(minute_frames)
+			minute_frames = PackedFloat32Array()
+			timeline.append({"minute": timeline.size() + 1, "actions": actions, "rooms": game.state.room_count(),
+				"rss_mb": _rss_mb(), "frame_ms_avg": mstats.get("avg", 0.0), "frame_ms_p95": mstats.get("p95", 0.0),
+				"frame_ms_max": mstats.get("max", 0.0), "errors_so_far": _capture.count(),
+				"objects": Performance.get_monitor(Performance.OBJECT_COUNT), "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+				"fps": Engine.get_frames_per_second()})
+			print("soak minute %d: %d actions, %d rooms, %.1f MB RSS, %d nodes, frame avg %.1f ms" % [timeline.size(), actions, game.state.room_count(), _rss_mb(), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), mstats.get("avg", 0.0)])
+	_write_json("soak-report%s.json" % _suffix(), {
+		"minutes_requested": minutes, "target_rooms": soak_rooms, "max_rooms": max_rooms,
+		"starting_capital": game.rules.starting_balance, "actions": actions, "builds": builds, "demolitions": demolitions,
+		"undo_presses": undos, "saves_verified": saves, "loads_verified": loads, "final_rooms": game.state.room_count(),
+		"rss_start_mb": rss_start, "rss_peak_mb": rss_peak, "rss_end_mb": _rss_mb(),
+		"timeline": timeline, "frame_ms": _stats(frame_samples),
+	})
+
+
+## Large-tower soak: finds a placement the rules accept, frames it on screen and builds it with
+## a real tool-button press and mouse click. Returns true if the click built the room.
+func _soak_build_valid(rng: RandomNumberGenerator) -> bool:
+	# Random guesses almost never hit a free, supported spot once the tower is dense, so scan
+	# floors in random order and pick a random accepted placement on the first floor that has one.
+	var ids := game.rules.type_ids()
+	var tool_id: String = ids[rng.randi() % ids.size()]
+	var w := game.rules.get_type(tool_id).width_bays
+	var floors: Array = range(0, mini(game.state.highest_floor() + 2, game.rules.floor_count))
+	for i in range(floors.size() - 1, 0, -1): # seeded shuffle keeps the soak reproducible
+		var j := rng.randi_range(0, i)
+		var tmp: int = floors[i]
+		floors[i] = floors[j]
+		floors[j] = tmp
+	for f: int in floors:
+		var bays: Array[int] = []
+		for bay in range(0, game.rules.plot_width - w + 1):
+			if game.state.check_build(tool_id, bay, f).is_ok():
+				bays.append(bay)
+		if bays.is_empty():
+			continue
+		var bay: int = bays[rng.randi() % bays.size()]
+		_press_button(game.hud.tool_buttons[tool_id])
+		game.camera.position = Vector2((bay + w * 0.5) * WorldGrid.BAY_W, -(f + 0.5) * WorldGrid.FLOOR_H)
+		await _frames(1)
+		var target := _cell_screen(bay + w * 0.5, f)
+		if _over_hud(target):
+			return false
+		var before := game.state.room_count()
+		_click(target)
+		return game.state.room_count() > before
+	return false
+
+
+## Demolishes, by real click, a room the rules allow to be removed (nothing above it).
+func _soak_demolish_valid(rng: RandomNumberGenerator) -> bool:
+	var candidates: Array[RoomInstance] = []
+	for r: RoomInstance in game.state.rooms():
+		if game.state.check_demolish(r.id).is_ok():
+			candidates.append(r)
+	if candidates.is_empty():
+		return false
+	var r := candidates[rng.randi() % candidates.size()]
+	_press_button(game.hud.tool_buttons["demolish"])
+	game.camera.position = Vector2((r.bay + r.width * 0.5) * WorldGrid.BAY_W, -(r.floor_index + 0.5) * WorldGrid.FLOOR_H)
+	await _frames(1)
+	var target := _cell_screen(r.bay + r.width * 0.5, r.floor_index)
+	if _over_hud(target):
+		return false
+	var before := game.state.room_count()
+	_click(target)
+	return game.state.room_count() < before
+
+
+## A real mouse sends every wheel step as a press followed by a release. Sending only the press
+## leaves Godot believing a button is held on whatever control was under the cursor, which then
+## keeps mouse focus (and produced stray tooltips plus engine errors in an earlier soak).
+func _wheel(pos: Vector2, up: bool) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+		e.pressed = pressed
+		e.factor = 1.0
+		get_viewport().push_input(e, true)
+
+
+func _over_hud(p: Vector2) -> bool:
+	for c: Control in [game.hud.top_bar, game.hud.build_bar, game.hud.info_panel]:
+		if c.is_visible_in_tree() and c.get_global_rect().grow(4).has_point(p):
+			return true
+	return false
+
+
+## Hover-hint matrix on the real exported build: for every HUD button with a hint, rest the mouse
+## on it until the hint shows, then perform each kind of action a player might take next, and
+## require the hint to behave and no engine error to be logged. This exists because Godot 4.7.2
+## *release* templates log errors whenever an engine tooltip popup closes, which only an exported
+## build can show (see src/ui/hover_tip.gd).
+func _hints() -> void:
+	await _start_new_game()
+	game.hover_tip.delay = 0.15
+	for i in 3:
+		_press_button(game.hud.tool_buttons["lobby"])
+		await _frames(1)
+		_click(_cell_screen(2 + i * 7, 0))
+		await _frames(1)
+	var buttons: Array[Button] = []
+	for n: Node in game.hud.find_children("*", "Button", true, false):
+		var b := n as Button
+		if b.is_visible_in_tree() and not HoverTip.hint_of(b).is_empty():
+			buttons.append(b)
+	_expect(buttons.size() >= 8, "HUD buttons have hover hints (%d found)" % buttons.size())
+	var actions: Array[String] = ["move_away", "click_world", "undo", "redo", "wheel", "home", "escape",
+		"pause", "save", "load", "other_tool", "build_room", "demolish_room", "press_same"]
+	var vp := get_viewport().get_visible_rect().size
+	var combos := 0
+	for b: Button in buttons:
+		for act: String in actions:
+			QaDriver.current_step = "hint %s then %s" % [b.name, act]
+			if not b.is_visible_in_tree():
+				continue
+			_move(b.get_global_rect().get_center())
+			var t := Time.get_ticks_msec()
+			while Time.get_ticks_msec() - t < 400:
+				await get_tree().process_frame
+			_expect(game.hover_tip.shown_text() == HoverTip.hint_of(b), "Hint shown for %s before %s (shown: \"%s\")" % [b.name, act, game.hover_tip.shown_text()])
+			match act:
+				"move_away": _move(Vector2(vp.x * 0.5, vp.y * 0.45))
+				"click_world": _click(Vector2(vp.x * 0.5, vp.y * 0.45))
+				"undo": _key(KEY_Z, true)
+				"redo": _key(KEY_Y, true)
+				"wheel": _wheel(b.get_global_rect().get_center(), true)
+				"home": _key(KEY_HOME)
+				"escape": _key(KEY_ESCAPE)
+				"pause":
+					game.open_pause_menu()
+					await _frames(2)
+					game.close_all_modals()
+				"save":
+					game.save_to_slot(1)
+					game.close_all_modals()
+				"load":
+					game.saved_revision = game.state.revision
+					if game.store.info(1).valid:
+						game.load_from_slot(1)
+					game.close_all_modals()
+				"other_tool": _press_button(game.hud.tool_buttons["office"])
+				"build_room":
+					_press_button(game.hud.tool_buttons["lobby"])
+					await _frames(1)
+					_click(_cell_screen(40, 0))
+				"demolish_room":
+					_press_button(game.hud.tool_buttons["demolish"])
+					await _frames(1)
+					_click(_cell_screen(40.5, 0))
+				"press_same": _click(b.get_global_rect().get_center())
+			await _frames(3)
+			_move(Vector2(vp.x * 0.5, vp.y * 0.4))
+			await _frames(3)
+			_expect(game.hover_tip.shown_text() == "", "Hint hidden after %s then moving to the world" % act)
+			game.close_all_modals() # Escape may have opened the pause menu
+			await _frames(2)
+			combos += 1
+	var popups := get_tree().root.find_children("*", "Popup", true, false).size()
+	_expect(popups == 0, "No engine Popup windows created (%d found)" % popups)
+	_write_json("hints-report%s.json" % _suffix(), {"buttons": buttons.size(), "combinations": combos, "engine_popups": popups})
+
+
+func _benchmark() -> void:
+	await _start_new_game()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	# Deterministic dense-tower rendering scenario (money is irrelevant here, so rooms are placed
+	# with restore_room, which still enforces every geometry rule): lobbies across the ground,
+	# then rows of offices / apartments / cafés on floors 1-24.
+	var s := TowerState.new(game.rules)
+	var next := 1
+	var b := 0
+	while b + 6 <= game.rules.plot_width:
+		s.restore_room(RoomInstance.new(next, "lobby", b, 0, 6))
+		next += 1
+		b += 6
+	var pattern: Array[String] = ["office", "apartment", "cafe"]
+	for f in range(1, 25):
+		var t: String = pattern[f % 3]
+		var w := game.rules.get_type(t).width_bays
+		var x := 0
+		while x + w <= 60:
+			if s.restore_room(RoomInstance.new(next, t, x, f, w)).is_ok():
+				next += 1
+			x += w
+	s.restore_counters(game.rules.starting_balance, 0, 0, next)
+	_expect(s.verify_integrity().is_empty(), "Benchmark tower is valid")
+	game._begin_play(s)
+	game.close_all_modals()
+	await _frames(120) # let construction effects finish
+	_apply_hidden_layers()
+	var vp_rid := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
+	var rooms := s.room_count()
+	var samples := PackedFloat32Array()
+	var render_cpu := PackedFloat32Array()
+	var render_gpu := PackedFloat32Array()
+	var start := Time.get_ticks_usec()
+	var duration_us := int(seconds * 1_000_000.0)
+	var last := start
+	var top := -25.0 * WorldGrid.FLOOR_H
+	while Time.get_ticks_usec() - start < duration_us:
+		var p := float(Time.get_ticks_usec() - start) / duration_us
+		# Fixed camera path: sweep across the tower while zooming between 0.5x and 1.6x.
+		game.camera.set_zoom_level(1.05 + 0.55 * sin(p * TAU * 2.0))
+		game.camera.position = Vector2(game.rules.plot_width * WorldGrid.BAY_W * (0.5 + 0.35 * sin(p * TAU)), top * (0.5 + 0.4 * cos(p * TAU * 1.5)))
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		samples.append((now - last) / 1000.0)
+		last = now
+		render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu())
+		render_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp_rid))
+	_write_json("benchmark%s.json" % _suffix(), {
+		"rooms": rooms, "seconds": seconds, "vsync": "disabled", "hidden_layers": Array(hide_layers),
+		"frame_ms": _stats(samples), "process_rss_mb": _rss_mb(),
+		"render_cpu_ms": _stats(render_cpu), "render_gpu_ms": _stats(render_gpu),
+		"draw_calls_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		"canvas_items_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+	})
+
+
+func _apply_hidden_layers() -> void:
+	for layer: String in hide_layers:
+		match layer:
+			"backdrop": game.backdrop.visible = false
+			"ground": game.view.ground.visible = false
+			"structure": game.view.structure.visible = false
+			"rooms": game.view.rooms_root.visible = false
+			"ui": game.ui_layer.visible = false
+			"anim":
+				for v: Node in game.view.rooms_root.get_children():
+					if v is RoomVisual:
+						(v as RoomVisual)._anim.visible = false
+			_: _failures.append("Unknown --qa-hide layer '%s'." % layer)
+
+
+## Resident memory of this process in MiB (Linux /proc; -1 where unavailable). Godot's own
+## static-memory monitor reports 0 in release builds, so it isn't used.
+func _rss_mb() -> float:
+	if OS.get_name() != "Linux":
+		return -1.0
+	# /proc files report a length of 0, so read line by line instead of get_file_as_string.
+	var f := FileAccess.open("/proc/self/status", FileAccess.READ)
+	if f == null:
+		return -1.0
+	for i in 80:
+		var line := f.get_line()
+		if line.begins_with("VmRSS:"):
+			return line.get_slice(":", 1).strip_edges().get_slice(" ", 0).to_float() / 1024.0
+	return -1.0
+
+
+func _stats(samples: PackedFloat32Array) -> Dictionary:
+	if samples.is_empty():
+		return {}
+	var sorted := samples.duplicate()
+	sorted.sort()
+	var total := 0.0
+	for v: float in samples:
+		total += v
+	var avg := total / samples.size()
+	var pick := func(q: float) -> float: return sorted[clampi(int(q * (sorted.size() - 1)), 0, sorted.size() - 1)]
+	return {"frames": samples.size(), "avg": avg, "avg_fps": 1000.0 / avg, "p50": pick.call(0.5), "p95": pick.call(0.95),
+		"p99": pick.call(0.99), "max": sorted[sorted.size() - 1], "min": sorted[0]}
+
+
+class QaErrorLog extends Logger:
+	var _m := Mutex.new()
+	var _e: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String,
+			_editor_notify: bool, error_type: int, bt: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		var where := ""
+		for b: ScriptBacktrace in bt:
+			if b.get_frame_count() > 0:
+				where = " <- %s:%d %s" % [b.get_frame_file(0), b.get_frame_line(0), b.get_frame_function(0)]
+				break
+		_m.lock()
+		_e.append("%s (%s:%d %s)%s [during: %s]" % [rationale if not rationale.is_empty() else code, file, line, function, where, QaDriver.current_step])
+		_m.unlock()
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+	func count() -> int:
+		_m.lock()
+		var n := _e.size()
+		_m.unlock()
+		return n
+
+	func take() -> PackedStringArray:
+		_m.lock()
+		var c := _e.duplicate()
+		_e.clear()
+		_m.unlock()
+		return c
