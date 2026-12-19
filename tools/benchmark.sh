@@ -17,7 +17,7 @@ python3 - "$OUT/benchmark-$TAG.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1])); f = d["frame_ms"]
 print(f"{sys.argv[1].rsplit('/',1)[1]}: avg {f['avg']:.1f} ms ({f['avg_fps']:.1f} fps) p50 {f['p50']:.1f} p95 {f['p95']:.1f} p99 {f['p99']:.1f} max {f['max']:.1f} | draws {d['draw_calls_last_frame']:.0f} | RSS {d['process_rss_mb']:.0f} MB")
-for k in ("render_cpu_ms", "render_gpu_ms", "script_process_ms"):
+for k in ("render_cpu_ms", "render_gpu_ms"):
     if d.get(k): print(f"    {k}: avg {d[k]['avg']:.2f} p95 {d[k]['p95']:.2f}")
 PY
 exit $code

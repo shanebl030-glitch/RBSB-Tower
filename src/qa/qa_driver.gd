@@ -678,7 +678,6 @@ func _benchmark() -> void:
 	var samples := PackedFloat32Array()
 	var render_cpu := PackedFloat32Array()
 	var render_gpu := PackedFloat32Array()
-	var process_ms := PackedFloat32Array()
 	var start := Time.get_ticks_usec()
 	var duration_us := int(seconds * 1_000_000.0)
 	var last := start
@@ -694,11 +693,10 @@ func _benchmark() -> void:
 		last = now
 		render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu())
 		render_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp_rid))
-		process_ms.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 	_write_json("benchmark%s.json" % _suffix(), {
 		"rooms": rooms, "seconds": seconds, "vsync": "disabled", "hidden_layers": Array(hide_layers),
 		"frame_ms": _stats(samples), "process_rss_mb": _rss_mb(),
-		"render_cpu_ms": _stats(render_cpu), "render_gpu_ms": _stats(render_gpu), "script_process_ms": _stats(process_ms),
+		"render_cpu_ms": _stats(render_cpu), "render_gpu_ms": _stats(render_gpu),
 		"draw_calls_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		"canvas_items_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 	})
