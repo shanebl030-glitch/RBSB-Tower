@@ -33,6 +33,7 @@ The first launch imports the project (creates the ignored `.godot/` cache), whic
 ```bash
 tools/run_tests.sh          # unit + integration tests (headless), writes test-output/test-results.json
 tools/smoke_headless.sh     # boots the real main scene headless for 300 frames, fails on any error
+tools/persist_check.sh      # saves in one process, restores in a fresh process, compares exactly
 ```
 
 Set `GODOT=/path/to/godot` if the binary isn't on `PATH` as `godot`. Filter tests with

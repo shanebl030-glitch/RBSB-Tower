@@ -62,6 +62,9 @@ jobs:
       - name: Headless smoke test
         run: tools/smoke_headless.sh
 
+      - name: Cross-process save/load check
+        run: tools/persist_check.sh
+
       - name: Export Linux and Windows builds
         run: tools/build.sh all
 
