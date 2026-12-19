@@ -109,7 +109,7 @@ class BackdropCanvas extends Node2D:
 					2:
 						draw_line(Vector2(r.get_center().x, r.position.y), Vector2(r.get_center().x, r.position.y - 24 * s), color, 1.5)
 					3:
-						draw_colored_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), Vector2(r.end.x, r.position.y + 8 * s)]), color.darkened(0.06))
+						Paint.colored_polygon(self, PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), Vector2(r.end.x, r.position.y + 8 * s)]), color.darkened(0.06))
 				if window.a > 0.0:
 					for p: Vector2 in tw.lit:
 						draw_rect(Rect2(r.position + p * s, Vector2(3, 2) * s), window)

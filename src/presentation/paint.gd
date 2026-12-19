@@ -5,21 +5,63 @@ class_name Paint
 extends RefCounted
 
 
-## Shapes thinner than this are skipped: the renderer cannot triangulate zero-area polygons.
-const MIN_EXTENT := 0.01
+## Polygons smaller than this (in px², at 100% zoom) cannot be seen and are not drawn.
+const MIN_VISIBLE_AREA := 0.05
+
+
+## The one path by which RBSB-Tower submits filled polygons, to a CanvasItem or an ArtMesh.
+##
+## Godot 4.7's renderer re-triangulates every draw_polygon() and computes the winding from
+## absolute float32 coordinates. For a tiny polygon away from the origin that sum is dominated
+## by rounding, the winding comes out wrong and the engine logs "Invalid polygon data,
+## triangulation failed" (proven by tests/unit/test_art_mesh.gd). Here the polygon is measured
+## and triangulated relative to its first vertex, where the arithmetic is exact enough, and the
+## triangles are submitted directly so the engine never has to triangulate them again.
+static func polygon(ci: Object, points: PackedVector2Array, colors: PackedColorArray) -> void:
+	var n := points.size()
+	if n < 3 or local_area(points) < MIN_VISIBLE_AREA:
+		return
+	var idx := triangulate_local(points)
+	if idx.is_empty():
+		# Only a genuinely self-intersecting outline gets here: a bug in the calling artwork.
+		push_error("Paint.polygon: self-intersecting polygon not drawn: %s" % [points])
+		return
+	if ci is CanvasItem:
+		RenderingServer.canvas_item_add_triangle_array((ci as CanvasItem).get_canvas_item(), idx, points, colors)
+	else:
+		ci.call("add_triangles", idx, points, colors)
+
+
+static func colored_polygon(ci: Object, points: PackedVector2Array, color: Color) -> void:
+	polygon(ci, points, PackedColorArray([color]))
+
+
+## Unsigned area computed relative to the first vertex (numerically stable for small shapes).
+static func local_area(points: PackedVector2Array) -> float:
+	var o := points[0]
+	var a := 0.0
+	for i in range(1, points.size() - 1):
+		a += (points[i] - o).cross(points[i + 1] - o)
+	return absf(a) * 0.5
+
+
+## Triangle indices for `points`, computed after moving the polygon to the origin.
+static func triangulate_local(points: PackedVector2Array) -> PackedInt32Array:
+	var o := points[0]
+	var local := PackedVector2Array()
+	local.resize(points.size())
+	for i in points.size():
+		local[i] = points[i] - o
+	return Geometry2D.triangulate_polygon(local)
 
 
 static func vgrad(ci: Object, r: Rect2, top: Color, bottom: Color) -> void:
-	if r.size.x < MIN_EXTENT or r.size.y < MIN_EXTENT:
-		return
-	ci.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+	polygon(ci, PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
 			PackedColorArray([top, top, bottom, bottom]))
 
 
 static func hgrad(ci: Object, r: Rect2, left: Color, right: Color) -> void:
-	if r.size.x < MIN_EXTENT or r.size.y < MIN_EXTENT:
-		return
-	ci.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+	polygon(ci, PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
 			PackedColorArray([left, right, right, left]))
 
 
@@ -39,10 +81,8 @@ static func box(ci: Object, r: Rect2, fill: Color, radius: float = 2.0, border: 
 
 ## Downward cone of light from a ceiling fixture.
 static func light_cone(ci: Object, top_center: Vector2, top_w: float, bottom_w: float, height: float, color: Color) -> void:
-	if height < MIN_EXTENT or maxf(top_w, bottom_w) < MIN_EXTENT:
-		return
 	var clear := Color(color, 0.0)
-	ci.draw_polygon(PackedVector2Array([
+	polygon(ci, PackedVector2Array([
 		top_center + Vector2(-top_w * 0.5, 0), top_center + Vector2(top_w * 0.5, 0),
 		top_center + Vector2(bottom_w * 0.5, height), top_center + Vector2(-bottom_w * 0.5, height)]),
 		PackedColorArray([color, color, clear, clear]))
@@ -50,8 +90,6 @@ static func light_cone(ci: Object, top_center: Vector2, top_w: float, bottom_w: 
 
 ## Soft elliptical glow (radial falloff approximated by a triangle fan).
 static func glow(ci: Object, center: Vector2, radius: Vector2, color: Color, segments: int = 20) -> void:
-	if radius.x < MIN_EXTENT or radius.y < MIN_EXTENT:
-		return
 	var pts := PackedVector2Array([center])
 	var cols := PackedColorArray([color])
 	var clear := Color(color, 0.0)
@@ -60,7 +98,7 @@ static func glow(ci: Object, center: Vector2, radius: Vector2, color: Color, seg
 		pts.append(center + Vector2(cos(a) * radius.x, sin(a) * radius.y))
 		cols.append(clear)
 	for i in segments:
-		ci.draw_polygon(PackedVector2Array([pts[0], pts[i + 1], pts[i + 2]]), PackedColorArray([cols[0], cols[i + 1], cols[i + 2]]))
+		polygon(ci, PackedVector2Array([pts[0], pts[i + 1], pts[i + 2]]), PackedColorArray([cols[0], cols[i + 1], cols[i + 2]]))
 
 
 static func leaf_cluster(ci: Object, base: Vector2, size: float, color: Color, rng: RandomNumberGenerator, sway: float = 0.0) -> void:

@@ -80,19 +80,7 @@ static func _shell(ci: Object, s: Vector2) -> void:
 
 static func _clipped(ci: Object, poly: PackedVector2Array, clip: PackedVector2Array, color: Color) -> void:
 	for piece: PackedVector2Array in Geometry2D.intersect_polygons(poly, clip):
-		# Clipping can leave slivers that the renderer cannot triangulate; skip them.
-		if piece.size() < 3 or _area(piece) < 0.05 or Geometry2D.triangulate_polygon(piece).is_empty():
-			continue
-		ci.draw_colored_polygon(piece, color)
-
-
-static func _area(poly: PackedVector2Array) -> float:
-	var a := 0.0
-	for i in poly.size():
-		var p := poly[i]
-		var q := poly[(i + 1) % poly.size()]
-		a += p.x * q.y - q.x * p.y
-	return absf(a) * 0.5
+		Paint.colored_polygon(ci, piece, color)
 
 
 static func _ceiling_lights(ci: Object, s: Vector2, spacing: float, color: Color, cone_alpha: float, pendant: bool) -> void:
@@ -102,7 +90,7 @@ static func _ceiling_lights(ci: Object, s: Vector2, spacing: float, color: Color
 		var cx := gap * (i + 0.5)
 		if pendant:
 			ci.draw_line(Vector2(cx, CEIL), Vector2(cx, CEIL + 12), Color("1b1b1b"), 1.0)
-			ci.draw_colored_polygon(PackedVector2Array([Vector2(cx - 5, CEIL + 18), Vector2(cx + 5, CEIL + 18), Vector2(cx + 3, CEIL + 12), Vector2(cx - 3, CEIL + 12)]), Color("22262b"))
+			Paint.colored_polygon(ci, PackedVector2Array([Vector2(cx - 5, CEIL + 18), Vector2(cx + 5, CEIL + 18), Vector2(cx + 3, CEIL + 12), Vector2(cx - 3, CEIL + 12)]), Color("22262b"))
 			Paint.glow(ci, Vector2(cx, CEIL + 19), Vector2(9, 4), Color(color, 0.55), 12)
 			Paint.light_cone(ci, Vector2(cx, CEIL + 18), 10, 46, FLOOR_Y - CEIL - 18, Color(color, cone_alpha))
 		else:
@@ -112,7 +100,7 @@ static func _ceiling_lights(ci: Object, s: Vector2, spacing: float, color: Color
 
 static func _plant(ci: Object, base: Vector2, height: float, rng: RandomNumberGenerator, pot: Color = Color("e6e1d8")) -> void:
 	var pot_w := height * 0.32
-	ci.draw_colored_polygon(PackedVector2Array([base + Vector2(-pot_w * 0.5, -height * 0.28), base + Vector2(pot_w * 0.5, -height * 0.28),
+	Paint.colored_polygon(ci, PackedVector2Array([base + Vector2(-pot_w * 0.5, -height * 0.28), base + Vector2(pot_w * 0.5, -height * 0.28),
 		base + Vector2(pot_w * 0.38, 0), base + Vector2(-pot_w * 0.38, 0)]), pot)
 	ci.draw_line(base + Vector2(-pot_w * 0.5, -height * 0.28), base + Vector2(pot_w * 0.5, -height * 0.28), pot.darkened(0.2), 1.0)
 	var green := Color("3f7d4a").lerp(Color("5b9a3c"), rng.randf())
@@ -193,15 +181,19 @@ static func _lobby_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> vo
 			ci.draw_rect(Rect2(minf(x, dc.x), FLOOR_Y - 58, absf(x - dc.x), 56), Color(1, 1, 1, 0.05))
 	# Slow sheen travelling across the polished floor.
 	var phase := fposmod(t * 0.12 + (seed_value % 97) / 97.0, 1.0)
-	var sx := -60.0 + phase * (s.x + 120.0)
-	_clipped(ci, PackedVector2Array([Vector2(sx, FLOOR_Y - 3), Vector2(sx + 26, FLOOR_Y - 3),
-		Vector2(sx + 18, FLOOR_Y), Vector2(sx - 8, FLOOR_Y)]),
-		PackedVector2Array([Vector2(2, FLOOR_Y - 3), Vector2(s.x - 2, FLOOR_Y - 3), Vector2(s.x - 2, FLOOR_Y), Vector2(2, FLOOR_Y)]),
-		Color(1, 1, 1, 0.22))
+	floor_sheen(ci, s, -60.0 + phase * (s.x + 120.0))
 	# Reception screen glow.
 	var desk_cx := s.x * 0.42 + s.x * 0.18
 	var g := 0.5 + 0.2 * sin(t * 1.7 + seed_value)
 	ci.draw_rect(Rect2(desk_cx + 7, FLOOR_Y - 36, 12, 8), Color(0.45, 0.8, 1.0, g))
+
+
+## The lobby's moving floor highlight at horizontal position `sx`, clipped to the room.
+static func floor_sheen(ci: Object, s: Vector2, sx: float) -> void:
+	_clipped(ci, PackedVector2Array([Vector2(sx, FLOOR_Y - 3), Vector2(sx + 26, FLOOR_Y - 3),
+		Vector2(sx + 18, FLOOR_Y), Vector2(sx - 8, FLOOR_Y)]),
+		PackedVector2Array([Vector2(2, FLOOR_Y - 3), Vector2(s.x - 2, FLOOR_Y - 3), Vector2(s.x - 2, FLOOR_Y), Vector2(2, FLOOR_Y)]),
+		Color(1, 1, 1, 0.22))
 
 
 # --- café -------------------------------------------------------------------------------------
@@ -381,7 +373,7 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 	# Floor lamp (glow kept inside the room).
 	var lamp_x := 12.0
 	ci.draw_line(Vector2(lamp_x, FLOOR_Y), Vector2(lamp_x, FLOOR_Y - 46), Color("2d2d2d"), 1.5)
-	ci.draw_colored_polygon(PackedVector2Array([Vector2(lamp_x - 7, FLOOR_Y - 46), Vector2(lamp_x + 7, FLOOR_Y - 46), Vector2(lamp_x + 4, FLOOR_Y - 56), Vector2(lamp_x - 4, FLOOR_Y - 56)]), Color("f1e3c6"))
+	Paint.colored_polygon(ci, PackedVector2Array([Vector2(lamp_x - 7, FLOOR_Y - 46), Vector2(lamp_x + 7, FLOOR_Y - 46), Vector2(lamp_x + 4, FLOOR_Y - 56), Vector2(lamp_x - 4, FLOOR_Y - 56)]), Color("f1e3c6"))
 	Paint.glow(ci, Vector2(lamp_x, FLOOR_Y - 46), Vector2(10, 12), Color(1.0, 0.85, 0.55, 0.35), 14)
 	# Kitchen: base and wall cabinets, hob, fridge.
 	var k0 := living_end + 4
@@ -410,7 +402,7 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 	var nx := bed.end.x + 6
 	ci.draw_rect(Rect2(nx, FLOOR_Y - 14, 12, 14), Color("8a6447"))
 	ci.draw_line(Vector2(nx + 6, FLOOR_Y - 14), Vector2(nx + 6, FLOOR_Y - 21), Color("2d2d2d"), 1.0)
-	ci.draw_colored_polygon(PackedVector2Array([Vector2(nx + 1, FLOOR_Y - 21), Vector2(nx + 11, FLOOR_Y - 21), Vector2(nx + 9, FLOOR_Y - 28), Vector2(nx + 3, FLOOR_Y - 28)]), Color("f1e3c6"))
+	Paint.colored_polygon(ci, PackedVector2Array([Vector2(nx + 1, FLOOR_Y - 21), Vector2(nx + 11, FLOOR_Y - 21), Vector2(nx + 9, FLOOR_Y - 28), Vector2(nx + 3, FLOOR_Y - 28)]), Color("f1e3c6"))
 	Paint.glow(ci, Vector2(nx + 6, FLOOR_Y - 22), Vector2(14, 9), Color(1.0, 0.85, 0.55, 0.3), 12)
 	var wardrobe := Rect2(s.x - 30, FLOOR_Y - 64, 24, 64)
 	Paint.box(ci, wardrobe, Color("cbb79c"), 1, Color("a8916f"), 1)
@@ -420,7 +412,7 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 
 static func _window(ci: Object, r: Rect2) -> void:
 	Paint.vgrad(ci, r, Color("8fc3e8"), Color("d9ecf5"))
-	ci.draw_colored_polygon(PackedVector2Array([r.position + Vector2(r.size.x * 0.1, r.size.y), r.position + Vector2(r.size.x * 0.3, r.size.y * 0.55),
+	Paint.colored_polygon(ci, PackedVector2Array([r.position + Vector2(r.size.x * 0.1, r.size.y), r.position + Vector2(r.size.x * 0.3, r.size.y * 0.55),
 		r.position + Vector2(r.size.x * 0.55, r.size.y * 0.8), r.position + Vector2(r.size.x * 0.8, r.size.y * 0.5), r.end]), Color(0.42, 0.55, 0.68, 0.55))
 	ci.draw_rect(r, Color("f4f1ea"), false, 2.0)
 	ci.draw_line(Vector2(r.get_center().x, r.position.y), Vector2(r.get_center().x, r.end.y), Color("f4f1ea"), 1.5)
@@ -442,7 +434,7 @@ static func _apartment_anim(ci: Object, _s: Vector2, seed_value: int, t: float) 
 	var sway := sin(t * 0.8 + seed_value) * 1.5
 	for side in 2:
 		var x0 := wx - 4 if side == 0 else wx + bay * 2.2 - 6
-		ci.draw_colored_polygon(PackedVector2Array([Vector2(x0, CEIL + 8), Vector2(x0 + 10, CEIL + 8),
+		Paint.colored_polygon(ci, PackedVector2Array([Vector2(x0, CEIL + 8), Vector2(x0 + 10, CEIL + 8),
 			Vector2(x0 + 10 + sway, CEIL + 52), Vector2(x0 + sway, CEIL + 52)]), Color(0.96, 0.94, 0.9, 0.9))
 		ci.draw_line(Vector2(x0 + 5, CEIL + 9), Vector2(x0 + 5 + sway, CEIL + 51), Color(0, 0, 0, 0.07), 1.0)
 	ci.draw_line(Vector2(wx - 6, CEIL + 8), Vector2(wx + bay * 2.2 + 6, CEIL + 8), Color("5a5048"), 1.5)

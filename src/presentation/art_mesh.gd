@@ -53,6 +53,16 @@ func draw_polyline(points: PackedVector2Array, color: Color, width: float = -1.0
 		draw_line(points[i], points[i + 1], color, width)
 
 
+## Triangles already computed by Paint.polygon(). `colors` holds one colour or one per point.
+func add_triangles(indices: PackedInt32Array, points: PackedVector2Array, colors: PackedColorArray) -> void:
+	var single := colors.size() == 1
+	for k in range(0, indices.size() - 2, 3):
+		var a := indices[k]
+		var b := indices[k + 1]
+		var c := indices[k + 2]
+		tri(points[a], points[b], points[c], colors[0 if single else a], colors[0 if single else b], colors[0 if single else c])
+
+
 func draw_colored_polygon(points: PackedVector2Array, color: Color, _uvs: PackedVector2Array = PackedVector2Array(), _tex: Texture2D = null) -> void:
 	var c := PackedColorArray()
 	c.resize(points.size())
