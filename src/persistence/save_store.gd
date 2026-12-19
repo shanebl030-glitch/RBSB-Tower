@@ -1,0 +1,193 @@
+## Slot-based save storage with atomic replacement and a protected previous save.
+##
+## Writing slot N (files live in `base_dir`, by default user://saves):
+##   1. write the new data to  slot_N.rbsbsave.tmp  and close it;
+##   2. read the temporary file back and confirm it decodes as a valid save;
+##   3. if the current slot_N.rbsbsave is itself a valid save, copy it to slot_N.rbsbsave.bak;
+##   4. rename the temporary file over slot_N.rbsbsave.
+## A failure at any step leaves the existing save untouched (or, at worst during step 4 on
+## Windows, recoverable from the .bak copy). Loading reports damaged saves and can fall back
+## to the backup. Invalid data is never written over a valid backup.
+class_name SaveStore
+extends RefCounted
+
+const DEFAULT_DIR := "user://saves"
+const SLOT_COUNT := 3
+const EXTENSION := ".rbsbsave"
+
+var base_dir: String = DEFAULT_DIR
+var rules: GameRules
+## Test hook: simulate an interruption after the given step (1-4). -1 disables it.
+var fail_after_step: int = -1
+
+
+class SlotInfo:
+	var slot: int
+	var exists: bool = false
+	var valid: bool = false
+	var error: String = ""
+	var saved_at_unix: int = 0
+	var balance: int = 0
+	var room_count: int = 0
+	var backup_valid: bool = false
+
+
+class LoadResult:
+	var ok: bool = false
+	var error: String = ""
+	var state: TowerState = null
+	var from_backup: bool = false
+
+
+class WriteResult:
+	var ok: bool = false
+	var error: String = ""
+	var path: String = ""
+
+
+func _init(p_rules: GameRules, p_base_dir: String = DEFAULT_DIR) -> void:
+	rules = p_rules
+	base_dir = p_base_dir
+
+
+func slot_path(slot: int) -> String:
+	return base_dir.path_join("slot_%d%s" % [slot, EXTENSION])
+
+
+func backup_path(slot: int) -> String:
+	return slot_path(slot) + ".bak"
+
+
+func temp_path(slot: int) -> String:
+	return slot_path(slot) + ".tmp"
+
+
+## Absolute OS path of the save folder, for display and documentation.
+func absolute_dir() -> String:
+	return ProjectSettings.globalize_path(base_dir)
+
+
+func is_valid_slot(slot: int) -> bool:
+	return slot >= 1 and slot <= SLOT_COUNT
+
+
+func save_slot(slot: int, state: TowerState) -> WriteResult:
+	var out := WriteResult.new()
+	out.path = slot_path(slot)
+	if not is_valid_slot(slot):
+		out.error = "Invalid save slot."
+		return out
+	var err := DirAccess.make_dir_recursive_absolute(base_dir)
+	if err != OK and not DirAccess.dir_exists_absolute(base_dir):
+		out.error = "Could not create the save folder (%s)." % error_string(err)
+		return out
+	var text := SaveCodec.encode(state)
+	var tmp := temp_path(slot)
+
+	# Step 1: write the temporary file.
+	var file := FileAccess.open(tmp, FileAccess.WRITE)
+	if file == null:
+		out.error = "Could not write the save file (%s)." % error_string(FileAccess.get_open_error())
+		return out
+	file.store_string(text)
+	file.flush()
+	var write_error := file.get_error()
+	file.close()
+	if write_error != OK:
+		_remove_quietly(tmp)
+		out.error = "Writing the save file failed (%s). Your previous save is unchanged." % error_string(write_error)
+		return out
+	if fail_after_step == 1:
+		out.error = "Simulated interruption after writing the temporary file."
+		return out
+
+	# Step 2: verify what is actually on disk.
+	var check := SaveCodec.decode(FileAccess.get_file_as_string(tmp), rules)
+	if not check.ok:
+		_remove_quietly(tmp)
+		out.error = "The new save could not be verified (%s). Your previous save is unchanged." % check.error
+		return out
+	if fail_after_step == 2:
+		out.error = "Simulated interruption after verification."
+		return out
+
+	# Step 3: protect the existing save if (and only if) it is valid.
+	var final_path := slot_path(slot)
+	if FileAccess.file_exists(final_path):
+		var current := SaveCodec.decode(FileAccess.get_file_as_string(final_path), rules)
+		if current.ok:
+			err = DirAccess.copy_absolute(final_path, backup_path(slot))
+			if err != OK:
+				_remove_quietly(tmp)
+				out.error = "Could not back up the previous save (%s). Nothing was changed." % error_string(err)
+				return out
+	if fail_after_step == 3:
+		out.error = "Simulated interruption after backup."
+		return out
+
+	# Step 4: atomically move the verified file into place.
+	err = DirAccess.rename_absolute(tmp, final_path)
+	if err != OK:
+		out.error = "Could not finish saving (%s). Your previous save is unchanged or in the backup." % error_string(err)
+		return out
+	out.ok = true
+	return out
+
+
+func load_slot(slot: int, use_backup: bool = false) -> LoadResult:
+	var out := LoadResult.new()
+	out.from_backup = use_backup
+	if not is_valid_slot(slot):
+		out.error = "Invalid save slot."
+		return out
+	var path := backup_path(slot) if use_backup else slot_path(slot)
+	if not FileAccess.file_exists(path):
+		out.error = "No backup exists for this slot." if use_backup else "This slot is empty."
+		return out
+	var size := _file_size(path)
+	if size < 0:
+		out.error = "The save file could not be opened."
+		return out
+	if size > SaveCodec.MAX_FILE_BYTES:
+		out.error = "The save file is too large to be a valid save."
+		return out
+	var result := SaveCodec.decode(FileAccess.get_file_as_string(path), rules)
+	if not result.ok:
+		out.error = result.error
+		return out
+	out.ok = true
+	out.state = result.state
+	return out
+
+
+func info(slot: int) -> SlotInfo:
+	var s := SlotInfo.new()
+	s.slot = slot
+	var path := slot_path(slot)
+	s.exists = FileAccess.file_exists(path)
+	if s.exists:
+		var result := load_slot(slot)
+		s.valid = result.ok
+		s.error = result.error
+		if result.ok:
+			s.balance = result.state.balance
+			s.room_count = result.state.room_count()
+			var decoded := SaveCodec.decode(FileAccess.get_file_as_string(path), rules)
+			s.saved_at_unix = decoded.saved_at_unix
+	if FileAccess.file_exists(backup_path(slot)):
+		s.backup_valid = load_slot(slot, true).ok
+	return s
+
+
+func _file_size(path: String) -> int:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return -1
+	var n := f.get_length()
+	f.close()
+	return n
+
+
+func _remove_quietly(path: String) -> void:
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
