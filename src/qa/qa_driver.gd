@@ -537,11 +537,16 @@ class QaErrorLog extends Logger:
 	var _e: PackedStringArray = PackedStringArray()
 
 	func _log_error(function: String, file: String, line: int, code: String, rationale: String,
-			_editor_notify: bool, error_type: int, _bt: Array[ScriptBacktrace]) -> void:
+			_editor_notify: bool, error_type: int, bt: Array[ScriptBacktrace]) -> void:
 		if error_type == ERROR_TYPE_WARNING:
 			return
+		var where := ""
+		for b: ScriptBacktrace in bt:
+			if b.get_frame_count() > 0:
+				where = " <- %s:%d %s" % [b.get_frame_file(0), b.get_frame_line(0), b.get_frame_function(0)]
+				break
 		_m.lock()
-		_e.append("%s (%s:%d %s)" % [rationale if not rationale.is_empty() else code, file, line, function])
+		_e.append("%s (%s:%d %s)%s" % [rationale if not rationale.is_empty() else code, file, line, function, where])
 		_m.unlock()
 
 	func _log_message(_message: String, _error: bool) -> void:

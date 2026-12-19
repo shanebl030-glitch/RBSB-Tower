@@ -80,7 +80,19 @@ static func _shell(ci: Object, s: Vector2) -> void:
 
 static func _clipped(ci: Object, poly: PackedVector2Array, clip: PackedVector2Array, color: Color) -> void:
 	for piece: PackedVector2Array in Geometry2D.intersect_polygons(poly, clip):
+		# Clipping can leave slivers that the renderer cannot triangulate; skip them.
+		if piece.size() < 3 or _area(piece) < 0.05 or Geometry2D.triangulate_polygon(piece).is_empty():
+			continue
 		ci.draw_colored_polygon(piece, color)
+
+
+static func _area(poly: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in poly.size():
+		var p := poly[i]
+		var q := poly[(i + 1) % poly.size()]
+		a += p.x * q.y - q.x * p.y
+	return absf(a) * 0.5
 
 
 static func _ceiling_lights(ci: Object, s: Vector2, spacing: float, color: Color, cone_alpha: float, pendant: bool) -> void:

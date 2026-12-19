@@ -5,12 +5,20 @@ class_name Paint
 extends RefCounted
 
 
+## Shapes thinner than this are skipped: the renderer cannot triangulate zero-area polygons.
+const MIN_EXTENT := 0.01
+
+
 static func vgrad(ci: Object, r: Rect2, top: Color, bottom: Color) -> void:
+	if r.size.x < MIN_EXTENT or r.size.y < MIN_EXTENT:
+		return
 	ci.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
 			PackedColorArray([top, top, bottom, bottom]))
 
 
 static func hgrad(ci: Object, r: Rect2, left: Color, right: Color) -> void:
+	if r.size.x < MIN_EXTENT or r.size.y < MIN_EXTENT:
+		return
 	ci.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
 			PackedColorArray([left, right, right, left]))
 
@@ -31,6 +39,8 @@ static func box(ci: Object, r: Rect2, fill: Color, radius: float = 2.0, border: 
 
 ## Downward cone of light from a ceiling fixture.
 static func light_cone(ci: Object, top_center: Vector2, top_w: float, bottom_w: float, height: float, color: Color) -> void:
+	if height < MIN_EXTENT or maxf(top_w, bottom_w) < MIN_EXTENT:
+		return
 	var clear := Color(color, 0.0)
 	ci.draw_polygon(PackedVector2Array([
 		top_center + Vector2(-top_w * 0.5, 0), top_center + Vector2(top_w * 0.5, 0),
@@ -40,6 +50,8 @@ static func light_cone(ci: Object, top_center: Vector2, top_w: float, bottom_w: 
 
 ## Soft elliptical glow (radial falloff approximated by a triangle fan).
 static func glow(ci: Object, center: Vector2, radius: Vector2, color: Color, segments: int = 20) -> void:
+	if radius.x < MIN_EXTENT or radius.y < MIN_EXTENT:
+		return
 	var pts := PackedVector2Array([center])
 	var cols := PackedColorArray([color])
 	var clear := Color(color, 0.0)

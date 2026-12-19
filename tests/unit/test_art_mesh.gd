@@ -62,3 +62,49 @@ func test_animated_layers_stay_inside_their_storey() -> void:
 				if not bounds.has_point(v):
 					outside += 1
 			check_eq(outside, 0, "%s animation at t=%.1f stays inside its storey" % [id, t])
+
+
+## Records every polygon submitted by the artwork and counts ones the renderer would refuse.
+class PolygonAudit extends ArtMesh:
+	var bad: int = 0
+	var checked: int = 0
+
+	func draw_colored_polygon(points: PackedVector2Array, color: Color, uvs: PackedVector2Array = PackedVector2Array(), tex: Texture2D = null) -> void:
+		checked += 1
+		if Geometry2D.triangulate_polygon(points).is_empty():
+			bad += 1
+		super(points, color, uvs, tex)
+
+	func draw_polygon(points: PackedVector2Array, colors: PackedColorArray, uvs: PackedVector2Array = PackedVector2Array(), tex: Texture2D = null) -> void:
+		checked += 1
+		if Geometry2D.triangulate_polygon(points).is_empty():
+			bad += 1
+		super(points, colors, uvs, tex)
+
+
+func test_clipping_never_emits_degenerate_polygons() -> void:
+	# The headless renderer does not triangulate, so audit the geometry itself. Sweep the lobby
+	# floor sheen through 2000 positions, including frames where it only grazes the room edge.
+	var audit := PolygonAudit.new()
+	for i in 2000:
+		RoomArt.draw_animated(audit, "lobby", Vector2(192, 96), 0, i / 2000.0 / 0.12)
+	check(audit.checked > 1000, "polygons were audited (%d)" % audit.checked)
+	check_eq(audit.bad, 0, "no untriangulatable polygons submitted")
+	var static_audit := PolygonAudit.new()
+	var rules := shipped_rules()
+	for id: String in rules.type_ids():
+		for seed_value in 50:
+			RoomArt.draw_static(static_audit, id, Vector2(rules.get_type(id).width_bays * WorldGrid.BAY_W, 96), Paint.rng_for(seed_value))
+	check_eq(static_audit.bad, 0, "static artwork submits no untriangulatable polygons")
+
+
+func test_paint_helpers_skip_zero_area_shapes() -> void:
+	var audit := PolygonAudit.new()
+	Paint.vgrad(audit, Rect2(0, 10, 100, 0), Color.RED, Color.BLUE)
+	Paint.hgrad(audit, Rect2(0, 10, 0, 100), Color.RED, Color.BLUE)
+	Paint.glow(audit, Vector2.ZERO, Vector2(0, 5), Color.WHITE)
+	Paint.light_cone(audit, Vector2.ZERO, 10, 20, 0.0, Color.WHITE)
+	check_eq(audit.checked, 0, "zero-area shapes are not submitted")
+	Paint.vgrad(audit, Rect2(0, 0, 10, 10), Color.RED, Color.BLUE)
+	check_eq(audit.checked, 1, "normal shapes are drawn")
+	check_eq(audit.bad, 0, "and are valid")
