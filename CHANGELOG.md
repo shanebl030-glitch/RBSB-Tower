@@ -26,7 +26,12 @@ Construction foundation. Pre-alpha; not yet approved for release.
 - Main menu, pause menu, settings (fullscreen, V-Sync, grid, FPS counter), controls help and About
   (Created By Shane BlackbuRn).
 - Automated unit/integration tests, headless smoke test, in-build QA scenarios (screenshots/layout,
-  soak, benchmark), CI workflow and reproducible build script.
+  soak, benchmark), cross-process save/load check, CI workflow and reproducible build script
+  (which also writes `build/SHA256SUMS.txt`).
+- QA report (`docs/QA-REPORT-0.1.0.md`) and genre research note (`docs/GENRE-RESEARCH.md`).
+
+### Fixed during review preparation
+- The placement cost tip could cover the info panel's build instructions near the right edge.
 
 ### Not included (planned)
 - Tenants, income and operating costs (0.2.0); people and elevators (0.3.0); time simulation (0.4.0);
