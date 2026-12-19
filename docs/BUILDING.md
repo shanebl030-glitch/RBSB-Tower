@@ -55,6 +55,32 @@ tools/build.sh            # both
 
 The `.pck` file must stay next to the executable.
 
+### Reproducibility
+
+Two exports of the same commit with Godot 4.7.2 produce byte-identical files (checked with both the
+official `Godot_v4.7.2-stable_linux.x86_64` editor and the nixpkgs build of the same engine commit, and
+re-checked by CI on every run). Scene files must give every node a fixed `unique_id=`; a node without one is
+given a random id on each export, which used to make every `.pck` different
+(`tests/unit/test_project_files.gd` enforces this).
+
+### Test-candidate packages
+
+```bash
+tools/build.sh && tools/package.sh
+```
+
+writes, into `dist/`:
+
+- `RBSB-Tower-<version>-candidate-<commit>-linux-x86_64.tar.gz`
+- `RBSB-Tower-<version>-candidate-<commit>-windows-x86_64.zip`
+- `SHA256SUMS.txt`
+
+Each archive holds the executable, the `.pck`, `CHANGELOG.md`, a plain-text `README.txt` (run, install,
+update, rollback and uninstall steps, plus what has and hasn't been tested) and its own `SHA256SUMS.txt`.
+The archives are byte-reproducible: file order, ownership and timestamps (the commit time) are fixed.
+CI uploads `dist/` as the artifact `rbsb-tower-test-candidate-<full commit sha>` on every run. These are
+test candidates for Shano, **not releases**.
+
 ## In-game QA scenarios (real exported build)
 
 The shipped game has a QA driver that is **only** enabled by explicit command-line arguments after `--`.
@@ -65,6 +91,8 @@ B=build/linux/RBSB-Tower.x86_64
 $B --resolution 1920x1080 -- --qa=smoke       --qa-out=$PWD/test-output/smoke
 $B --resolution 1920x1080 -- --qa=screenshots --qa-out=$PWD/test-output/screens --qa-tag=1920x1080
 $B --resolution 1920x1080 -- --qa=soak --qa-minutes=30 --qa-out=$PWD/test-output/soak
+# large-tower soak: grows to ~170 rooms (with extra starting capital for the QA run only)
+$B --resolution 1920x1080 -- --qa=soak --qa-minutes=30 --qa-soak-rooms=170 --qa-capital=60000000 --qa-out=$PWD/test-output/soak-large
 $B --resolution 1920x1080 -- --qa=benchmark --qa-seconds=60 --qa-out=$PWD/test-output/bench
 tools/qa_screens.sh       # screenshots + layout checks at all five acceptance resolutions (uses Xvfb)
 ```
@@ -74,7 +102,8 @@ display, prefix commands with `xvfb-run -a -s "-screen 0 1920x1080x24"`.
 
 ## Install, update, uninstall and rollback (Linux)
 
-*No release has been published yet; these steps apply to builds once Shano approves a release.*
+*No release has been published yet. These steps apply to the CI test-candidate archives now, and to
+builds once Shano approves a release.*
 
 - **Install:** extract the release archive anywhere (e.g. `~/Games/RBSB-Tower-0.1.0/`), keep the `.x86_64`
   and `.pck` together, `chmod +x RBSB-Tower.x86_64`, run it.

@@ -32,6 +32,24 @@ Construction foundation. Pre-alpha; not yet approved for release.
 
 ### Fixed during review preparation
 - The placement cost tip could cover the info panel's build instructions near the right edge.
+- Intermittent "Invalid polygon data, triangulation failed" engine error (root cause: Godot re-triangulates
+  polygons in absolute float32 coordinates, so tiny clipped slivers such as the lobby floor sheen could
+  flip winding and be rejected). All filled shapes now go through one path that triangulates in local
+  coordinates and skips invisible slivers; regression tests reproduce the engine behaviour.
+- Rendering: room art, animation layers, ground and structure are drawn as batched meshes and the backdrop
+  is clipped to what is visible (dense benchmark: about 1,440 → 307 draw calls; software-rendered frame
+  time and memory reduced; GPU performance not measured).
+- Exports are now byte-reproducible: the main scene's root node had no fixed `unique_id`, so each
+  export got a random one and every `.pck` checksum differed (this was the local/CI pack mismatch).
+
+### Development tooling
+- Versioned, reproducible test-candidate packages (`tools/package.sh`) with README, run/rollback
+  steps and SHA-256 checksums; CI builds, verifies, smoke-tests and uploads them for every commit.
+- CI tests the exact pushed commit and prints it, and checks that a second export is byte-identical.
+- Large-tower soak mode (`--qa-soak-rooms`, `--qa-capital`) and per-minute frame/memory/error timeline.
+- QA harness fix: simulated mouse-wheel input now sends press and release like a real mouse (the
+  press-only events left a HUD button holding mouse focus and caused stray tooltip engine errors in
+  the soak; not reachable with real hardware input).
 
 ### Not included (planned)
 - Game clock, income, running costs and tenants (0.2.0); people, elevators and stress (0.3.0);

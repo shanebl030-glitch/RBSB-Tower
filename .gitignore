@@ -10,3 +10,4 @@ export_credentials.cfg
 *.rbsbsave
 *.rbsbsave.bak
 *.rbsbsave.tmp
+/dist/

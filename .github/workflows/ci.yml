@@ -18,7 +18,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      # Test the exact commit that was pushed (for pull requests GitHub would otherwise check out a
+      # temporary merge commit), so reports can name the tested revision unambiguously.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Tested revision
+        run: git log -1 --format='Testing commit %H (%cI) %s'
 
       - name: Cache Godot editor and export templates
         id: cache-godot
@@ -76,8 +83,25 @@ jobs:
             -- --qa=smoke --qa-out="$PWD/test-output/ci-smoke" 2>&1 | tee test-output/ci-smoke/log.txt
           grep -q "QA smoke: PASS" test-output/ci-smoke/log.txt
 
-      - name: Checksums
-        run: cd build && find . -type f \( -name '*.x86_64' -o -name '*.exe' -o -name '*.pck' \) -exec sha256sum {} \; | tee SHA256SUMS.txt
+      - name: Verify the export is reproducible (second export must be byte-identical)
+        run: |
+          mkdir -p /tmp/reexport
+          godot --headless --path . --export-release "Linux x86_64" /tmp/reexport/RBSB-Tower.x86_64
+          cmp build/linux/RBSB-Tower.pck /tmp/reexport/RBSB-Tower.pck
+          cmp build/linux/RBSB-Tower.x86_64 /tmp/reexport/RBSB-Tower.x86_64
+          echo "Export reproducible: pack and executable identical"
+
+      - name: Package test candidates and checksums
+        run: tools/package.sh
+
+      - name: Smoke test the packaged Linux candidate as a user would extract it
+        run: |
+          mkdir -p /tmp/candidate test-output/candidate-smoke
+          tar -xzf dist/*-linux-x86_64.tar.gz -C /tmp/candidate
+          cd /tmp/candidate/*/ && sha256sum -c SHA256SUMS.txt
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
+          grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
 
       - name: Upload test results
         if: always()
@@ -86,6 +110,13 @@ jobs:
           name: test-output
           path: test-output/
           retention-days: 14
+
+      - name: Upload test candidates (for owner testing; not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: rbsb-tower-test-candidate-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist/
+          retention-days: 30
 
       - name: Upload builds (CI artefacts, not releases)
         uses: actions/upload-artifact@v4
