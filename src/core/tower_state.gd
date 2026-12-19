@@ -1,16 +1,20 @@
-## Authoritative, deterministic tower simulation state for v0.1.0 (construction only).
+## Authoritative, deterministic tower state: structure, money ledger and the game clock.
 ##
 ## TowerState knows nothing about rendering, input or files. All mutations go through
 ## validated methods that either apply completely or leave the state untouched.
 ##
 ## Placement rules (enforced for building, undo/redo and save restoration):
 ##   * the room type exists;
-##   * the room lies fully inside the plot (0 <= bay, bay + width <= plot width, floor in range);
+##   * the room lies fully inside the plot (0 <= bay, bay + width <= plot width, floor in range,
+##     where basements are negative floors);
 ##   * the room type allows that floor;
 ##   * it does not overlap any existing room;
-##   * on floors above ground, every bay beneath it is occupied (no overhangs or floating rooms);
+##   * above ground, every bay beneath it is occupied (no overhangs or floating rooms);
+##     in a basement, every bay above it is occupied (basements are dug under built space);
 ##   * the balance covers its cost (the balance can never become negative).
-## Demolition is refused while any room rests on the room being removed.
+## Demolition is refused while any room depends on the room being removed.
+##
+## Money ledger: balance = starting balance - spent + refunded + income - expenses.
 class_name TowerState
 extends RefCounted
 
@@ -24,6 +28,11 @@ var rules: GameRules
 var balance: int = 0
 var total_spent: int = 0
 var total_refunded: int = 0
+## Money earned and paid by the running simulation (rent, café takings, running costs).
+var total_income: int = 0
+var total_expenses: int = 0
+## Game clock (seconds since day 1, 00:00).
+var clock := SimClock.new()
 ## Increments on every mutation; used to track unsaved changes.
 var revision: int = 0
 
@@ -79,6 +88,20 @@ func highest_floor() -> int:
 	return top
 
 
+## Deepest built floor (0 if there are no basement rooms).
+func lowest_floor() -> int:
+	var low := 0
+	for r: RoomInstance in _rooms.values():
+		low = mini(low, r.floor_index)
+	return low
+
+
+## The floor a room at `floor_index` must stand on (above ground) or hang from (basement).
+## Not meaningful for the ground floor, which stands on the ground and needs no support.
+static func support_floor(floor_index: int) -> int:
+	return floor_index - 1 if floor_index > 0 else floor_index + 1
+
+
 func count_by_type() -> Dictionary[String, int]:
 	var counts: Dictionary[String, int] = {}
 	for id: String in rules.type_ids():
@@ -88,15 +111,22 @@ func count_by_type() -> Dictionary[String, int]:
 	return counts
 
 
-## Rooms that rest (at least partly) directly on top of the given room.
+## Rooms that depend on the given room: rooms resting on it (above ground) and basement rooms
+## hanging under it.
 func rooms_supported_by(room: RoomInstance) -> Array[RoomInstance]:
 	var result: Array[RoomInstance] = []
 	var seen: Dictionary[int, bool] = {}
-	for b in range(room.bay, room.end_bay()):
-		var above := room_at(b, room.floor_index + 1)
-		if above != null and not seen.has(above.id):
-			seen[above.id] = true
-			result.append(above)
+	var dependent_floors: Array[int] = []
+	if room.floor_index >= 0:
+		dependent_floors.append(room.floor_index + 1)
+	if room.floor_index <= 0:
+		dependent_floors.append(room.floor_index - 1)
+	for f: int in dependent_floors:
+		for b in range(room.bay, room.end_bay()):
+			var other := room_at(b, f)
+			if other != null and not seen.has(other.id):
+				seen[other.id] = true
+				result.append(other)
 	return result
 
 
@@ -118,7 +148,7 @@ func _check_geometry(type_id: String, bay: int, floor_index: int, ignore_id: int
 	var t := rules.get_type(type_id)
 	if t == null:
 		return ActionResult.failure(ActionResult.Code.UNKNOWN_TYPE, "Unknown room type '%s'." % type_id)
-	if bay < 0 or bay + t.width_bays > rules.plot_width or floor_index < 0 or floor_index >= rules.floor_count:
+	if bay < 0 or bay + t.width_bays > rules.plot_width or not rules.has_floor(floor_index):
 		return ActionResult.failure(ActionResult.Code.OUT_OF_BOUNDS, "%s does not fit inside the plot here." % t.display_name)
 	if not t.allows_floor(floor_index):
 		return ActionResult.failure(ActionResult.Code.FLOOR_NOT_ALLOWED,
@@ -128,11 +158,13 @@ func _check_geometry(type_id: String, bay: int, floor_index: int, ignore_id: int
 		if occupant_id != -1 and occupant_id != ignore_id:
 			return ActionResult.failure(ActionResult.Code.OVERLAP,
 					"Space is occupied by %s." % rules.get_type(_rooms[occupant_id].type_id).display_name)
-	if floor_index > 0:
+	if floor_index != 0:
+		var support := support_floor(floor_index)
 		for b in range(bay, bay + t.width_bays):
-			if not _cells.has(Vector2i(b, floor_index - 1)):
+			if not _cells.has(Vector2i(b, support)):
 				return ActionResult.failure(ActionResult.Code.UNSUPPORTED,
-						"Unsupported: every bay below %s must already be built." % t.display_name)
+						("Unsupported: every bay below %s must already be built." if floor_index > 0
+						else "A basement room must be dug under built space: every bay above %s must be built.") % t.display_name)
 	return ActionResult.success("")
 
 
@@ -144,8 +176,8 @@ func check_demolish(room_id: int) -> ActionResult:
 	var above := rooms_supported_by(room)
 	if not above.is_empty():
 		return ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE,
-				"Cannot demolish: %s supports %d room(s) above. Remove those first." % [
-					rules.get_type(room.type_id).display_name, above.size()])
+				"Cannot demolish: %d room(s) above or below depend on this %s. Remove those first." % [
+					above.size(), rules.get_type(room.type_id).display_name])
 	var refund := rules.refund_for(room.type_id)
 	return ActionResult.success("Demolish %s: refund %s" % [rules.get_type(room.type_id).display_name, Money.format(refund)], refund, room)
 
@@ -260,12 +292,42 @@ func restore_room(room: RoomInstance) -> ActionResult:
 
 
 ## Sets money/id counters during load (after rooms are restored). Values are validated by the codec.
-func restore_counters(p_balance: int, p_spent: int, p_refunded: int, p_next_id: int) -> void:
+func restore_counters(p_balance: int, p_spent: int, p_refunded: int, p_next_id: int,
+		p_income: int = 0, p_expenses: int = 0, p_clock_seconds: int = SimClock.START_SECONDS) -> void:
 	balance = p_balance
 	total_spent = p_spent
 	total_refunded = p_refunded
+	total_income = p_income
+	total_expenses = p_expenses
+	clock.seconds = p_clock_seconds
 	_next_id = p_next_id
 	revision = 0
+
+
+# --- simulation money -----------------------------------------------------------------------
+
+## Books income and expenses from the running simulation in one step. Expenses are capped so
+## the balance never goes negative; the unpaid remainder is returned so the caller can report it.
+## Negative amounts are treated as zero, and income that would push the balance or a lifetime
+## total past GameRules.MAX_MONEY is not booked, so every value stays loadable.
+func settle(income: int, expenses: int) -> int:
+	income = maxi(income, 0)
+	expenses = maxi(expenses, 0)
+	var limit := GameRules.MAX_MONEY
+	income = mini(income, mini(limit - balance, limit - total_income))
+	var available := balance + income
+	var paid := mini(mini(expenses, available), limit - total_expenses)
+	balance = available - paid
+	total_income += income
+	total_expenses += paid
+	if income != 0 or paid != 0:
+		_after_mutation(true)
+	return expenses - paid
+
+
+## The ledger identity every valid state satisfies.
+func ledger_balanced() -> bool:
+	return balance == rules.starting_balance - total_spent + total_refunded + total_income - total_expenses
 
 
 # --- internals ------------------------------------------------------------------------------
@@ -300,12 +362,16 @@ func verify_integrity() -> PackedStringArray:
 		for b in range(r.bay, r.end_bay()):
 			if _cells.get(Vector2i(b, r.floor_index), -1) != r.id:
 				problems.append("Cell map mismatch for room %d." % r.id)
-			if r.floor_index > 0 and not _cells.has(Vector2i(b, r.floor_index - 1)):
+			if r.floor_index != 0 and not _cells.has(Vector2i(b, support_floor(r.floor_index))):
 				problems.append("Room %d is unsupported." % r.id)
 		if r.id >= _next_id:
 			problems.append("Room id %d is not below next id." % r.id)
-		if r.bay < 0 or r.end_bay() > rules.plot_width or r.floor_index < 0 or r.floor_index >= rules.floor_count:
+		if r.bay < 0 or r.end_bay() > rules.plot_width or not rules.has_floor(r.floor_index):
 			problems.append("Room %d is out of bounds." % r.id)
 	if cell_count != _cells.size():
 		problems.append("Cell count mismatch (overlap or stale cells).")
+	if not ledger_balanced():
+		problems.append("Money ledger does not balance.")
+	if clock.seconds < 0:
+		problems.append("Negative clock.")
 	return problems

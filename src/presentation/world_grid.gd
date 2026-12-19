@@ -30,5 +30,6 @@ static func placement_bay(world: Vector2, width: int) -> int:
 	return roundi(world.x / BAY_W - width / 2.0)
 
 
-static func plot_rect(plot_width: int, floors: int) -> Rect2:
-	return Rect2(0, -floors * FLOOR_H, plot_width * BAY_W, floors * FLOOR_H)
+## Buildable area in world space: `floors` storeys above ground and `basements` below it.
+static func plot_rect(plot_width: int, floors: int, basements: int = 0) -> Rect2:
+	return Rect2(0, -floors * FLOOR_H, plot_width * BAY_W, (floors + basements) * FLOOR_H)

@@ -7,7 +7,7 @@ config_version=5
 
 config/name="RBSB-Tower"
 config/description="An original high-definition 2D tower construction game. Created By Shane BlackbuRn."
-config/version="0.1.0"
+config/version="0.2.0-dev"
 run/main_scene="res://src/app/main.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="RBSB-Tower"

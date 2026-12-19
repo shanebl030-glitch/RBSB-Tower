@@ -1,4 +1,5 @@
-## Street-level scenery around the plot and the optional construction grid.
+## Street-level scenery around the plot, the underground cross-section of the plot (where
+## basements are dug) and the optional construction grid.
 class_name GroundLayer
 extends Node2D
 
@@ -6,6 +7,8 @@ const EXTENT := 5000.0
 
 var plot_width: int = 64
 var floors: int = 30
+## Number of basement levels that may be dug under the plot.
+var basements: int = 0
 var show_grid: bool = true:
 	set(v):
 		show_grid = v
@@ -33,20 +36,24 @@ func _paint(ci: Object) -> void:
 	# Soil and foundations.
 	Paint.vgrad(ci, Rect2(-EXTENT, 0, EXTENT * 2 + pw, 400), Color("5b4c3f"), Color("2f2721"))
 	ci.draw_rect(Rect2(-EXTENT, 400, EXTENT * 2 + pw, 4000), Color("2f2721"))
-	# Pavement and kerb.
-	Paint.vgrad(ci, Rect2(-EXTENT, 0, EXTENT * 2 + pw, 14), Color("b9b4aa"), Color("9d978c"))
-	var px := -EXTENT
-	while px < EXTENT + pw:
-		ci.draw_line(Vector2(px, 0), Vector2(px, 14), Color(0, 0, 0, 0.08), 1.0)
-		px += 48.0
-	ci.draw_rect(Rect2(-EXTENT, 14, EXTENT * 2 + pw, 4), Color("7c776e"))
-	# Road with lane markings.
-	Paint.vgrad(ci, Rect2(-EXTENT, 18, EXTENT * 2 + pw, 46), Color("3b3e43"), Color("2f3236"))
-	var lx := -EXTENT
-	while lx < EXTENT + pw:
-		ci.draw_rect(Rect2(lx, 40, 36, 3), Color("d8d2c0"))
-		lx += 84.0
-	ci.draw_rect(Rect2(-EXTENT, 64, EXTENT * 2 + pw, 6), Color("6d685f"))
+	# Street (pavement, kerb, road) on both sides of the plot. It stops at the plot edges so the
+	# ground under the tower reads as a cross-section where basements can be dug.
+	for span: Vector2 in [Vector2(-EXTENT, 0.0), Vector2(pw, pw + EXTENT)]:
+		_street(ci, span.x, span.y)
+	# Plot cross-section: excavatable soil down to the deepest basement, with strata.
+	var depth := basements * WorldGrid.FLOOR_H
+	if depth > 0.0:
+		Paint.vgrad(ci, Rect2(0, 0, pw, depth), Color("4a3d33"), Color("2c241f"))
+		var srng := Paint.rng_for(7, plot_width, basements)
+		for i in basements * 3:
+			var y := (i + 0.5) * WorldGrid.FLOOR_H / 3.0 + srng.randf_range(-6, 6)
+			ci.draw_line(Vector2(0, y), Vector2(pw, y + srng.randf_range(-4, 4)), Color(0, 0, 0, 0.12), 1.0)
+		for i in plot_width * basements / 3:
+			var pebble := Vector2(srng.randf_range(4, pw - 4), srng.randf_range(10, depth - 4))
+			ci.draw_circle(pebble, srng.randf_range(1.0, 2.4), Color(0.55, 0.48, 0.40, 0.35), true, -1.0, true)
+		# Retaining walls at the plot boundary.
+		ci.draw_rect(Rect2(-4, 0, 4, depth), Color("5a6068"))
+		ci.draw_rect(Rect2(pw, 0, 4, depth), Color("5a6068"))
 	# Plot: surveyed foundation pad.
 	ci.draw_rect(Rect2(0, 0, pw, 6), Color("7e848c"))
 	ci.draw_line(Vector2(0, 0.5), Vector2(pw, 0.5), Color("c6ccd3"), 1.0)
@@ -64,17 +71,41 @@ func _paint(ci: Object) -> void:
 		_grid(ci, pw)
 
 
+func _street(ci: Object, x0: float, x1: float) -> void:
+	var w := x1 - x0
+	Paint.vgrad(ci, Rect2(x0, 0, w, 14), Color("b9b4aa"), Color("9d978c"))
+	var px := x0
+	while px < x1:
+		ci.draw_line(Vector2(px, 0), Vector2(px, 14), Color(0, 0, 0, 0.08), 1.0)
+		px += 48.0
+	ci.draw_rect(Rect2(x0, 14, w, 4), Color("7c776e"))
+	Paint.vgrad(ci, Rect2(x0, 18, w, 46), Color("3b3e43"), Color("2f3236"))
+	# Lane markings on a fixed world rhythm so both sides line up.
+	var lx := floorf(x0 / 84.0) * 84.0
+	while lx < x1:
+		var a := maxf(lx, x0)
+		var b := minf(lx + 36.0, x1)
+		if b > a:
+			ci.draw_rect(Rect2(a, 40, b - a, 3), Color("d8d2c0"))
+		lx += 84.0
+	ci.draw_rect(Rect2(x0, 64, w, 6), Color("6d685f"))
+
+
 func _grid(ci: Object, pw: float) -> void:
 	var top := -floors * WorldGrid.FLOOR_H
+	var bottom := basements * WorldGrid.FLOOR_H
 	var col := Color(0.85, 0.93, 1.0, 0.10)
 	var strong := Color(0.85, 0.93, 1.0, 0.22)
 	for b in plot_width + 1:
 		var x := b * WorldGrid.BAY_W
-		ci.draw_line(Vector2(x, top), Vector2(x, 0), strong if b % 4 == 0 else col, 1.0)
-	for f in floors + 1:
+		ci.draw_line(Vector2(x, top), Vector2(x, bottom), strong if b % 4 == 0 else col, 1.0)
+	for f in range(-basements, floors + 1):
 		var y := -f * WorldGrid.FLOOR_H
 		ci.draw_line(Vector2(0, y), Vector2(pw, y), strong, 1.0)
-	ci.draw_rect(Rect2(0, top, pw, -top), Color(0.95, 0.75, 0.3, 0.5), false, 2.0)
+	ci.draw_rect(Rect2(0, top, pw, bottom - top), Color(0.95, 0.75, 0.3, 0.5), false, 2.0)
+	if basements > 0:
+		# Ground line stands out so it is clear where the street level is.
+		ci.draw_line(Vector2(0, 0), Vector2(pw, 0), Color(0.95, 0.75, 0.3, 0.7), 2.0)
 
 
 func _tree(ci: Object, base: Vector2, rng: RandomNumberGenerator) -> void:

@@ -1,8 +1,9 @@
 {
-	"schema_version": 1,
+	"schema_version": 2,
 	"plot": {
 		"width_bays": 64,
-		"floors": 30
+		"floors": 30,
+		"basement_floors": 3
 	},
 	"economy": {
 		"starting_balance": 2000000,
@@ -17,7 +18,12 @@
 			"cost": 25000,
 			"min_floor": 0,
 			"max_floor": 0,
-			"description": "Bright glazed entrance hall. Ground floor only. Upper floors must stand on built space."
+			"rent_per_day": 0,
+			"upkeep_per_day": 150,
+			"occupants": 0,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "Bright glazed entrance hall. Ground floor only. People enter and leave the tower through lobbies."
 		},
 		{
 			"id": "cafe",
@@ -25,9 +31,14 @@
 			"category": "Commercial",
 			"width_bays": 6,
 			"cost": 55000,
-			"min_floor": 0,
+			"min_floor": -3,
 			"max_floor": 29,
-			"description": "Compact café with counter seating. Can be placed on any floor, including the ground floor."
+			"rent_per_day": 0,
+			"upkeep_per_day": 300,
+			"occupants": 0,
+			"guests_per_day": 40,
+			"revenue_per_guest": 30,
+			"description": "Compact café with counter seating. Office workers come at lunchtime and visitors drop in from the street. Any floor, including basements."
 		},
 		{
 			"id": "office",
@@ -37,7 +48,12 @@
 			"cost": 90000,
 			"min_floor": 1,
 			"max_floor": 29,
-			"description": "Open-plan workspace with desks and meeting space. Floor 1 and above."
+			"rent_per_day": 3000,
+			"upkeep_per_day": 0,
+			"occupants": 6,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "Open-plan workspace for six staff. A tenant moves in once staff can reach it; rent is paid daily. Floor 1 and above."
 		},
 		{
 			"id": "apartment",
@@ -47,7 +63,12 @@
 			"cost": 140000,
 			"min_floor": 1,
 			"max_floor": 29,
-			"description": "Two-bedroom residence with living area and kitchen. Floor 1 and above."
+			"rent_per_day": 4000,
+			"upkeep_per_day": 0,
+			"occupants": 3,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "Two-bedroom home for a household of three. Residents move in once it is reachable; rent is paid daily. Floor 1 and above."
 		}
 	]
 }

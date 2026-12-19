@@ -251,6 +251,7 @@ func _screenshots() -> void:
 	await _frames(60)
 	_move(Vector2(5, 5))
 	await _shot("05-detail-zoom")
+	await _basement_shot()
 	game.camera.set_zoom_level(0.75)
 	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
 	await _frames(40)
@@ -290,6 +291,29 @@ func _screenshots() -> void:
 	_move(Vector2(5, 5))
 	await _frames(5)
 	await _resize_and_fullscreen()
+
+
+## Digs basements with the real mouse flow (tool button, then clicks on the grid) and checks
+## that each click below the street built the expected room.
+func _basement_shot() -> void:
+	game.camera.set_zoom_level(0.75)
+	game.camera.position = Vector2(26 * WorldGrid.BAY_W, WorldGrid.FLOOR_H * 0.4)
+	await _frames(60)
+	var before := game.state.room_count()
+	_press_button(game.hud.tool_buttons["cafe"])
+	for c: Vector2i in [Vector2i(19, -1), Vector2i(25, -1), Vector2i(19, -2)]:
+		_click(_cell_screen(c.x, c.y))
+		await _frames(5)
+		var r := game.state.room_at(c.x, c.y)
+		_expect(r != null and r.type_id == "cafe" and r.floor_index == c.y,
+				"Basement click at bay %d floor %d built a café" % [c.x, c.y])
+	_expect(game.state.room_count() == before + 3, "Three basement rooms built")
+	# Hover the deepest-level grid to show the unsupported preview below B2's neighbour.
+	_move(_cell_screen(31, -2))
+	await _frames(20)
+	await _shot("05b-basements")
+	_key(KEY_ESCAPE)
+	await _frames(5)
 
 
 ## Runtime window changes: resize to the minimum and a wide size, then toggle fullscreen.

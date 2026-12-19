@@ -464,4 +464,4 @@ func test_about_shows_credit_and_version() -> void:
 	var text := ""
 	for l: Node in game.find_child("AboutDialog", true, false).find_children("*", "Label", true, false):
 		text += (l as Label).text
-	check(text.contains("0.1.0"), "version shown")
+	check(text.contains(str(ProjectSettings.get_setting("application/config/version"))) and not str(ProjectSettings.get_setting("application/config/version")).is_empty(), "version shown")

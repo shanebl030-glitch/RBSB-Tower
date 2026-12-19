@@ -50,7 +50,7 @@ func test_rejects_unknown_type() -> void:
 func test_rejects_out_of_bounds() -> void:
 	_expect_rejected("lobby", -1, 0, ActionResult.Code.OUT_OF_BOUNDS, "negative bay")
 	_expect_rejected("lobby", rules.plot_width - 5, 0, ActionResult.Code.OUT_OF_BOUNDS, "past right edge")
-	_expect_rejected("cafe", 0, -1, ActionResult.Code.OUT_OF_BOUNDS, "below ground")
+	_expect_rejected("cafe", 0, -rules.basement_floors - 1, ActionResult.Code.OUT_OF_BOUNDS, "below deepest basement")
 	_expect_rejected("cafe", 0, rules.floor_count, ActionResult.Code.OUT_OF_BOUNDS, "above top floor")
 
 
@@ -173,3 +173,125 @@ func test_signals_fire_on_success_only() -> void:
 	var lobby := state.build("lobby", 0, 0).room
 	state.demolish(lobby.id)
 	check_eq(events, ["added", "removed"] as Array[String], "signal sequence")
+
+
+# --- 0.2.0: basements -------------------------------------------------------------------------
+
+func test_basement_needs_built_space_above() -> void:
+	_expect_rejected("cafe", 0, -1, ActionResult.Code.UNSUPPORTED, "basement under open ground")
+	check(state.build("lobby", 0, 0).is_ok(), "lobby")
+	_expect_rejected("cafe", 3, -1, ActionResult.Code.UNSUPPORTED, "basement half under the lobby")
+	check(state.build("cafe", 0, -1).is_ok(), "B1 café under the lobby")
+	_expect_rejected("cafe", 0, -3, ActionResult.Code.UNSUPPORTED, "B3 with no B2 above")
+	check(state.build("cafe", 0, -2).is_ok(), "B2 under B1")
+	check(state.build("cafe", 0, -3).is_ok(), "B3 under B2")
+	check_eq(state.lowest_floor(), -3, "lowest floor")
+	_expect_rejected("office", 0, -1, ActionResult.Code.FLOOR_NOT_ALLOWED, "offices are above ground only")
+	_expect_rejected("lobby", 0, -1, ActionResult.Code.FLOOR_NOT_ALLOWED, "lobby is ground only")
+	check(state.verify_integrity().is_empty(), "integrity")
+
+
+func test_cannot_remove_space_a_basement_hangs_from() -> void:
+	var lobby := state.build("lobby", 0, 0).room
+	var b1 := state.build("cafe", 0, -1).room
+	var b2 := state.build("cafe", 0, -2).room
+	var before := _snapshot()
+	check_eq(state.check_demolish(lobby.id).code, ActionResult.Code.SUPPORTS_ROOMS_ABOVE, "lobby holds B1")
+	check_eq(state.demolish(b1.id).code, ActionResult.Code.SUPPORTS_ROOMS_ABOVE, "B1 holds B2")
+	check_eq(_snapshot(), before, "nothing changed")
+	check(state.demolish(b2.id).is_ok(), "deepest basement can go")
+	check(state.demolish(b1.id).is_ok(), "then B1")
+	check(state.demolish(lobby.id).is_ok(), "then the lobby")
+	check(state.verify_integrity().is_empty(), "integrity")
+
+
+func test_support_floor_direction() -> void:
+	check_eq(TowerState.support_floor(1), 0, "floor 1 rests on G")
+	check_eq(TowerState.support_floor(5), 4, "floor 5 rests on 4")
+	check_eq(TowerState.support_floor(-1), 0, "B1 hangs from G")
+	check_eq(TowerState.support_floor(-3), -2, "B3 hangs from B2")
+
+
+func test_floor_labels() -> void:
+	check_eq(Floors.label(0), "G", "ground")
+	check_eq(Floors.label(3), "3", "upper")
+	check_eq(Floors.label(-2), "B2", "basement")
+
+
+# --- 0.2.0: operating ledger ------------------------------------------------------------------
+
+func test_settle_books_income_and_expenses() -> void:
+	state.build("lobby", 0, 0)
+	var before := state.balance
+	var rev := state.revision
+	check_eq(state.settle(5000, 1200), 0, "fully paid")
+	check_eq(state.balance, before + 3800, "net applied")
+	check_eq(state.total_income, 5000, "income total")
+	check_eq(state.total_expenses, 1200, "expense total")
+	check(state.revision > rev, "revision bumped")
+	check(state.ledger_balanced(), "ledger balanced")
+	check(state.verify_integrity().is_empty(), "integrity")
+
+
+func test_settle_never_goes_negative() -> void:
+	rules.starting_balance = 1000
+	state = TowerState.new(rules)
+	var unpaid := state.settle(200, 5000)
+	check_eq(state.balance, 0, "balance floors at zero")
+	check_eq(unpaid, 3800, "unpaid remainder reported")
+	check_eq(state.total_expenses, 1200, "only what was paid is booked")
+	check(state.ledger_balanced(), "ledger balanced")
+
+
+func test_settle_rejects_negative_and_overflowing_amounts() -> void:
+	var before := _snapshot()
+	var rev := state.revision
+	check_eq(state.settle(-500, -500), 0, "negatives ignored")
+	check_eq(_snapshot(), before, "no change from negatives")
+	check_eq(state.revision, rev, "no revision bump for a no-op")
+	state.settle(GameRules.MAX_MONEY, 0)
+	check(state.balance <= GameRules.MAX_MONEY, "balance capped")
+	check(state.total_income <= GameRules.MAX_MONEY, "income total capped")
+	check(state.ledger_balanced(), "ledger balanced at the cap")
+	check(SaveCodec.decode(SaveCodec.encode(state), rules).ok, "capped state still saves and loads")
+
+
+func test_integrity_detects_ledger_drift() -> void:
+	state.settle(100, 0)
+	state.total_income += 1
+	check(not state.verify_integrity().is_empty(), "drift detected")
+
+
+# --- 0.2.0: clock -----------------------------------------------------------------------------
+
+func test_clock_starts_and_rolls_over() -> void:
+	var c := SimClock.new()
+	check_eq(c.label(), "Day 1 · 07:00", "start label")
+	c.seconds = SimClock.SECONDS_PER_DAY - 1
+	check(c.tick(), "midnight starts a new day")
+	check_eq(c.day(), 2, "day 2")
+	check(not c.tick(), "next second is the same day")
+	check_eq(c.label(), "Day 2 · 00:00", "label after midnight")
+
+
+func test_ticks_for_is_frame_rate_independent() -> void:
+	# One real second at 1x is 30 game seconds whether it arrives as 1, 7 or 600 frames.
+	for frames: int in [1, 7, 60, 144, 600]:
+		var carry := 0.0
+		var total := 0
+		for i in frames:
+			var step: Array = SimClock.ticks_for(1.0 / frames, SimClock.Speed.NORMAL, carry)
+			total += int(step[0])
+			carry = step[1]
+		check(absi(total - 30) <= 1, "%d frames -> %d ticks (expected 30)" % [frames, total])
+	var paused: Array = SimClock.ticks_for(10.0, SimClock.Speed.PAUSED, 0.0)
+	check_eq(int(paused[0]), 0, "paused runs no ticks")
+	var neg: Array = SimClock.ticks_for(-1.0, SimClock.Speed.FASTEST, 0.0)
+	check_eq(int(neg[0]), 0, "negative delta runs no ticks")
+
+
+func test_ticks_for_caps_long_frames() -> void:
+	var step: Array = SimClock.ticks_for(60.0, SimClock.Speed.FASTEST, 0.0)
+	check_eq(int(step[0]), SimClock.MAX_TICKS_PER_FRAME, "capped")
+	check(bool(step[2]), "cap reported")
+	check_eq(float(step[1]), 0.0, "backlog dropped, not carried (no spiral)")

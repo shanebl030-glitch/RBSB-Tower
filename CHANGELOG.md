@@ -2,6 +2,23 @@
 
 All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 
+## [0.2.0] "Living Tower" — in development (not released)
+
+Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
+released, and these entries describe work in progress.
+
+### Added (slice S1: simulation kernel)
+- Basements: up to 3 levels (B1–B3) under the plot. A basement room must be dug under built space
+  (every bay above it built); the space above cannot be removed while a basement hangs from it.
+  Cafés may be built in basements. The ground under the plot is drawn as a cross-section.
+- Deterministic game clock (1 tick = 1 game second; day 1 starts at 07:00) with frame-rate-independent
+  stepping for 1×/3×/10× and a per-frame cap. Not yet shown in the HUD (slice S5).
+- Operating ledger: lifetime income and expenses alongside construction and refunds; expenses never
+  push the balance below zero and no total can exceed the loadable range.
+- Room data for later slices: rent, upkeep, occupants and guest capacity (not yet used in play).
+- Save schema 2 with migration from schema 1 (v0.1.0 saves load unchanged; see docs/SAVES.md).
+- Floor names: G, 1, 2 … and B1, B2 … in the status line, room info and placement rules.
+
 ## [0.1.0] — unreleased (in review)
 
 Construction foundation. Pre-alpha; not yet approved for release.

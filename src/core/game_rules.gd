@@ -6,13 +6,20 @@ class_name GameRules
 extends RefCounted
 
 const RULES_PATH := "res://data/game_rules.json"
-const SUPPORTED_SCHEMA := 1
+## Rules schema 2 adds basements and economics; schema 1 (used by older test fixtures) is still
+## accepted, with those values defaulting to zero.
+const SUPPORTED_SCHEMAS: Array[int] = [1, 2]
 const MAX_PLOT_WIDTH := 256
 const MAX_FLOORS := 100
+const MAX_BASEMENT_FLOORS := 10
 const MAX_MONEY := 1_000_000_000_000 # Well inside the 2^53 exact-integer range of JSON numbers.
 
 var plot_width: int = 0
+## Floors above ground including the ground floor (floors 0 .. floor_count - 1).
 var floor_count: int = 0
+## Basement floors below ground (floors -1 .. -basement_floors).
+var basement_floors: int = 0
+var schema: int = 0
 var starting_balance: int = 0
 var refund_percent: int = 0
 var _types: Dictionary[String, RoomType] = {}
@@ -51,12 +58,14 @@ func parse_dict(data: Dictionary) -> void:
 	errors.clear()
 	_types.clear()
 	_type_order.clear()
-	if _read_int(data, "schema_version", 1, 1000) != SUPPORTED_SCHEMA:
-		errors.append("Unsupported rules schema_version (expected %d)." % SUPPORTED_SCHEMA)
+	schema = _read_int(data, "schema_version", 1, 1000)
+	if not SUPPORTED_SCHEMAS.has(schema):
+		errors.append("Unsupported rules schema_version (expected one of %s)." % [SUPPORTED_SCHEMAS])
 		return
 	var plot: Dictionary = _read_dict(data, "plot")
 	plot_width = _read_int(plot, "width_bays", 8, MAX_PLOT_WIDTH)
 	floor_count = _read_int(plot, "floors", 1, MAX_FLOORS)
+	basement_floors = _read_int(plot, "basement_floors", 0, MAX_BASEMENT_FLOORS) if schema >= 2 else 0
 	var economy: Dictionary = _read_dict(data, "economy")
 	starting_balance = _read_int(economy, "starting_balance", 0, MAX_MONEY)
 	refund_percent = _read_int(economy, "demolition_refund_percent", 0, 100)
@@ -80,8 +89,19 @@ func _parse_room(entry: Dictionary) -> void:
 	var description := _read_string(entry, "description")
 	var width := _read_int(entry, "width_bays", 1, plot_width if plot_width > 0 else MAX_PLOT_WIDTH)
 	var cost := _read_int(entry, "cost", 1, MAX_MONEY)
-	var min_floor := _read_int(entry, "min_floor", 0, MAX_FLOORS - 1)
-	var max_floor := _read_int(entry, "max_floor", 0, MAX_FLOORS - 1)
+	var min_floor := _read_int(entry, "min_floor", -MAX_BASEMENT_FLOORS, MAX_FLOORS - 1)
+	var max_floor := _read_int(entry, "max_floor", -MAX_BASEMENT_FLOORS, MAX_FLOORS - 1)
+	var rent := 0
+	var upkeep := 0
+	var occupants := 0
+	var capacity := 0
+	var per_guest := 0
+	if schema >= 2:
+		rent = _read_int(entry, "rent_per_day", 0, MAX_MONEY)
+		upkeep = _read_int(entry, "upkeep_per_day", 0, MAX_MONEY)
+		occupants = _read_int(entry, "occupants", 0, 100)
+		capacity = _read_int(entry, "guests_per_day", 0, 10000)
+		per_guest = _read_int(entry, "revenue_per_guest", 0, 1_000_000)
 	if not id.is_empty() and not id.is_valid_ascii_identifier():
 		errors.append("Room id '%s' must be a lowercase identifier." % id)
 	if _types.has(id):
@@ -90,10 +110,30 @@ func _parse_room(entry: Dictionary) -> void:
 		errors.append("Room '%s': max_floor is below min_floor." % id)
 	if floor_count > 0 and max_floor >= floor_count:
 		errors.append("Room '%s': max_floor %d exceeds plot floors." % [id, max_floor])
+	if min_floor < -basement_floors:
+		errors.append("Room '%s': min_floor %d is below the deepest basement." % [id, min_floor])
 	if errors.size() != before:
 		return
-	_types[id] = RoomType.new(id, type_name, category, width, cost, min_floor, max_floor, description)
+	var t := RoomType.new(id, type_name, category, width, cost, min_floor, max_floor, description)
+	t.rent_per_day = rent
+	t.upkeep_per_day = upkeep
+	t.occupants = occupants
+	t.capacity = capacity
+	t.revenue_per_guest = per_guest
+	_types[id] = t
 	_type_order.append(id)
+
+
+func lowest_floor() -> int:
+	return -basement_floors
+
+
+func top_floor() -> int:
+	return floor_count - 1
+
+
+func has_floor(floor_index: int) -> bool:
+	return floor_index >= -basement_floors and floor_index < floor_count
 
 
 func has_type(type_id: String) -> bool:

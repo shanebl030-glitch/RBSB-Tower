@@ -23,17 +23,26 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
 
 ## Format and safety
 
-- UTF-8 JSON with `format`, `schema_version` (currently **1**), `game_version`, `saved_at_unix`, the
+- UTF-8 JSON with `format`, `schema_version` (currently **2**), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
+- Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the
+  plot, the game clock, and lifetime operating income/expenses to the ledger).
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).
 - **Validation before restoring:** every field is type- and range-checked, every room is re-placed through the
-  game's placement rules (bounds, floor rules, overlap, support), the balance must match the construction
-  ledger, and the checksum must match. Any failure rejects the whole file with a clear message; the current
+  game's placement rules (bounds, floor rules, overlap, support above and below ground), the balance must
+  equal starting capital − construction + refunds + income − expenses, the clock must be in range, and the
+  checksum must match. Any failure rejects the whole file with a clear message; the current
   game is not changed.
 - A damaged slot never overwrites a valid backup. When a slot can't be loaded but its backup can, the Load
   dialog offers **Load backup**.
-- Saves from a **newer** schema are refused with an explanation. Older schemas are upgraded through a
-  migration pipeline (none exist yet because schema 1 is the first).
+- Saves from a **newer** schema are refused with an explanation. Older schemas are upgraded one version at a
+  time when loaded. **1 → 2** first verifies the v0.1.0 file's own checksum (a damaged old save is refused,
+  never "repaired"), then keeps every room and money value unchanged and adds: clock = day 1, 07:00; income
+  and expenses = 0; the plot's basement count. The upgraded game is written as schema 2 only when you next
+  save; the original file stays untouched until then, and the previous save is kept as `.bak` as usual.
+  A real save written by v0.1.0 (`tests/fixtures/save_schema1_v0.1.0.json`) is part of the test suite.
+- v0.1.0 cannot open schema-2 saves (it refuses them with a "newer version" message), so keep a copy of the
+  `saves` folder if you may want to go back to v0.1.0.
 - Undo/redo history is session-only and is not saved.

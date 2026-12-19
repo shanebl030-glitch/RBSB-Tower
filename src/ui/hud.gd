@@ -270,10 +270,10 @@ func set_active_tool(tool_id: String) -> void:
 	if tool_id == TOOL_SELECT:
 		show_info("Select", "Click a room to inspect it.\n\nMouse wheel: zoom · Middle/right drag or WASD/arrows: pan · Home: reset view · F1: all controls.", false)
 	elif tool_id == TOOL_DEMOLISH:
-		show_info("Demolish", "Click a room to remove it. You receive a %d%% refund of its construction cost.\n\nRooms that support other rooms cannot be removed until the rooms above are gone." % rules.refund_percent, false)
+		show_info("Demolish", "Click a room to remove it. You receive a %d%% refund of its construction cost.\n\nRooms that support other rooms cannot be removed until those rooms are gone (the rooms above, or for a basement, the levels below it)." % rules.refund_percent, false)
 	else:
 		var t := rules.get_type(tool_id)
-		show_info(t.display_name, "%s\n\nCost: %s\nWidth: %d bays\nFloors: %s\nDemolition refund: %s\n\nLeft click to build · Right click or Esc to cancel." % [
+		show_info(t.display_name, "%s\n\nCost: %s\nWidth: %d bays\nPlacement: %s\nDemolition refund: %s\n\nLeft click to build · Right click or Esc to cancel." % [
 			t.description, Money.format(t.cost), t.width_bays, t.floor_rule_text(), Money.format(rules.refund_for(t.id))], false)
 
 
@@ -285,7 +285,7 @@ func show_info(title: String, body: String, demolish_button: bool) -> void:
 
 func show_room_info(state: TowerState, room: RoomInstance) -> void:
 	var t := rules.get_type(room.type_id)
-	var floor_name := "Ground floor" if room.floor_index == 0 else "Floor %d" % room.floor_index
+	var floor_name := _floor_title(room.floor_index)
 	var check := state.check_demolish(room.id)
 	var body := "%s · %s\n%s, bays %d–%d\n\nConstruction cost: %s\nRefund if demolished: %s" % [
 		t.category, t.description.get_slice(".", 0), floor_name, room.bay, room.end_bay() - 1,
@@ -344,7 +344,7 @@ func cursor_tip_text() -> String:
 func set_cursor_cell(cell: Vector2i, inside: bool, zoom: float) -> void:
 	var where := ""
 	if inside:
-		where = ("Ground floor" if cell.y == 0 else "Floor %d" % cell.y) + " · Bay %d   " % cell.x
+		where = _floor_title(cell.y) + " · Bay %d   " % cell.x
 	_coords.text = "%sZoom %d%%" % [where, roundi(zoom * 100.0)]
 
 
@@ -367,3 +367,12 @@ func is_pointer_over_ui(screen_pos: Vector2) -> bool:
 		if c.visible and c.get_global_rect().has_point(screen_pos):
 			return true
 	return false
+
+
+## "Ground floor", "Floor 7", "Basement B2" for status lines.
+static func _floor_title(floor_index: int) -> String:
+	if floor_index == 0:
+		return "Ground floor"
+	if floor_index < 0:
+		return "Basement %s" % Floors.label(floor_index)
+	return "Floor %d" % floor_index

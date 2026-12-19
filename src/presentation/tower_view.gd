@@ -43,6 +43,7 @@ func bind(p_state: TowerState) -> void:
 	_visuals.clear()
 	ground.plot_width = state.rules.plot_width
 	ground.floors = state.rules.floor_count
+	ground.basements = state.rules.basement_floors
 	ground.queue_redraw()
 	structure.state = state
 	for r: RoomInstance in state.rooms():

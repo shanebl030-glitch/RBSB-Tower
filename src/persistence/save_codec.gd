@@ -3,11 +3,13 @@
 ## File layout (UTF-8 JSON):
 ## {
 ##   "format": "rbsb-tower-save",
-##   "schema_version": 1,
-##   "game_version": "0.1.0",
+##   "schema_version": 2,
+##   "game_version": "0.2.0",
 ##   "saved_at_unix": 1766000000,
-##   "state": { "balance": int, "total_spent": int, "total_refunded": int, "next_room_id": int,
-##              "plot": {"width_bays": int, "floors": int},
+##   "state": { "balance": int, "total_spent": int, "total_refunded": int,
+##              "total_income": int, "total_expenses": int, "next_room_id": int,
+##              "clock_seconds": int,
+##              "plot": {"width_bays": int, "floors": int, "basement_floors": int},
 ##              "rooms": [ {"id": int, "type": String, "bay": int, "floor": int} ... ] },
 ##   "checksum": "<sha256 of the canonical state JSON>"
 ## }
@@ -15,17 +17,25 @@
 ## Decoding never trusts the file: every field is type- and range-checked, every room is
 ## re-placed through TowerState's placement rules, the money ledger is cross-checked, and
 ## the checksum detects truncation or tampering. A failed decode returns no state at all.
+##
+## Schema history: 1 = v0.1.0 (construction only). 2 = v0.2.0 (adds basements, the game clock
+## and the operating income/expense ledger). Older saves are upgraded one version at a time;
+## each step first verifies the old file's own checksum, so a damaged old save is never
+## "repaired" into a valid-looking new one.
 class_name SaveCodec
 extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
-const SCHEMA_VERSION := 1
+const SCHEMA_VERSION := 2
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
+## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
+const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 
-## Migrations from older schema versions: version -> Callable(Dictionary) -> Dictionary.
-## Empty for v0.1.0 (schema 1 is the first). Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {}
+## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
+## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
+## Each migration upgrades by exactly one version.
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2}
 
 
 class DecodeResult:
@@ -57,8 +67,12 @@ static func state_to_dict(state: TowerState) -> Dictionary:
 		"balance": state.balance,
 		"total_spent": state.total_spent,
 		"total_refunded": state.total_refunded,
+		"total_income": state.total_income,
+		"total_expenses": state.total_expenses,
 		"next_room_id": state.next_id(),
-		"plot": {"width_bays": state.rules.plot_width, "floors": state.rules.floor_count},
+		"clock_seconds": state.clock.seconds,
+		"plot": {"width_bays": state.rules.plot_width, "floors": state.rules.floor_count,
+			"basement_floors": state.rules.basement_floors},
 		"rooms": room_list,
 	}
 
@@ -121,9 +135,9 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 		return _fail(out, "The save file has no valid schema version.")
 	if version.value > SCHEMA_VERSION:
 		return _fail(out, "This save was made by a newer version of RBSB-Tower (save format %d; this version supports up to %d)." % [version.value, SCHEMA_VERSION])
-	var migrated := _migrate(doc, version.value)
-	if migrated.is_empty():
-		return _fail(out, "This save uses an old format (%d) that cannot be upgraded." % version.value)
+	var migrated: Variant = _migrate(doc, version.value, rules)
+	if migrated is String:
+		return _fail(out, migrated)
 	doc = migrated
 	if typeof(doc.get("state", null)) != TYPE_DICTIONARY:
 		return _fail(out, "The save file has no game state.")
@@ -146,18 +160,48 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 	return out
 
 
-static func _migrate(doc: Dictionary, from_version: int) -> Dictionary:
+## Returns the document upgraded to SCHEMA_VERSION, or a String error message.
+static func _migrate(doc: Dictionary, from_version: int, rules: GameRules) -> Variant:
 	var current := doc
 	var v := from_version
 	while v < SCHEMA_VERSION:
 		if not migrations.has(v):
-			return {}
-		current = migrations[v].call(current)
-		if current.is_empty():
-			return {}
+			return "This save uses an old format (%d) that cannot be upgraded." % from_version
+		var step: Variant = migrations[v].call(current, rules)
+		if step is String:
+			return step
+		if typeof(step) != TYPE_DICTIONARY or (step as Dictionary).is_empty():
+			return "This save uses an old format (%d) that cannot be upgraded." % from_version
+		current = step
 		v += 1
 		current["schema_version"] = v
 	return current
+
+
+## Schema 1 (v0.1.0) -> 2: verify the v1 checksum, then add the clock, the operating ledger and
+## the basement count. v0.1.0 had no basements, so every v1 room is valid on the new plot.
+static func _migrate_1_to_2(doc: Dictionary, rules: GameRules) -> Variant:
+	var old_state: Variant = doc.get("state", null)
+	if typeof(old_state) != TYPE_DICTIONARY:
+		return "The save file has no game state."
+	if typeof(doc.get("checksum", null)) != TYPE_STRING:
+		return "The save file has no checksum."
+	if checksum(old_state) != String(doc["checksum"]):
+		return "The save file failed its integrity check (it was modified or corrupted)."
+	for key: String in ["total_income", "total_expenses", "clock_seconds"]:
+		if (old_state as Dictionary).has(key):
+			return "The save file has an invalid structure for its format version."
+	var plot: Variant = old_state.get("plot", null)
+	if typeof(plot) != TYPE_DICTIONARY or (plot as Dictionary).has("basement_floors"):
+		return "The save file has no valid plot information."
+	var upgraded: Dictionary = doc.duplicate(true)
+	var st: Dictionary = upgraded["state"]
+	st["total_income"] = 0
+	st["total_expenses"] = 0
+	st["clock_seconds"] = SimClock.START_SECONDS
+	st["plot"]["basement_floors"] = rules.basement_floors
+	upgraded["checksum"] = checksum(st)
+	return upgraded
 
 
 ## Returns a TowerState, or a String error message.
@@ -167,23 +211,32 @@ static func _build_state(data: Dictionary, rules: GameRules) -> Variant:
 		return "The save file has no plot information."
 	var pw := JsonInt.to_int(plot.get("width_bays", null))
 	var pf := JsonInt.to_int(plot.get("floors", null))
-	if not pw.ok or not pf.ok or pw.value != rules.plot_width or pf.value != rules.floor_count:
+	var pb := JsonInt.to_int(plot.get("basement_floors", null))
+	if not pw.ok or not pf.ok or not pb.ok or pw.value != rules.plot_width \
+			or pf.value != rules.floor_count or pb.value != rules.basement_floors:
 		return "The save was made for a different plot size and is not compatible."
 	var balance := JsonInt.to_int(data.get("balance", null))
 	var spent := JsonInt.to_int(data.get("total_spent", null))
 	var refunded := JsonInt.to_int(data.get("total_refunded", null))
+	var income := JsonInt.to_int(data.get("total_income", null))
+	var expenses := JsonInt.to_int(data.get("total_expenses", null))
 	var next_id := JsonInt.to_int(data.get("next_room_id", null))
-	if not (balance.ok and spent.ok and refunded.ok and next_id.ok):
+	var clock_s := JsonInt.to_int(data.get("clock_seconds", null))
+	if not (balance.ok and spent.ok and refunded.ok and income.ok and expenses.ok and next_id.ok):
 		return "The save file has invalid money or counter values."
-	if balance.value < 0 or spent.value < 0 or refunded.value < 0:
-		return "The save file contains negative money values."
-	if balance.value > GameRules.MAX_MONEY or spent.value > GameRules.MAX_MONEY or refunded.value > GameRules.MAX_MONEY:
-		return "The save file contains out-of-range money values."
+	var money: Array[int] = [balance.value, spent.value, refunded.value, income.value, expenses.value]
+	for m: int in money:
+		if m < 0:
+			return "The save file contains negative money values."
+		if m > GameRules.MAX_MONEY:
+			return "The save file contains out-of-range money values."
 	if next_id.value < 1 or next_id.value > 1_000_000_000:
 		return "The save file has an invalid room counter."
-	# Ledger: in v0.1.0 money only changes through construction and refunds.
-	if balance.value != rules.starting_balance - spent.value + refunded.value:
-		return "The save file's balance does not match its construction ledger."
+	if not clock_s.ok or clock_s.value < 0 or clock_s.value > MAX_CLOCK_SECONDS:
+		return "The save file has an invalid game clock."
+	# Ledger: every change of money is construction, refund, income or expenses.
+	if balance.value != rules.starting_balance - spent.value + refunded.value + income.value - expenses.value:
+		return "The save file's balance does not match its ledger."
 	var raw_rooms: Variant = data.get("rooms", null)
 	if typeof(raw_rooms) != TYPE_ARRAY:
 		return "The save file has no room list."
@@ -205,15 +258,24 @@ static func _build_state(data: Dictionary, rules: GameRules) -> Variant:
 		if rid.value >= next_id.value:
 			return "The save file has a room id beyond its counter."
 		parsed.append(RoomInstance.new(rid.value, type_v, bay.value, fl.value, t.width_bays))
-	# Restore bottom-up so that support can be verified floor by floor.
+	# Restore outward from the ground floor (G, then 1 and B1, then 2 and B2, ...) so that
+	# support can be verified floor by floor: above ground a room rests on the floor below,
+	# underground it hangs from the floor above.
 	parsed.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool:
-		return a.floor_index < b.floor_index or (a.floor_index == b.floor_index and a.bay < b.bay))
+		var da := absi(a.floor_index)
+		var db := absi(b.floor_index)
+		if da != db:
+			return da < db
+		if a.floor_index != b.floor_index:
+			return a.floor_index < b.floor_index
+		return a.bay < b.bay)
 	var state := TowerState.new(rules)
 	for r: RoomInstance in parsed:
 		var res := state.restore_room(r)
 		if not res.is_ok():
 			return "The save file contains an invalid room layout: %s" % res.message
-	state.restore_counters(balance.value, spent.value, refunded.value, next_id.value)
+	state.restore_counters(balance.value, spent.value, refunded.value, next_id.value,
+			income.value, expenses.value, clock_s.value)
 	var problems := state.verify_integrity()
 	if not problems.is_empty():
 		return "The save file failed validation: %s" % problems[0]

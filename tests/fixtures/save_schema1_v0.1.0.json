@@ -1,0 +1,43 @@
+{
+	"checksum": "33a46e6c846431d2a809bb6d1f6415857f72e01941754b4c3043646a0265f46e",
+	"format": "rbsb-tower-save",
+	"game_version": "0.1.0",
+	"saved_at_unix": 1766100000,
+	"schema_version": 1,
+	"state": {
+		"balance": 1777500,
+		"next_room_id": 6,
+		"plot": {
+			"floors": 30,
+			"width_bays": 64
+		},
+		"rooms": [
+			{
+				"bay": 0,
+				"floor": 0,
+				"id": 1,
+				"type": "lobby"
+			},
+			{
+				"bay": 6,
+				"floor": 0,
+				"id": 2,
+				"type": "lobby"
+			},
+			{
+				"bay": 12,
+				"floor": 0,
+				"id": 3,
+				"type": "cafe"
+			},
+			{
+				"bay": 2,
+				"floor": 1,
+				"id": 4,
+				"type": "office"
+			}
+		],
+		"total_refunded": 27500,
+		"total_spent": 250000
+	}
+}

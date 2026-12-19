@@ -152,7 +152,7 @@ func show_main_menu() -> void:
 	view.ground.building_mode = false
 	_bind_state(ShowcaseLayout.build(rules), false)
 	camera.input_enabled = false
-	camera.configure(WorldGrid.plot_rect(rules.plot_width, rules.floor_count))
+	camera.configure(WorldGrid.plot_rect(rules.plot_width, rules.floor_count, rules.basement_floors))
 	camera.position = Vector2(rules.plot_width * WorldGrid.BAY_W * 0.5, -WorldGrid.FLOOR_H * 4.5)
 	camera.set_zoom_level(0.9)
 	_main_menu = Dialogs.MainMenu.new(_has_any_save())
@@ -181,7 +181,7 @@ func _begin_play(p_state: TowerState) -> void:
 	mode = Mode.PLAYING
 	hud.visible = true
 	camera.input_enabled = true
-	camera.configure(WorldGrid.plot_rect(rules.plot_width, rules.floor_count))
+	camera.configure(WorldGrid.plot_rect(rules.plot_width, rules.floor_count, rules.basement_floors))
 	selected_room_id = -1
 	set_tool(Hud.TOOL_SELECT)
 	_refresh_hud()
@@ -568,7 +568,7 @@ func _update_hover(screen_pos: Vector2) -> void:
 	var vp := get_viewport().get_visible_rect()
 	var world_pos := camera.screen_to_world(screen_pos)
 	var cell := WorldGrid.cell_at(world_pos)
-	var inside := cell.x >= 0 and cell.x < rules.plot_width and cell.y >= 0 and cell.y < rules.floor_count
+	var inside := cell.x >= 0 and cell.x < rules.plot_width and rules.has_floor(cell.y)
 	hud.set_cursor_cell(cell, inside, camera.zoom.x)
 	if has_modal() or not vp.has_point(screen_pos) or hud.is_pointer_over_ui(screen_pos) or camera.is_dragging() or _right_dragged:
 		view.preview.hide_preview()
