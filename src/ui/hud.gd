@@ -141,6 +141,9 @@ func _stat(row: HBoxContainer, caption: String) -> Label:
 func _bar_button(row: HBoxContainer, text: String, tip: String, sig: Signal) -> Button:
 	var b := UiTheme.button(text)
 	b.name = text + "Button"
+	# HUD buttons don't take keyboard focus: every action has a hotkey, and focus would
+	# otherwise steal the arrow keys used for panning.
+	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = tip
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(func() -> void: sig.emit())
@@ -171,7 +174,7 @@ func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: Str
 	b.name = "Tool_" + tool_id
 	b.toggle_mode = true
 	b.button_group = _group
-	b.focus_mode = Control.FOCUS_ALL
+	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(112, 58)
 	b.tooltip_text = "%s (%s)" % [title, key]
 	var content := _ignore(HBoxContainer.new())
@@ -221,6 +224,7 @@ func _build_info_panel(parent: Control) -> void:
 	col.add_child(_info_body)
 	_info_demolish = UiTheme.button("Demolish this room", "DangerButton")
 	_info_demolish.name = "InfoDemolishButton"
+	_info_demolish.focus_mode = Control.FOCUS_NONE
 	_info_demolish.pressed.connect(func() -> void: demolish_selected_pressed.emit())
 	col.add_child(_info_demolish)
 

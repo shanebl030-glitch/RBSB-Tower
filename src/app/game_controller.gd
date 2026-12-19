@@ -39,9 +39,12 @@ func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
 	var qa := QaDriver.requested_scenario()
 	if qa != "":
-		save_dir_override = "user://qa_saves"
-		settings_path_override = "user://qa_settings.cfg"
-		_clear_dir("user://qa_saves")
+		# Each QA process gets its own folders so parallel runs never share files.
+		var run_dir := "user://qa_runs/%d" % OS.get_process_id()
+		save_dir_override = run_dir.path_join("saves")
+		settings_path_override = run_dir.path_join("settings.cfg")
+		_clear_dir(save_dir_override)
+		DirAccess.make_dir_recursive_absolute(run_dir)
 	if settings_path_override != "":
 		settings.path = settings_path_override
 	settings.load_settings()
@@ -72,6 +75,7 @@ static func _clear_dir(path: String) -> void:
 
 func _build_scene() -> void:
 	get_window().min_size = Vector2i(1024, 720)
+	_fit_window_to_screen()
 	backdrop = Backdrop.new()
 	add_child(backdrop)
 	world = Node2D.new()
@@ -103,6 +107,24 @@ func _build_scene() -> void:
 	modal_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	modal_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(modal_host)
+
+
+## Shrinks the default window if it is larger than the screen's usable area (small laptops),
+## keeping at least the supported minimum size, and centres it.
+func _fit_window_to_screen() -> void:
+	if DisplayServer.get_name() == "headless" or QaDriver.requested_scenario() != "":
+		return
+	var w := get_window()
+	if w.mode != Window.MODE_WINDOWED:
+		return
+	var usable := DisplayServer.screen_get_usable_rect(w.current_screen)
+	if usable.size.x <= 0 or usable.size.y <= 0:
+		return
+	var target := Vector2i(mini(w.size.x, int(usable.size.x * 0.92)), mini(w.size.y, int(usable.size.y * 0.92)))
+	target = target.max(w.min_size)
+	if target != w.size:
+		w.size = target
+		w.position = usable.position + (usable.size - target) / 2
 
 
 func _connect_hud() -> void:
@@ -455,6 +477,7 @@ func _handle_mouse_button(mb: InputEventMouseButton) -> void:
 			_right_down = false
 			if not _right_dragged:
 				set_tool(Hud.TOOL_SELECT)
+			_right_dragged = false
 		get_viewport().set_input_as_handled()
 		return
 	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:

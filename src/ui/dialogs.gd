@@ -215,7 +215,7 @@ class AboutDialog extends ModalDialog:
 		var credit := add_text(CREDIT, "HeadingLabel")
 		credit.name = "CreditLine"
 		add_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.")
-		add_text("Built with Godot Engine %s (MIT licence, © Juan Linietsky, Ariel Manzur and Godot Engine contributors). The interface uses the engine's bundled default font." % Engine.get_version_info()["string"], "DimLabel")
+		add_text("Built with Godot Engine %s (MIT licence, © Juan Linietsky, Ariel Manzur and Godot Engine contributors). The interface uses the engine's bundled Open Sans font (SIL OFL 1.1)." % Engine.get_version_info()["string"], "DimLabel")
 		add_text("Works fully offline. No accounts, telemetry, advertising or network access.", "DimLabel")
 		add_button("Close", close, "PrimaryButton")
 

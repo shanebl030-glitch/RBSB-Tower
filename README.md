@@ -6,7 +6,19 @@ RBSB-Tower is an independent game about design, construction, finance, residents
 
 ## Development status
 
-Planning and engineering setup — **pre-alpha**. No playable build or release is available yet.
+**Pre-alpha — v0.1.0 construction foundation in review** (branch `feature/0.1.0-foundation`).
+Playable from source: build lobbies, cafés, offices and apartments, demolish, undo/redo, pan/zoom, and
+save/load. Tenants, income, people and elevators are not implemented yet. No release has been published.
+
+## Quick start (from source)
+
+1. Install [Godot 4.7.2-stable](https://godotengine.org/download/archive/4.7.2-stable/) (standard build).
+2. `godot --path /path/to/RBSB-Tower` — or open `project.godot` in the editor and press F5.
+
+Tests: `tools/run_tests.sh` and `tools/smoke_headless.sh`. Builds: `tools/build.sh`. Full details:
+[docs/BUILDING.md](docs/BUILDING.md) · saves: [docs/SAVES.md](docs/SAVES.md) ·
+design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · provenance: [docs/ASSETS.md](docs/ASSETS.md) ·
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Team
 
@@ -27,3 +39,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md). Each milestone is gated by quality, not 
 ## License
 
 A distribution license has not yet been selected; Shano will decide before the first public game release. Do not add a license or third-party assets without documenting and obtaining approval for them.
+
+---
+
+Created By Shane BlackbuRn

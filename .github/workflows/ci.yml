@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_RELEASE: "4.7.2-stable"
+
+jobs:
+  test-and-build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot editor and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-dist
+          key: godot-${{ env.GODOT_RELEASE }}-linux-templates-v1
+
+      - name: Download and verify Godot ${{ env.GODOT_RELEASE }}
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot-dist && cd ~/godot-dist
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
+          curl -fsSL -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          for f in "Godot_v${GODOT_RELEASE}_linux.x86_64.zip" "Godot_v${GODOT_RELEASE}_export_templates.tpz"; do
+            curl -fsSL -o "$f" "$base/$f"
+            grep " $f\$" SHA512-SUMS.txt | sha512sum -c -
+          done
+          unzip -q "Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          # Keep only the Linux and Windows x86_64 templates to save cache space.
+          mkdir -p templates
+          unzip -q -j "Godot_v${GODOT_RELEASE}_export_templates.tpz" \
+            'templates/linux_release.x86_64' 'templates/linux_debug.x86_64' \
+            'templates/windows_release_x86_64.exe' 'templates/windows_debug_x86_64.exe' \
+            'templates/windows_release_x86_64_console.exe' 'templates/windows_debug_x86_64_console.exe' \
+            'templates/version.txt' -d templates
+          rm -f "Godot_v${GODOT_RELEASE}_export_templates.tpz" "Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+
+      - name: Install Godot
+        run: |
+          set -euo pipefail
+          sudo install -m 0755 ~/godot-dist/Godot_v${GODOT_RELEASE}_linux.x86_64 /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          cp ~/godot-dist/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          godot --headless --version
+
+      - name: Unit and integration tests
+        run: tools/run_tests.sh
+
+      - name: Headless smoke test
+        run: tools/smoke_headless.sh
+
+      - name: Export Linux and Windows builds
+        run: tools/build.sh all
+
+      - name: Smoke test exported Linux build (Xvfb, software OpenGL)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          mkdir -p test-output/ci-smoke
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=smoke --qa-out="$PWD/test-output/ci-smoke" 2>&1 | tee test-output/ci-smoke/log.txt
+          grep -q "QA smoke: PASS" test-output/ci-smoke/log.txt
+
+      - name: Checksums
+        run: cd build && find . -type f \( -name '*.x86_64' -o -name '*.exe' -o -name '*.pck' \) -exec sha256sum {} \; | tee SHA256SUMS.txt
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: test-output/
+          retention-days: 14
+
+      - name: Upload builds (CI artefacts, not releases)
+        uses: actions/upload-artifact@v4
+        with:
+          name: rbsb-tower-ci-builds
+          path: build/
+          retention-days: 7

@@ -5,7 +5,8 @@
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
 ##   --qa-tag=<text>                 label added to output file names (e.g. the resolution)
-## QA runs use an isolated save folder (user://qa_saves) so player saves are never touched.
+## QA runs use an isolated per-process folder (user://qa_runs/<pid>) so player saves are never
+## touched and parallel QA runs cannot interfere; it is deleted when the run ends.
 ## The process exit code is 0 when the scenario passed and 1 when it failed.
 class_name QaDriver
 extends Node
@@ -73,10 +74,23 @@ func _run() -> void:
 		"api": RenderingServer.get_video_adapter_api_version(), "renderer": ProjectSettings.get_setting("rendering/renderer/rendering_method"),
 		"window_size": [get_window().size.x, get_window().size.y], "logical_size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y],
 	})
+	_remove_run_dir()
 	print("QA %s: %s" % [scenario, "PASS" if ok else "FAIL"])
 	for f: String in _failures:
 		print("  - " + f)
 	get_tree().quit(0 if ok else 1)
+
+
+func _remove_run_dir() -> void:
+	var run_dir := GameController.save_dir_override.get_base_dir()
+	if not run_dir.begins_with("user://qa_runs/"):
+		return
+	for sub: String in [GameController.save_dir_override, run_dir]:
+		var d := DirAccess.open(sub)
+		if d != null:
+			for f: String in d.get_files():
+				d.remove(f)
+		DirAccess.remove_absolute(sub)
 
 
 func _suffix() -> String:

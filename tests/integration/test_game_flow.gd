@@ -155,6 +155,30 @@ func test_right_click_cancels_tool() -> void:
 	check_eq(game.current_tool, Hud.TOOL_SELECT, "right click returns to Select")
 
 
+func test_preview_returns_after_right_drag_pan() -> void:
+	await _start()
+	_key(KEY_1)
+	var start := _cell_screen(23, 0)
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_RIGHT
+	e.pressed = true
+	e.position = start
+	_push(e)
+	var m := InputEventMouseMotion.new()
+	m.position = start + Vector2(60, 0)
+	m.relative = Vector2(60, 0)
+	m.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	_push(m)
+	var r := InputEventMouseButton.new()
+	r.button_index = MOUSE_BUTTON_RIGHT
+	r.pressed = false
+	r.position = start + Vector2(60, 0)
+	_push(r)
+	check_eq(game.current_tool, "lobby", "a right-drag pans without cancelling the tool")
+	game._update_hover(_cell_screen(23, 0))
+	check(game.view.preview._mode == 1, "build preview shows again after the drag ends")
+
+
 func test_demolish_undo_redo_via_keyboard() -> void:
 	await _start()
 	_key(KEY_1)
