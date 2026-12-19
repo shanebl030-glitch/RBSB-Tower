@@ -20,8 +20,16 @@ func setup(p_type_id: String, bay: int, floor_index: int, width: int, p_seed: in
 	queue_redraw()
 
 
+var _mesh: ArrayMesh
+
+
 func _draw() -> void:
-	RoomArt.draw_static(self, type_id, size, Paint.rng_for(visual_seed))
+	# The static interior is recorded once into a single mesh: one draw call per room.
+	if _mesh == null:
+		var rec := ArtMesh.new()
+		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed))
+		_mesh = rec.build()
+	draw_mesh(_mesh, null)
 
 
 func world_rect() -> Rect2:

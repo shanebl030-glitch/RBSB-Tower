@@ -20,7 +20,7 @@ const FRAME := Color("1d232b")
 const ACCENTS: Array[Color] = [Color("e8a33d"), Color("3cb4a4"), Color("d9654f"), Color("6c8ed8"), Color("9fbf5a"), Color("c77dba")]
 
 
-static func draw_static(ci: CanvasItem, type_id: String, size: Vector2, rng: RandomNumberGenerator) -> void:
+static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomNumberGenerator) -> void:
 	match type_id:
 		"lobby":
 			_lobby(ci, size, rng)
@@ -35,7 +35,7 @@ static func draw_static(ci: CanvasItem, type_id: String, size: Vector2, rng: Ran
 	_shell(ci, size)
 
 
-static func draw_animated(ci: CanvasItem, type_id: String, size: Vector2, seed_value: int, t: float) -> void:
+static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value: int, t: float) -> void:
 	match type_id:
 		"lobby":
 			_lobby_anim(ci, size, seed_value, t)
@@ -50,7 +50,7 @@ static func draw_animated(ci: CanvasItem, type_id: String, size: Vector2, seed_v
 # --- shared structure -------------------------------------------------------------------------
 
 ## Slab, ceiling, glazing and frame common to every room.
-static func _shell(ci: CanvasItem, s: Vector2) -> void:
+static func _shell(ci: Object, s: Vector2) -> void:
 	# Ceiling band.
 	Paint.vgrad(ci, Rect2(0, 0, s.x, CEIL), CEILING_COLOR, CEILING_COLOR.lightened(0.08))
 	# Floor slab with a lit top edge.
@@ -60,11 +60,13 @@ static func _shell(ci: CanvasItem, s: Vector2) -> void:
 	ci.draw_rect(Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color(0.62, 0.82, 0.95, 0.05))
 	var step := 150.0
 	var x := -40.0
+	var glass := PackedVector2Array([Vector2(0, CEIL), Vector2(s.x, CEIL), Vector2(s.x, FLOOR_Y), Vector2(0, FLOOR_Y)])
 	while x < s.x:
-		ci.draw_colored_polygon(PackedVector2Array([Vector2(x + 30, CEIL), Vector2(x + 52, CEIL),
-			Vector2(x + 22, FLOOR_Y), Vector2(x + 0, FLOOR_Y)]), Color(1, 1, 1, 0.045))
-		ci.draw_colored_polygon(PackedVector2Array([Vector2(x + 60, CEIL), Vector2(x + 66, CEIL),
-			Vector2(x + 36, FLOOR_Y), Vector2(x + 30, FLOOR_Y)]), Color(1, 1, 1, 0.035))
+		# Reflections are clipped to this room's glazing so they never bleed into neighbours.
+		_clipped(ci, PackedVector2Array([Vector2(x + 30, CEIL), Vector2(x + 52, CEIL),
+			Vector2(x + 22, FLOOR_Y), Vector2(x + 0, FLOOR_Y)]), glass, Color(1, 1, 1, 0.045))
+		_clipped(ci, PackedVector2Array([Vector2(x + 60, CEIL), Vector2(x + 66, CEIL),
+			Vector2(x + 36, FLOOR_Y), Vector2(x + 30, FLOOR_Y)]), glass, Color(1, 1, 1, 0.035))
 		x += step
 	var bx := WorldGrid.BAY_W * 2.0
 	while bx < s.x - 1.0:
@@ -76,7 +78,12 @@ static func _shell(ci: CanvasItem, s: Vector2) -> void:
 	ci.draw_rect(Rect2(s.x - 2, 0, 2, FLOOR_Y), FRAME)
 
 
-static func _ceiling_lights(ci: CanvasItem, s: Vector2, spacing: float, color: Color, cone_alpha: float, pendant: bool) -> void:
+static func _clipped(ci: Object, poly: PackedVector2Array, clip: PackedVector2Array, color: Color) -> void:
+	for piece: PackedVector2Array in Geometry2D.intersect_polygons(poly, clip):
+		ci.draw_colored_polygon(piece, color)
+
+
+static func _ceiling_lights(ci: Object, s: Vector2, spacing: float, color: Color, cone_alpha: float, pendant: bool) -> void:
 	var count := maxi(1, int(s.x / spacing))
 	var gap := s.x / count
 	for i in count:
@@ -91,7 +98,7 @@ static func _ceiling_lights(ci: CanvasItem, s: Vector2, spacing: float, color: C
 			Paint.light_cone(ci, Vector2(cx, CEIL + 2), 20, 56, FLOOR_Y - CEIL - 2, Color(color, cone_alpha))
 
 
-static func _plant(ci: CanvasItem, base: Vector2, height: float, rng: RandomNumberGenerator, pot: Color = Color("e6e1d8")) -> void:
+static func _plant(ci: Object, base: Vector2, height: float, rng: RandomNumberGenerator, pot: Color = Color("e6e1d8")) -> void:
 	var pot_w := height * 0.32
 	ci.draw_colored_polygon(PackedVector2Array([base + Vector2(-pot_w * 0.5, -height * 0.28), base + Vector2(pot_w * 0.5, -height * 0.28),
 		base + Vector2(pot_w * 0.38, 0), base + Vector2(-pot_w * 0.38, 0)]), pot)
@@ -101,7 +108,7 @@ static func _plant(ci: CanvasItem, base: Vector2, height: float, rng: RandomNumb
 	Paint.leaf_cluster(ci, base + Vector2(0, -height * 0.45), height * 0.4, green, rng)
 
 
-static func _chair_side(ci: CanvasItem, base: Vector2, facing: float, color: Color) -> void:
+static func _chair_side(ci: Object, base: Vector2, facing: float, color: Color) -> void:
 	# Simple side-view chair; facing = 1 (back on the left) or -1.
 	var back_x := base.x - 6 * facing
 	ci.draw_line(Vector2(back_x, base.y - 26), Vector2(back_x, base.y), color.darkened(0.3), 2.0)
@@ -111,7 +118,7 @@ static func _chair_side(ci: CanvasItem, base: Vector2, facing: float, color: Col
 
 # --- lobby ------------------------------------------------------------------------------------
 
-static func _lobby(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> void:
+static func _lobby(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	# Warm stone back wall with fine coursing.
 	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("e2d6c1"), Color("c9b89b"))
 	var y := CEIL + 14.0
@@ -160,7 +167,7 @@ static func _lobby(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> vo
 	_ceiling_lights(ci, s, 64, Color("ffe2a8"), 0.16, true)
 
 
-static func _lobby_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) -> void:
+static func _lobby_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> void:
 	# Revolving door wings seen from the side: four panels at 90 degrees projected onto x.
 	var dc := Vector2(30, FLOOR_Y)
 	var angle := t * 0.9 + seed_value * 0.01
@@ -175,8 +182,10 @@ static func _lobby_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) -
 	# Slow sheen travelling across the polished floor.
 	var phase := fposmod(t * 0.12 + (seed_value % 97) / 97.0, 1.0)
 	var sx := -60.0 + phase * (s.x + 120.0)
-	ci.draw_colored_polygon(PackedVector2Array([Vector2(sx, FLOOR_Y - 3), Vector2(sx + 26, FLOOR_Y - 3),
-		Vector2(sx + 18, FLOOR_Y), Vector2(sx - 8, FLOOR_Y)]), Color(1, 1, 1, 0.22))
+	_clipped(ci, PackedVector2Array([Vector2(sx, FLOOR_Y - 3), Vector2(sx + 26, FLOOR_Y - 3),
+		Vector2(sx + 18, FLOOR_Y), Vector2(sx - 8, FLOOR_Y)]),
+		PackedVector2Array([Vector2(2, FLOOR_Y - 3), Vector2(s.x - 2, FLOOR_Y - 3), Vector2(s.x - 2, FLOOR_Y), Vector2(2, FLOOR_Y)]),
+		Color(1, 1, 1, 0.22))
 	# Reception screen glow.
 	var desk_cx := s.x * 0.42 + s.x * 0.18
 	var g := 0.5 + 0.2 * sin(t * 1.7 + seed_value)
@@ -185,7 +194,7 @@ static func _lobby_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) -
 
 # --- café -------------------------------------------------------------------------------------
 
-static func _cafe(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> void:
+static func _cafe(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	var wall_top := Color("efe2cc")
 	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), wall_top, Color("e3d1b3"))
 	# Timber wainscot.
@@ -230,7 +239,7 @@ static func _cafe(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> voi
 	_ceiling_lights(ci, s, 46, Color("ffc982"), 0.2, true)
 
 
-static func _cafe_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) -> void:
+static func _cafe_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> void:
 	var machine_x := s.x * 0.52 + 13.0
 	var top_y := FLOOR_Y - 26 - 18
 	_steam(ci, Vector2(machine_x, top_y), t, seed_value, 16.0)
@@ -239,7 +248,7 @@ static func _cafe_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) ->
 		_steam(ci, Vector2(22.0 + i * 44.0 - 0.5, FLOOR_Y - 25), t + i * 0.7, seed_value + i, 10.0)
 
 
-static func _steam(ci: CanvasItem, origin: Vector2, t: float, seed_value: int, height: float) -> void:
+static func _steam(ci: Object, origin: Vector2, t: float, seed_value: int, height: float) -> void:
 	for k in 2:
 		var pts := PackedVector2Array()
 		var phase := t * 1.6 + k * 2.1 + seed_value * 0.37
@@ -251,7 +260,7 @@ static func _steam(ci: CanvasItem, origin: Vector2, t: float, seed_value: int, h
 
 # --- office -----------------------------------------------------------------------------------
 
-static func _office(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> void:
+static func _office(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("e3e8ec"), Color("cdd5dc"))
 	var accent := ACCENTS[rng.randi() % ACCENTS.size()]
 	# Accent wall stripe with company-neutral graphic.
@@ -295,7 +304,7 @@ static func _office(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> v
 	_ceiling_lights(ci, s, 54, Color("e9f3ff"), 0.12, false)
 
 
-static func _office_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) -> void:
+static func _office_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> void:
 	var rng := Paint.rng_for(seed_value)
 	var meet_w := WorldGrid.BAY_W * 2.6
 	rng.randi() # accent (keep sequence in sync with _office)
@@ -322,7 +331,7 @@ static func _office_anim(ci: CanvasItem, s: Vector2, seed_value: int, t: float) 
 
 # --- apartment --------------------------------------------------------------------------------
 
-static func _apartment(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -> void:
+static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	var palettes: Array[Array] = [
 		[Color("ede6da"), Color("dcd2c1"), Color("8a6a55")],
 		[Color("e4e9e1"), Color("d0d9cd"), Color("5b6f8a")],
@@ -357,10 +366,11 @@ static func _apartment(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -
 	# TV unit and screen on the partition side.
 	ci.draw_rect(Rect2(living_end - 46, FLOOR_Y - 12, 40, 12), Color("3a3f46"))
 	ci.draw_rect(Rect2(living_end - 42, FLOOR_Y - 42, 32, 20), Color("15181c"))
-	# Floor lamp.
-	ci.draw_line(Vector2(bay * 0.25, FLOOR_Y), Vector2(bay * 0.25, FLOOR_Y - 46), Color("2d2d2d"), 1.5)
-	ci.draw_colored_polygon(PackedVector2Array([Vector2(bay * 0.25 - 7, FLOOR_Y - 46), Vector2(bay * 0.25 + 7, FLOOR_Y - 46), Vector2(bay * 0.25 + 4, FLOOR_Y - 56), Vector2(bay * 0.25 - 4, FLOOR_Y - 56)]), Color("f1e3c6"))
-	Paint.glow(ci, Vector2(bay * 0.25, FLOOR_Y - 46), Vector2(18, 12), Color(1.0, 0.85, 0.55, 0.35), 14)
+	# Floor lamp (glow kept inside the room).
+	var lamp_x := 12.0
+	ci.draw_line(Vector2(lamp_x, FLOOR_Y), Vector2(lamp_x, FLOOR_Y - 46), Color("2d2d2d"), 1.5)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(lamp_x - 7, FLOOR_Y - 46), Vector2(lamp_x + 7, FLOOR_Y - 46), Vector2(lamp_x + 4, FLOOR_Y - 56), Vector2(lamp_x - 4, FLOOR_Y - 56)]), Color("f1e3c6"))
+	Paint.glow(ci, Vector2(lamp_x, FLOOR_Y - 46), Vector2(10, 12), Color(1.0, 0.85, 0.55, 0.35), 14)
 	# Kitchen: base and wall cabinets, hob, fridge.
 	var k0 := living_end + 4
 	var kw := kitchen_end - living_end - 8
@@ -396,7 +406,7 @@ static func _apartment(ci: CanvasItem, s: Vector2, rng: RandomNumberGenerator) -
 	_ceiling_lights(ci, s, 70, Color("ffe3b3"), 0.1, false)
 
 
-static func _window(ci: CanvasItem, r: Rect2) -> void:
+static func _window(ci: Object, r: Rect2) -> void:
 	Paint.vgrad(ci, r, Color("8fc3e8"), Color("d9ecf5"))
 	ci.draw_colored_polygon(PackedVector2Array([r.position + Vector2(r.size.x * 0.1, r.size.y), r.position + Vector2(r.size.x * 0.3, r.size.y * 0.55),
 		r.position + Vector2(r.size.x * 0.55, r.size.y * 0.8), r.position + Vector2(r.size.x * 0.8, r.size.y * 0.5), r.end]), Color(0.42, 0.55, 0.68, 0.55))
@@ -405,7 +415,7 @@ static func _window(ci: CanvasItem, r: Rect2) -> void:
 	ci.draw_rect(Rect2(r.position.x - 3, r.end.y, r.size.x + 6, 2), Color("f4f1ea"))
 
 
-static func _apartment_anim(ci: CanvasItem, _s: Vector2, seed_value: int, t: float) -> void:
+static func _apartment_anim(ci: Object, _s: Vector2, seed_value: int, t: float) -> void:
 	var bay := WorldGrid.BAY_W
 	var living_end := bay * 5.0
 	# Television: shifting colours and a soft spill of light.

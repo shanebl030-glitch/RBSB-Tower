@@ -98,7 +98,7 @@ func _process(delta: float) -> void:
 	if _anim_accum < ANIM_INTERVAL or camera == null:
 		return
 	_anim_accum = 0.0
-	if camera.zoom.x < 0.35:
+	if camera.zoom.x < 0.5:
 		return # details are too small to see; skip animation work when zoomed far out
 	var view := _camera_rect().grow(64.0)
 	for v: RoomVisual in _visuals.values():

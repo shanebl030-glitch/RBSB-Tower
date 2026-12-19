@@ -348,8 +348,8 @@ func _soak() -> void:
 	var loads := 0
 	var undos := 0
 	var frame_samples: PackedFloat32Array = PackedFloat32Array()
-	var mem_start := Performance.get_monitor(Performance.MEMORY_STATIC)
-	var mem_peak := mem_start
+	var rss_start := _rss_mb()
+	var rss_peak := rss_start
 	var last_report := Time.get_ticks_msec()
 	var timeline: Array[Dictionary] = []
 	while Time.get_ticks_msec() < end_ms:
@@ -435,19 +435,19 @@ func _soak() -> void:
 		_expect(game.state.balance == game.rules.starting_balance - game.state.total_spent + game.state.total_refunded, "Ledger balanced")
 		if _failures.size() > 20:
 			break
-		mem_peak = maxf(mem_peak, Performance.get_monitor(Performance.MEMORY_STATIC))
+		if actions % 50 == 0:
+			rss_peak = maxf(rss_peak, _rss_mb())
 		if Time.get_ticks_msec() - last_report > 60000:
 			last_report = Time.get_ticks_msec()
 			timeline.append({"minute": timeline.size() + 1, "actions": actions, "rooms": game.state.room_count(),
-				"memory_static_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+				"rss_mb": _rss_mb(),
 				"objects": Performance.get_monitor(Performance.OBJECT_COUNT), "nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
 				"fps": Engine.get_frames_per_second()})
-			print("soak minute %d: %d actions, %d rooms, %.1f MB, %d nodes" % [timeline.size(), actions, game.state.room_count(), Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
+			print("soak minute %d: %d actions, %d rooms, %.1f MB RSS, %d nodes" % [timeline.size(), actions, game.state.room_count(), _rss_mb(), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
 	_write_json("soak-report%s.json" % _suffix(), {
 		"minutes_requested": minutes, "actions": actions, "builds": builds, "demolitions": demolitions,
 		"undo_presses": undos, "saves_verified": saves, "loads_verified": loads, "final_rooms": game.state.room_count(),
-		"memory_static_start_mb": mem_start / 1048576.0, "memory_static_peak_mb": mem_peak / 1048576.0,
-		"memory_static_end_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+		"rss_start_mb": rss_start, "rss_peak_mb": rss_peak, "rss_end_mb": _rss_mb(),
 		"timeline": timeline, "frame_ms": _stats(frame_samples),
 	})
 
@@ -455,22 +455,28 @@ func _soak() -> void:
 func _benchmark() -> void:
 	await _start_new_game()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	# Deterministic "dense tower" scenario: ground floor of lobbies, then alternating rows.
-	var s := game.state
+	# Deterministic dense-tower rendering scenario (money is irrelevant here, so rooms are placed
+	# with restore_room, which still enforces every geometry rule): lobbies across the ground,
+	# then rows of offices / apartments / cafés on floors 1-24.
+	var s := TowerState.new(game.rules)
+	var next := 1
 	var b := 0
 	while b + 6 <= game.rules.plot_width:
-		game.history.build(s, "lobby", b, 0)
+		s.restore_room(RoomInstance.new(next, "lobby", b, 0, 6))
+		next += 1
 		b += 6
 	var pattern: Array[String] = ["office", "apartment", "cafe"]
-	for f in range(1, 14):
-		var x := 0
+	for f in range(1, 25):
 		var t: String = pattern[f % 3]
 		var w := game.rules.get_type(t).width_bays
+		var x := 0
 		while x + w <= 60:
-			if not s.check_build(t, x, f).is_ok():
-				break
-			game.history.build(s, t, x, f)
+			if s.restore_room(RoomInstance.new(next, t, x, f, w)).is_ok():
+				next += 1
 			x += w
+	s.restore_counters(game.rules.starting_balance, 0, 0, next)
+	_expect(s.verify_integrity().is_empty(), "Benchmark tower is valid")
+	game._begin_play(s)
 	game.close_all_modals()
 	await _frames(120) # let construction effects finish
 	var rooms := s.room_count()
@@ -478,7 +484,7 @@ func _benchmark() -> void:
 	var start := Time.get_ticks_usec()
 	var duration_us := int(seconds * 1_000_000.0)
 	var last := start
-	var top := -14.0 * WorldGrid.FLOOR_H
+	var top := -25.0 * WorldGrid.FLOOR_H
 	while Time.get_ticks_usec() - start < duration_us:
 		var p := float(Time.get_ticks_usec() - start) / duration_us
 		# Fixed camera path: sweep across the tower while zooming between 0.5x and 1.6x.
@@ -490,10 +496,26 @@ func _benchmark() -> void:
 		last = now
 	_write_json("benchmark%s.json" % _suffix(), {
 		"rooms": rooms, "seconds": seconds, "vsync": "disabled",
-		"frame_ms": _stats(samples), "memory_static_mb": Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+		"frame_ms": _stats(samples), "process_rss_mb": _rss_mb(),
 		"draw_calls_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		"canvas_items_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 	})
+
+
+## Resident memory of this process in MiB (Linux /proc; -1 where unavailable). Godot's own
+## static-memory monitor reports 0 in release builds, so it isn't used.
+func _rss_mb() -> float:
+	if OS.get_name() != "Linux":
+		return -1.0
+	# /proc files report a length of 0, so read line by line instead of get_file_as_string.
+	var f := FileAccess.open("/proc/self/status", FileAccess.READ)
+	if f == null:
+		return -1.0
+	for i in 80:
+		var line := f.get_line()
+		if line.begins_with("VmRSS:"):
+			return line.get_slice(":", 1).strip_edges().get_slice(" ", 0).to_float() / 1024.0
+	return -1.0
 
 
 func _stats(samples: PackedFloat32Array) -> Dictionary:

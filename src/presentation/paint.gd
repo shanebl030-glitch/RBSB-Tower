@@ -5,18 +5,18 @@ class_name Paint
 extends RefCounted
 
 
-static func vgrad(ci: CanvasItem, r: Rect2, top: Color, bottom: Color) -> void:
+static func vgrad(ci: Object, r: Rect2, top: Color, bottom: Color) -> void:
 	ci.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
 			PackedColorArray([top, top, bottom, bottom]))
 
 
-static func hgrad(ci: CanvasItem, r: Rect2, left: Color, right: Color) -> void:
+static func hgrad(ci: Object, r: Rect2, left: Color, right: Color) -> void:
 	ci.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
 			PackedColorArray([left, right, right, left]))
 
 
 ## Rounded, optionally bordered box (uses a shared StyleBoxFlat per call).
-static func box(ci: CanvasItem, r: Rect2, fill: Color, radius: float = 2.0, border: Color = Color.TRANSPARENT, border_w: int = 0) -> void:
+static func box(ci: Object, r: Rect2, fill: Color, radius: float = 2.0, border: Color = Color.TRANSPARENT, border_w: int = 0) -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = fill
 	sb.set_corner_radius_all(int(radius))
@@ -30,7 +30,7 @@ static func box(ci: CanvasItem, r: Rect2, fill: Color, radius: float = 2.0, bord
 
 
 ## Downward cone of light from a ceiling fixture.
-static func light_cone(ci: CanvasItem, top_center: Vector2, top_w: float, bottom_w: float, height: float, color: Color) -> void:
+static func light_cone(ci: Object, top_center: Vector2, top_w: float, bottom_w: float, height: float, color: Color) -> void:
 	var clear := Color(color, 0.0)
 	ci.draw_polygon(PackedVector2Array([
 		top_center + Vector2(-top_w * 0.5, 0), top_center + Vector2(top_w * 0.5, 0),
@@ -39,7 +39,7 @@ static func light_cone(ci: CanvasItem, top_center: Vector2, top_w: float, bottom
 
 
 ## Soft elliptical glow (radial falloff approximated by a triangle fan).
-static func glow(ci: CanvasItem, center: Vector2, radius: Vector2, color: Color, segments: int = 20) -> void:
+static func glow(ci: Object, center: Vector2, radius: Vector2, color: Color, segments: int = 20) -> void:
 	var pts := PackedVector2Array([center])
 	var cols := PackedColorArray([color])
 	var clear := Color(color, 0.0)
@@ -51,7 +51,7 @@ static func glow(ci: CanvasItem, center: Vector2, radius: Vector2, color: Color,
 		ci.draw_polygon(PackedVector2Array([pts[0], pts[i + 1], pts[i + 2]]), PackedColorArray([cols[0], cols[i + 1], cols[i + 2]]))
 
 
-static func leaf_cluster(ci: CanvasItem, base: Vector2, size: float, color: Color, rng: RandomNumberGenerator, sway: float = 0.0) -> void:
+static func leaf_cluster(ci: Object, base: Vector2, size: float, color: Color, rng: RandomNumberGenerator, sway: float = 0.0) -> void:
 	var dark := color.darkened(0.25)
 	var light := color.lightened(0.18)
 	for i in 7:
