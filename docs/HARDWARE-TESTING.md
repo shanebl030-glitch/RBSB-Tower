@@ -38,7 +38,15 @@ or the shorter version (20 s per measurement instead of 60 s):
   - a 60 fps cap.
 - **Order:** first on the **default GPU** (the Intel GPU on the reference laptop), then, if the NVIDIA driver is working, the same three runs with **NVIDIA PRIME render offload** for those commands only.
 - **Results:** `~/rbsb-bench-<date>/REPORT.txt`, plus one JSON file and log per run.
-- **NVIDIA check:** if NVIDIA was requested but the game did not report an NVIDIA GPU, the report says so.
+- **Every measurement is checked on its own** and marked **PASS**, **FAIL** (with the reason) or **SKIPPED**:
+  - the game exited normally within its time limit, and a fresh result file was written;
+  - the GPU actually used is the NVIDIA GPU for offload runs, and is not a software renderer;
+  - the game was fullscreen at the screen's resolution;
+  - the driver applied the requested vsync and frame cap.
+- **Summary:** the report ends with a `SUMMARY` line and an `OVERALL` line:
+  - `COMPLETE`: every measurement that ran passed.
+  - `INCOMPLETE`: at least one failed. Don't use those figures as a full result.
+- **Exit status:** 0 complete, 1 incomplete, 2 could not run. Missing hardware (no NVIDIA driver) is SKIPPED, not a failure.
 - **Safety:** it never uses `sudo`, `prime-select`, NVIDIA Settings or display configuration. Benchmark runs use a private temporary folder, so your saves and settings are not touched.
 
 ## Manual commands
@@ -75,7 +83,7 @@ Each run prints `BENCH` lines like these:
 
 ```
 BENCH gpu="…" vendor="…" api="…" method=gl_compatibility driver=opengl3
-BENCH window=2560x1600 screen=2560x1600 refresh=240.0Hz mode=fullscreen vsync=off max_fps=0
+BENCH window=2560x1600 screen=2560x1600 refresh=240.0Hz mode=fullscreen vsync=off (requested off) max_fps=0
 BENCH rooms=158 frame_ms avg=… p50=… p95=… p99=… max=… avg_fps=…
 ```
 

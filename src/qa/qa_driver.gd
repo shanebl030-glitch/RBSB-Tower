@@ -731,6 +731,7 @@ func _benchmark() -> void:
 	_write_json("benchmark%s.json" % _suffix(), {
 		"rooms": rooms, "seconds": seconds, "hidden_layers": Array(hide_layers),
 		"vsync": "enabled" if DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED else "disabled",
+		"vsync_requested": "enabled" if bench_vsync else "disabled",
 		"max_fps": Engine.max_fps, "environment": env,
 		"frame_ms": frame, "process_rss_mb": _rss_mb(),
 		"render_cpu_ms": _stats(render_cpu), "render_gpu_ms": _stats(render_gpu),
@@ -742,10 +743,13 @@ func _benchmark() -> void:
 	# Plain summary for pasting into a report.
 	print("BENCH gpu=\"%s\" vendor=\"%s\" api=\"%s\" method=%s driver=%s" % [
 		env["adapter"], env["adapter_vendor"], env["api_version"], env["rendering_method"], env["rendering_driver"]])
-	print("BENCH window=%dx%d screen=%dx%d refresh=%s mode=%s vsync=%s max_fps=%d" % [
+	# vsync: what the driver actually reports, with the request alongside (some drivers, e.g.
+	# Xvfb/llvmpipe, refuse to change it).
+	print("BENCH window=%dx%d screen=%dx%d refresh=%s mode=%s vsync=%s (requested %s) max_fps=%d" % [
 		env["window_size"][0], env["window_size"][1], env["screen_size"][0], env["screen_size"][1],
-		("%.1fHz" % env["refresh_hz"]) if env["refresh_hz"] > 0.0 else "unknown",
-		env["window_mode"], "on" if bench_vsync else "off", Engine.max_fps])
+		("%.1fHz" % env["refresh_hz"]) if env["refresh_hz"] > 0.0 else "unknown", env["window_mode"],
+		"on" if DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED else "off",
+		"on" if bench_vsync else "off", Engine.max_fps])
 	print("BENCH rooms=%d frame_ms avg=%.2f p50=%.2f p95=%.2f p99=%.2f max=%.2f avg_fps=%.1f" % [
 		rooms, frame["avg"], frame["p50"], frame["p95"], frame["p99"], frame["max"], frame["avg_fps"]])
 

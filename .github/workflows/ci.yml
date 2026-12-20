@@ -88,6 +88,13 @@ jobs:
             -- --qa=hints --qa-out="$PWD/test-output/ci-hints" 2>&1 | tee test-output/ci-hints/log.txt
           grep -q "QA hints: PASS" test-output/ci-hints/log.txt
 
+      - name: Screenshot and layout checks at 1024x768 and native 2560x1600 (16:10)
+        run: |
+          tools/qa_screens.sh 1024x768 2560x1600
+
+      - name: Benchmark script regression (mocked game and nvidia-smi, no GPU)
+        run: tools/tests/test_bench_script.sh
+
       - name: Verify the export is reproducible (second export must be byte-identical)
         run: |
           mkdir -p /tmp/reexport
@@ -107,6 +114,21 @@ jobs:
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./RBSB-Tower.x86_64 --resolution 1280x720 \
             -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
           grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
+
+      - name: Packaged benchmark script against the real game (software rendering must be reported as FAIL)
+        run: |
+          sudo apt-get install -y -qq openbox > /dev/null
+          cd /tmp/candidate/*/
+          set +e
+          HOME=/tmp/bench-home RBSB_BENCH_SECS=3 RBSB_BENCH_OUT="$GITHUB_WORKSPACE/test-output/bench-script" \
+            timeout 600 xvfb-run -a -s "-screen 0 2560x1600x24" sh -c 'openbox >/dev/null 2>&1 & sleep 1; ./bench-this-pc.sh'
+          code=$?
+          set -e
+          cat "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          test "$code" -eq 1
+          grep -q "default-gpu-uncapped\] FAIL - software renderer in use (llvmpipe" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          grep -q "mode=fullscreen" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          grep -q "^OVERALL: INCOMPLETE" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
 
       - name: Upload test results
         if: always()

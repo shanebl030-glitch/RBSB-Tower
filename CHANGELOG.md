@@ -31,7 +31,11 @@ released, and these entries describe work in progress.
   frame cap; new `--qa-vsync` and `--qa-max-fps` options.
 - `bench-this-pc.sh` in test builds: non-destructive benchmark on the default GPU and, when present,
   with NVIDIA render offload. See docs/HARDWARE-TESTING.md.
-- 2560×1440 and 2560×1600 (16:10) added to the screenshot/layout matrix.
+- 2560×1440 and 2560×1600 (16:10) added to the screenshot/layout matrix; 1024×768 and 2560×1600
+  now run in CI.
+- `bench-this-pc.sh` validates each measurement separately (exit status, timeout, fresh result, GPU
+  actually used, fullscreen, vsync and cap) and ends with COMPLETE/INCOMPLETE and a matching exit
+  status; covered by a mocked-GPU regression test and a CI run against the real game.
 
 ## [0.1.0] — unreleased (in review)
 
