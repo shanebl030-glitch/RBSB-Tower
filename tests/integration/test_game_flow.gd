@@ -465,3 +465,12 @@ func test_about_shows_credit_and_version() -> void:
 	for l: Node in game.find_child("AboutDialog", true, false).find_children("*", "Label", true, false):
 		text += (l as Label).text
 	check(text.contains(str(ProjectSettings.get_setting("application/config/version"))) and not str(ProjectSettings.get_setting("application/config/version")).is_empty(), "version shown")
+
+
+func test_engine_fullscreen_start_is_detected() -> void:
+	check(GameController.started_fullscreen(DisplayServer.WINDOW_MODE_FULLSCREEN), "fullscreen")
+	check(GameController.started_fullscreen(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN), "exclusive fullscreen")
+	check(not GameController.started_fullscreen(DisplayServer.WINDOW_MODE_WINDOWED), "windowed")
+	check(not GameController.started_fullscreen(DisplayServer.WINDOW_MODE_MAXIMIZED), "maximized")
+	check_eq(int(ProjectSettings.get_setting("display/window/size/mode", 0)), DisplayServer.WINDOW_MODE_WINDOWED,
+			"project starts windowed, so a fullscreen start can only come from the command line")

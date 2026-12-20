@@ -11,6 +11,8 @@
 ##   --qa-capital=<n>                QA only: starting capital for this run (rules are otherwise unchanged)
 ##   --qa-hide=<a,b>                 benchmark profiling only: hide layers (backdrop, ground,
 ##                                   structure, rooms, anim, ui) to measure what each costs
+##   --qa-vsync=off|on               benchmark: vsync during measurement (default off = uncapped)
+##   --qa-max-fps=<n>                benchmark: frame-rate cap during measurement (default 0 = none)
 ## QA runs use an isolated per-process folder (user://qa_runs/<pid>) so player saves are never
 ## touched and parallel QA runs cannot interfere; it is deleted when the run ends.
 ## The process exit code is 0 when the scenario passed and 1 when it failed.
@@ -26,6 +28,8 @@ var tag: String = ""
 var minutes: float = 30.0
 var seconds: float = 60.0
 var hide_layers: PackedStringArray = PackedStringArray()
+var bench_vsync: bool = false
+var bench_max_fps: int = 0
 var soak_rooms: int = 0
 var capital: int = -1
 var _capture := QaErrorLog.new()
@@ -53,6 +57,10 @@ func _ready() -> void:
 			soak_rooms = a.trim_prefix("--qa-soak-rooms=").to_int()
 		elif a.begins_with("--qa-capital="):
 			capital = a.trim_prefix("--qa-capital=").to_int()
+		elif a.begins_with("--qa-vsync="):
+			bench_vsync = a.trim_prefix("--qa-vsync=") == "on"
+		elif a.begins_with("--qa-max-fps="):
+			bench_max_fps = clampi(a.trim_prefix("--qa-max-fps=").to_int(), 0, 1000)
 		elif a.begins_with("--qa-hide="):
 			hide_layers = a.trim_prefix("--qa-hide=").split(",", false)
 		elif a.begins_with("--qa-tag="):
@@ -670,7 +678,8 @@ func _hints() -> void:
 
 func _benchmark() -> void:
 	await _start_new_game()
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bench_vsync else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = bench_max_fps
 	# Deterministic dense-tower rendering scenario (money is irrelevant here, so rooms are placed
 	# with restore_room, which still enforces every geometry rule): lobbies across the ground,
 	# then rows of offices / apartments / cafés on floors 1-24.
@@ -717,13 +726,62 @@ func _benchmark() -> void:
 		last = now
 		render_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu())
 		render_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp_rid))
+	var env := _display_environment()
+	var frame := _stats(samples)
 	_write_json("benchmark%s.json" % _suffix(), {
-		"rooms": rooms, "seconds": seconds, "vsync": "disabled", "hidden_layers": Array(hide_layers),
-		"frame_ms": _stats(samples), "process_rss_mb": _rss_mb(),
+		"rooms": rooms, "seconds": seconds, "hidden_layers": Array(hide_layers),
+		"vsync": "enabled" if DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED else "disabled",
+		"max_fps": Engine.max_fps, "environment": env,
+		"frame_ms": frame, "process_rss_mb": _rss_mb(),
 		"render_cpu_ms": _stats(render_cpu), "render_gpu_ms": _stats(render_gpu),
 		"draw_calls_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		"canvas_items_last_frame": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 	})
+
+
+	# Plain summary for pasting into a report.
+	print("BENCH gpu=\"%s\" vendor=\"%s\" api=\"%s\" method=%s driver=%s" % [
+		env["adapter"], env["adapter_vendor"], env["api_version"], env["rendering_method"], env["rendering_driver"]])
+	print("BENCH window=%dx%d screen=%dx%d refresh=%s mode=%s vsync=%s max_fps=%d" % [
+		env["window_size"][0], env["window_size"][1], env["screen_size"][0], env["screen_size"][1],
+		("%.1fHz" % env["refresh_hz"]) if env["refresh_hz"] > 0.0 else "unknown",
+		env["window_mode"], "on" if bench_vsync else "off", Engine.max_fps])
+	print("BENCH rooms=%d frame_ms avg=%.2f p50=%.2f p95=%.2f p99=%.2f max=%.2f avg_fps=%.1f" % [
+		rooms, frame["avg"], frame["p50"], frame["p95"], frame["p99"], frame["max"], frame["avg_fps"]])
+
+
+## What the game is actually rendering with (the selected adapter, not merely the detected ones),
+## plus the display mode and any GPU-offload variables the user set when launching.
+func _display_environment() -> Dictionary:
+	var win := get_window()
+	var screen := DisplayServer.window_get_current_screen()
+	var offload := {}
+	for v: String in ["__NV_PRIME_RENDER_OFFLOAD", "__GLX_VENDOR_LIBRARY_NAME", "__VK_LAYER_NV_optimus", "DRI_PRIME", "MESA_VK_DEVICE_SELECT"]:
+		if OS.has_environment(v):
+			offload[v] = OS.get_environment(v)
+	var modes := {Window.MODE_WINDOWED: "windowed", Window.MODE_MINIMIZED: "minimized", Window.MODE_MAXIMIZED: "maximized",
+		Window.MODE_FULLSCREEN: "fullscreen", Window.MODE_EXCLUSIVE_FULLSCREEN: "exclusive-fullscreen"}
+	return {
+		"adapter": RenderingServer.get_video_adapter_name(),
+		"adapter_vendor": RenderingServer.get_video_adapter_vendor(),
+		"adapter_type": RenderingServer.get_video_adapter_type(),
+		"api_version": RenderingServer.get_video_adapter_api_version(),
+		"rendering_method": RenderingServer.get_current_rendering_method(),
+		"rendering_driver": RenderingServer.get_current_rendering_driver_name(),
+		"display_server": DisplayServer.get_name(),
+		"window_size": [win.size.x, win.size.y],
+		"window_mode": modes.get(win.mode, str(win.mode)),
+		"screen_size": [DisplayServer.screen_get_size(screen).x, DisplayServer.screen_get_size(screen).y],
+		# -1 or NaN when the display server cannot tell (e.g. Xvfb); stored as -1 = unknown.
+		"refresh_hz": _known_rate(DisplayServer.screen_get_refresh_rate(screen)),
+		"screen_dpi": DisplayServer.screen_get_dpi(screen),
+		"screen_scale": DisplayServer.screen_get_scale(screen),
+		"offload_env": offload,
+	}
+
+
+static func _known_rate(hz: float) -> float:
+	return hz if not is_nan(hz) and hz > 0.0 else -1.0
 
 
 func _apply_hidden_layers() -> void:

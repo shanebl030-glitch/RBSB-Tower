@@ -19,6 +19,20 @@ released, and these entries describe work in progress.
 - Save schema 2 with migration from schema 1 (v0.1.0 saves load unchanged; see docs/SAVES.md).
 - Floor names: G, 1, 2 … and B1, B2 … in the status line, room info and placement rules.
 
+### Fixed
+- `--fullscreen` on the command line was overridden by the saved window setting at startup; it now
+  wins for that session and is not saved unless a setting is changed.
+- Money actions that would push the balance or a lifetime total past the storable maximum are
+  refused (previously demolition at the limit produced an unsaveable game).
+- Clock stepping gives the exact tick count for equal frame schedules (7 or 144 fps gave 29/30).
+
+### Testing tools
+- Benchmark records the GPU actually used, renderer, driver, resolution, refresh rate, vsync and
+  frame cap; new `--qa-vsync` and `--qa-max-fps` options.
+- `bench-this-pc.sh` in test builds: non-destructive benchmark on the default GPU and, when present,
+  with NVIDIA render offload. See docs/HARDWARE-TESTING.md.
+- 2560×1440 and 2560×1600 (16:10) added to the screenshot/layout matrix.
+
 ## [0.1.0] — unreleased (in review)
 
 Construction foundation. Pre-alpha; not yet approved for release.

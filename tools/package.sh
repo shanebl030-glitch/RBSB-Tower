@@ -22,7 +22,8 @@ stage() { # stage <dir-name> <platform-build-dir> <readme-template>
   cp "build/$2"/* "$d/"
   cp CHANGELOG.md "$d/"
   sed -e "s/@VERSION@/$VERSION/g" -e "s/@COMMIT@/$COMMIT/g" -e "s/@ENGINE@/$ENGINE/g" "$3" > "$d/README.txt"
-  (cd "$d" && sha256sum RBSB-Tower.* > SHA256SUMS.txt)
+  install -m 0755 tools/package/bench-this-pc.sh "$d/bench-this-pc.sh"
+  (cd "$d" && sha256sum RBSB-Tower.* bench-this-pc.sh > SHA256SUMS.txt)
   find "$d" -exec touch -h -d "$STAMP" {} +
 }
 

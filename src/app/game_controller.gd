@@ -49,6 +49,12 @@ func _ready() -> void:
 	if settings_path_override != "":
 		settings.path = settings_path_override
 	settings.load_settings()
+	# The project starts windowed, so a fullscreen window at this point can only come from the
+	# engine's --fullscreen/-f option (Godot consumes engine options, so they are not visible in
+	# OS.get_cmdline_args()). That request wins for this session; it is not written to the
+	# settings file unless the player later changes a setting.
+	if started_fullscreen(DisplayServer.window_get_mode()):
+		settings.fullscreen = true
 	rules = GameRules.load_default()
 	_build_scene()
 	if not rules.is_valid():
@@ -437,6 +443,11 @@ func _apply_settings() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
 	view.ground.show_grid = settings.show_grid
 	hud.set_fps_visible(settings.show_fps)
+
+
+## True when the window mode the engine started with is a fullscreen mode.
+static func started_fullscreen(window_mode: DisplayServer.WindowMode) -> bool:
+	return window_mode in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
 
 
 func toggle_fullscreen() -> void:

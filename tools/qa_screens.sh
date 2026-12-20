@@ -8,7 +8,7 @@ BIN=build/linux/RBSB-Tower.x86_64
 OUT="$(pwd)/test-output/screens"
 mkdir -p "$OUT"
 RES=("$@")
-[[ ${#RES[@]} -eq 0 ]] && RES=(1024x768 1280x1024 1600x1200 1920x1080 3840x2160)
+[[ ${#RES[@]} -eq 0 ]] && RES=(1024x768 1280x1024 1600x1200 1920x1080 2560x1440 2560x1600 3840x2160)
 status=0
 for r in "${RES[@]}"; do
   echo "== $r"

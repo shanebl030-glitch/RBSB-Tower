@@ -8,8 +8,9 @@ THIS IS A TEST CANDIDATE, NOT A RELEASE. It was built automatically from commit
 What is in this folder
   RBSB-Tower.x86_64   the game (native Linux executable, Godot @ENGINE@)
   RBSB-Tower.pck      the game data; must stay next to the executable
+  bench-this-pc.sh    optional hardware benchmark for this computer (see below)
   CHANGELOG.md        what changed
-  SHA256SUMS.txt      checksums of the two files above
+  SHA256SUMS.txt      checksums of the files above
 
 Requirements
   64-bit Linux (developed for Linux Mint 22 / Ubuntu 24.04 class systems), a desktop session,
@@ -17,7 +18,7 @@ Requirements
 
 Check the download (optional but recommended)
   cd RBSB-Tower-@VERSION@-candidate-@COMMIT@-linux-x86_64
-  sha256sum -c SHA256SUMS.txt          (both lines must say OK)
+  sha256sum -c SHA256SUMS.txt          (every line must say OK)
 
 Run
   Double-click RBSB-Tower.x86_64, or from a terminal in this folder:
@@ -39,6 +40,15 @@ Roll back
 
 Uninstall
   Delete this folder. To also remove saves and settings: delete ~/.local/share/RBSB-Tower/
+
+Hardware benchmark (optional)
+  ./bench-this-pc.sh          (or ./bench-this-pc.sh --quick)
+  Runs the built-in benchmark fullscreen three ways (no cap, vsync, 60 fps cap) on the default
+  GPU and, if an NVIDIA driver is present, again with NVIDIA render offload for those runs only.
+  It needs no sudo and changes no drivers, display settings or saves. Results go to
+  ~/rbsb-bench-<date>/REPORT.txt and include the GPU the game actually used.
+  On laptops, plug in the charger first. Full instructions: docs/HARDWARE-TESTING.md in the
+  source repository.
 
 What has and has not been tested
   Tested: automated suites, and this exact build running under Xvfb with Mesa llvmpipe
