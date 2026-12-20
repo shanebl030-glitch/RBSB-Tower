@@ -141,7 +141,23 @@ func check_build(type_id: String, bay: int, floor_index: int) -> ActionResult:
 	if balance < t.cost:
 		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS,
 				"Not enough money: %s needs %s, you have %s." % [t.display_name, Money.format(t.cost), Money.format(balance)])
+	var limit := _account_limit(-t.cost, t.cost, 0)
+	if not limit.is_ok():
+		return limit
 	return ActionResult.success("%s: %s" % [t.display_name, Money.format(t.cost)], -t.cost)
+
+
+## Storage-limit policy: every money value (balance and each lifetime total) must stay within
+## 0..GameRules.MAX_MONEY, the range a save can hold. A construction action that would breach it
+## is refused before anything changes, with an explanation; settle() books only what fits.
+func _account_limit(balance_delta: int, spent_delta: int, refunded_delta: int) -> ActionResult:
+	var limit := GameRules.MAX_MONEY
+	var after: Array[int] = [balance + balance_delta, total_spent + spent_delta, total_refunded + refunded_delta]
+	for v: int in after:
+		if v < 0 or v > limit:
+			return ActionResult.failure(ActionResult.Code.ACCOUNT_LIMIT,
+					"Cannot do this: the tower's accounts would pass %s, the largest amount the game can store and save." % Money.format(limit))
+	return ActionResult.success("")
 
 
 func _check_geometry(type_id: String, bay: int, floor_index: int, ignore_id: int = -1) -> ActionResult:
@@ -179,6 +195,9 @@ func check_demolish(room_id: int) -> ActionResult:
 				"Cannot demolish: %d room(s) above or below depend on this %s. Remove those first." % [
 					above.size(), rules.get_type(room.type_id).display_name])
 	var refund := rules.refund_for(room.type_id)
+	var limit := _account_limit(refund, 0, refund)
+	if not limit.is_ok():
+		return limit
 	return ActionResult.success("Demolish %s: refund %s" % [rules.get_type(room.type_id).display_name, Money.format(refund)], refund, room)
 
 
@@ -222,6 +241,9 @@ func revert_build(room: RoomInstance, cost: int) -> ActionResult:
 		return ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE, "Cannot undo: other rooms rest on it.")
 	if total_spent < cost:
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: spending record mismatch.")
+	var limit := _account_limit(cost, -cost, 0)
+	if not limit.is_ok():
+		return limit
 	_erase(existing)
 	balance += cost
 	total_spent -= cost
@@ -370,6 +392,11 @@ func verify_integrity() -> PackedStringArray:
 			problems.append("Room %d is out of bounds." % r.id)
 	if cell_count != _cells.size():
 		problems.append("Cell count mismatch (overlap or stale cells).")
+	var money: Array[int] = [balance, total_spent, total_refunded, total_income, total_expenses]
+	for m: int in money:
+		if m < 0 or m > GameRules.MAX_MONEY:
+			problems.append("A money value is outside the storable range.")
+			break
 	if not ledger_balanced():
 		problems.append("Money ledger does not balance.")
 	if clock.seconds < 0:

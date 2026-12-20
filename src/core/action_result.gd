@@ -17,6 +17,9 @@ enum Code {
 	NOTHING_TO_UNDO,
 	NOTHING_TO_REDO,
 	INVALID_STATE,
+	## The action is valid but would push a money value past GameRules.MAX_MONEY, making the
+	## game unsaveable. Rejected without changing anything.
+	ACCOUNT_LIMIT,
 }
 
 var code: Code = Code.OK

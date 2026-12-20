@@ -20,6 +20,9 @@ const SPEED_LABELS: Dictionary[Speed, String] = {
 ## Upper bound on ticks run in one frame. If a frame would need more, the simulation runs
 ## slower than requested instead of freezing the game ("spiral of death" protection).
 const MAX_TICKS_PER_FRAME := 1200
+## Tolerance for float rounding at tick boundaries (see ticks_for). Far below one tick, far
+## above the accumulated error of thousands of frame deltas.
+const BOUNDARY_EPSILON := 1e-6
 
 ## Seconds since day 1, 00:00.
 var seconds: int = START_SECONDS
@@ -57,10 +60,22 @@ func tick() -> bool:
 ## Converts real elapsed time at a speed into whole ticks, carrying the fraction between frames.
 ## `carry` is the caller's accumulator in game seconds; returns [ticks, new_carry, dropped] where
 ## `dropped` is true when MAX_TICKS_PER_FRAME limited the step.
+##
+## Accumulator policy (pacing only; it never changes what the simulation computes):
+## - Game time accumulates as a float and is cut into whole ticks with floor().
+## - Frame deltas are binary floats, so equal frames of an exact total (7 frames of 1/7 s) can sum
+##   to a hair under a tick boundary. Anything within BOUNDARY_EPSILON game seconds of the next
+##   whole tick counts as reaching it, so equal schedules give exactly the expected tick count.
+## - The carry is always in [0, TICK_SECONDS). Pausing adds nothing and keeps the carry.
+## - The carry is NOT saved: the simulation state is defined in whole ticks, so a save/resume is
+##   exact for the simulation and loses less than one game second of display pacing.
+## - If a frame would need more than MAX_TICKS_PER_FRAME ticks (a long stall, or a very slow
+##   machine at 10×), the excess is dropped rather than queued: the game deliberately runs slower
+##   than requested instead of freezing to catch up.
 static func ticks_for(real_delta: float, speed: Speed, carry: float) -> Array:
-	var game := carry + maxf(real_delta, 0.0) * GAME_SECONDS_PER_REAL_SECOND[speed]
-	var ticks := int(game / TICK_SECONDS)
-	var rest := game - ticks * TICK_SECONDS
+	var game := clampf(carry, 0.0, TICK_SECONDS) + maxf(real_delta, 0.0) * GAME_SECONDS_PER_REAL_SECOND[speed]
+	var ticks := floori((game + BOUNDARY_EPSILON) / TICK_SECONDS)
+	var rest := maxf(game - ticks * TICK_SECONDS, 0.0)
 	var dropped := false
 	if ticks > MAX_TICKS_PER_FRAME:
 		ticks = MAX_TICKS_PER_FRAME

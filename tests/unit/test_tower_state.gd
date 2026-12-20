@@ -274,24 +274,121 @@ func test_clock_starts_and_rolls_over() -> void:
 	check_eq(c.label(), "Day 2 · 00:00", "label after midnight")
 
 
-func test_ticks_for_is_frame_rate_independent() -> void:
-	# One real second at 1x is 30 game seconds whether it arrives as 1, 7 or 600 frames.
-	for frames: int in [1, 7, 60, 144, 600]:
-		var carry := 0.0
-		var total := 0
-		for i in frames:
-			var step: Array = SimClock.ticks_for(1.0 / frames, SimClock.Speed.NORMAL, carry)
-			total += int(step[0])
-			carry = step[1]
-		check(absi(total - 30) <= 1, "%d frames -> %d ticks (expected 30)" % [frames, total])
-	var paused: Array = SimClock.ticks_for(10.0, SimClock.Speed.PAUSED, 0.0)
+## Runs `frames` equal frames totalling `seconds` real seconds; returns [ticks, carry].
+func _run_frames(frames: int, seconds: float, speed: SimClock.Speed, carry: float = 0.0) -> Array:
+	var total := 0
+	for i in frames:
+		var step: Array = SimClock.ticks_for(seconds / frames, speed, carry)
+		check(not bool(step[2]), "no capping in a normal schedule")
+		total += int(step[0])
+		carry = step[1]
+		check(carry >= 0.0 and carry < SimClock.TICK_SECONDS, "carry stays in [0, 1)")
+	return [total, carry]
+
+
+func test_ticks_for_equal_schedules_are_exact() -> void:
+	# Exactly 30 ticks for one real second at 1x, whatever the frame partition (James's probe:
+	# 7 and 144 equal frames used to give 29 with the carry stuck just below 1.0).
+	for frames: int in [1, 3, 7, 30, 60, 75, 120, 144, 165, 240, 600, 1000]:
+		var res := _run_frames(frames, 1.0, SimClock.Speed.NORMAL)
+		check_eq(int(res[0]), 30, "%d equal frames -> 30 ticks" % frames)
+		check(float(res[1]) < 1e-5, "%d frames leave no carry" % frames)
+	# 3x and 10x, and longer schedules.
+	check_eq(int(_run_frames(144, 1.0, SimClock.Speed.FAST)[0]), 90, "3x at 144 fps")
+	check_eq(int(_run_frames(7, 1.0, SimClock.Speed.FASTEST)[0]), 300, "10x in 7 frames")
+	check_eq(int(_run_frames(60 * 60, 60.0, SimClock.Speed.NORMAL)[0]), 1800, "a real minute at 60 fps")
+	# Fractions carry across frames instead of being lost: 1/60 s at 1x is half a tick.
+	var half: Array = SimClock.ticks_for(1.0 / 60.0, SimClock.Speed.NORMAL, 0.0)
+	check_eq(int(half[0]), 0, "half a tick runs nothing yet")
+	check(absf(float(half[1]) - 0.5) < 1e-9, "half a tick is carried")
+
+
+func test_ticks_for_pause_keeps_carry_and_rejects_bad_input() -> void:
+	var half: Array = SimClock.ticks_for(1.0 / 60.0, SimClock.Speed.NORMAL, 0.0)
+	var paused: Array = SimClock.ticks_for(10.0, SimClock.Speed.PAUSED, half[1])
 	check_eq(int(paused[0]), 0, "paused runs no ticks")
+	check_eq(float(paused[1]), float(half[1]), "pause keeps the carry unchanged")
+	var resumed: Array = SimClock.ticks_for(1.0 / 60.0, SimClock.Speed.NORMAL, paused[1])
+	check_eq(int(resumed[0]), 1, "resuming completes the carried tick")
 	var neg: Array = SimClock.ticks_for(-1.0, SimClock.Speed.FASTEST, 0.0)
 	check_eq(int(neg[0]), 0, "negative delta runs no ticks")
+	var bad: Array = SimClock.ticks_for(0.0, SimClock.Speed.NORMAL, 5.0)
+	check(int(bad[0]) <= 1 and float(bad[1]) < 1.0, "an out-of-range carry is clamped")
 
 
+func test_resume_without_carry_matches_whole_ticks() -> void:
+	# The carry is pacing only and is not saved. A resumed run that starts from carry 0 reaches
+	# every whole-tick total that an uninterrupted run reaches over the same real time, at most
+	# one frame later.
+	var straight := _run_frames(144, 2.0, SimClock.Speed.NORMAL)
+	var first := _run_frames(72, 1.0, SimClock.Speed.NORMAL)
+	var second := _run_frames(72, 1.0, SimClock.Speed.NORMAL, 0.0)
+	check_eq(int(first[0]) + int(second[0]), int(straight[0]), "split run equals straight run on whole seconds")
+
+
+## Intentional slowdown: a stalled frame does not queue thousands of ticks.
 func test_ticks_for_caps_long_frames() -> void:
 	var step: Array = SimClock.ticks_for(60.0, SimClock.Speed.FASTEST, 0.0)
 	check_eq(int(step[0]), SimClock.MAX_TICKS_PER_FRAME, "capped")
 	check(bool(step[2]), "cap reported")
 	check_eq(float(step[1]), 0.0, "backlog dropped, not carried (no spiral)")
+
+
+# --- storage limits (James's S1 probe) --------------------------------------------------------
+
+func _rich_state() -> Array:
+	var lobby := state.build("lobby", 0, 0).room
+	state.settle(GameRules.MAX_MONEY, 0)
+	check_eq(state.balance, GameRules.MAX_MONEY, "balance at the storage limit")
+	return [lobby]
+
+
+func test_demolition_that_would_pass_storage_limit_is_refused() -> void:
+	var lobby: RoomInstance = _rich_state()[0]
+	var before := _snapshot()
+	var rev := state.revision
+	var check_r := state.check_demolish(lobby.id)
+	var r := state.demolish(lobby.id)
+	check_eq(check_r.code, ActionResult.Code.ACCOUNT_LIMIT, "preview refuses")
+	check_eq(r.code, ActionResult.Code.ACCOUNT_LIMIT, "demolish refuses")
+	check(r.message.contains("largest amount"), "explained")
+	check_eq(_snapshot(), before, "nothing changed")
+	check_eq(state.revision, rev, "revision unchanged")
+	check(SaveCodec.decode(SaveCodec.encode(state), rules).ok, "still saveable")
+
+
+func test_undo_that_would_pass_storage_limit_is_refused() -> void:
+	var history := ConstructionHistory.new()
+	check(history.build(state, "lobby", 0, 0).is_ok(), "build through history")
+	state.settle(GameRules.MAX_MONEY, 0)
+	var before := _snapshot()
+	var r := history.undo(state)
+	check(not r.is_ok(), "undo refused: %s" % r.message)
+	check_eq(_snapshot(), before, "nothing changed")
+	check(SaveCodec.decode(SaveCodec.encode(state), rules).ok, "still saveable")
+
+
+func test_every_money_action_keeps_the_game_saveable_near_the_limit() -> void:
+	# Starting capital at the limit is a valid rules file; walk every money action and check
+	# that each either succeeds and stays saveable, or is refused without changing anything.
+	rules.starting_balance = GameRules.MAX_MONEY
+	state = TowerState.new(rules)
+	var history := ConstructionHistory.new()
+	var actions: Array[Callable] = [
+		func() -> ActionResult: return history.build(state, "lobby", 0, 0),
+		func() -> ActionResult: return history.undo(state),
+		func() -> ActionResult: return history.redo(state),
+		func() -> ActionResult: return history.build(state, "cafe", 6, 0),
+		func() -> ActionResult: return history.demolish(state, state.room_at(6, 0).id) if state.room_at(6, 0) else ActionResult.failure(ActionResult.Code.NOT_FOUND, "-"),
+		func() -> ActionResult: return history.undo(state),
+		func() -> ActionResult: return history.undo(state),
+		func() -> ActionResult: state.settle(GameRules.MAX_MONEY, 5); return ActionResult.success(""),
+		func() -> ActionResult: return history.redo(state),
+	]
+	for i in actions.size():
+		var before := _snapshot()
+		var r: ActionResult = actions[i].call()
+		if not r.is_ok():
+			check_eq(_snapshot(), before, "action %d refused without change" % i)
+		check(state.verify_integrity().is_empty(), "action %d keeps integrity: %s" % [i, ", ".join(state.verify_integrity())])
+		check(SaveCodec.decode(SaveCodec.encode(state), rules).ok, "action %d keeps the game saveable" % i)
