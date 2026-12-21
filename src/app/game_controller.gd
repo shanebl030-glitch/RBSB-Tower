@@ -54,6 +54,11 @@ var _main_menu: Dialogs.MainMenu = null
 func _ready() -> void:
 	InputSetup.ensure_actions()
 	get_tree().set_auto_accept_quit(false)
+	# `-- --system-report`: print the system report (for hardware testing scripts) and quit.
+	if OS.get_cmdline_user_args().has("--system-report"):
+		print(SystemReport.build())
+		get_tree().quit.call_deferred()
+		return
 	var qa := QaDriver.requested_scenario()
 	if qa != "":
 		# Each QA process gets its own folders so parallel runs never share files.
@@ -576,6 +581,8 @@ func _apply_settings() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
 	view.ground.show_grid = settings.show_grid
 	hud.set_fps_visible(settings.show_fps)
+	get_window().content_scale_factor = settings.ui_scale
+	Engine.max_fps = settings.max_fps
 
 
 ## True when the window mode the engine started with is a fullscreen mode.

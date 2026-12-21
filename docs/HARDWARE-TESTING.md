@@ -50,6 +50,15 @@ or the shorter version (20 s per measurement instead of 60 s):
 - **Exit status:** 0 complete, 1 incomplete, 2 could not run. Missing hardware (no NVIDIA driver) is SKIPPED, not a failure.
 - **Safety:** it never uses `sudo`, `prime-select`, NVIDIA Settings or display configuration. Benchmark runs use a private temporary folder, so your saves and settings are not touched.
 
+## System report (0.2.0 S6)
+A plain-text summary of the renderer, GPU, driver, OS, CPU, memory and display the game is actually
+using. It is offline (never sent), and contains no user name, host name or file paths.
+- In the game: **Menu > About > System report**, then **Copy to clipboard** or **Save to file**
+  (saved as `~/.local/share/RBSB-Tower/system-report.txt`).
+- From a terminal in the game folder: `./RBSB-Tower.x86_64 -- --system-report` prints it and quits.
+- `Hardware acceleration: NO - software rendering on the CPU` means Mesa llvmpipe or another
+  software renderer is in use: performance figures from such a run do not describe the GPU.
+
 ## Manual commands
 
 Run these from the test-build folder.

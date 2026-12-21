@@ -1001,3 +1001,90 @@ func _label_texts(n: Node) -> PackedStringArray:
 	for c: Node in n.get_children():
 		out.append_array(_label_texts(c))
 	return out
+
+
+# --- S6: settings, system report -------------------------------------------------------------
+
+func test_interface_size_and_frame_cap_apply_persist_and_keep_the_layout_inside() -> void:
+	game.open_settings()
+	await wait_frames(2)
+	var smaller := game.find_child("InterfaceSizeChoice2", true, false) as Button
+	var cap60 := game.find_child("FrameCapChoice2", true, false) as Button
+	check(smaller != null and cap60 != null, "interface size and frame cap choices present")
+	if smaller == null or cap60 == null:
+		return
+	check((game.find_child("InterfaceSizeChoice0", true, false) as Button).button_pressed, "100% selected by default")
+	_press(smaller)
+	_press(cap60)
+	await wait_frames(3)
+	check_eq(game.settings.ui_scale, 0.8, "80% chosen")
+	check(is_equal_approx(tree.root.content_scale_factor, 0.8), "applied to the window (%f)" % tree.root.content_scale_factor)
+	check_eq(Engine.max_fps, 60, "frame cap applied")
+	var reloaded := SettingsStore.new()
+	reloaded.path = SETTINGS
+	reloaded.load_settings()
+	check(reloaded.ui_scale == 0.8 and reloaded.max_fps == 60, "both persisted to disk")
+	game.close_all_modals()
+	game.start_new_game()
+	await wait_frames(3)
+	var vp := tree.root.get_visible_rect()
+	check(vp.size.x >= 1024.0 / 0.8 - 1.0, "a smaller interface leaves more room (%s)" % vp.size)
+	check(vp.encloses(game.hud.build_bar.get_global_rect()) and vp.encloses(game.hud.top_bar.get_global_rect()), "HUD inside the window at 80%")
+	# Back to the defaults (the window and engine outlive this test's scene).
+	game.settings.ui_scale = 1.0
+	game.settings.max_fps = 0
+	game._apply_settings()
+	check(tree.root.content_scale_factor == 1.0 and Engine.max_fps == 0, "defaults restored")
+
+
+func test_settings_file_with_bad_values_keeps_safe_defaults() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("display", "ui_scale", 3.5) # larger than offered: would push the HUD off screen
+	cfg.set_value("display", "max_fps", 7)
+	cfg.set_value("display", "vsync", "yes")
+	cfg.save(SETTINGS)
+	var s := SettingsStore.new()
+	s.path = SETTINGS
+	s.load_settings()
+	check_eq(s.ui_scale, 1.0, "unknown interface size ignored")
+	check_eq(s.max_fps, 0, "unknown frame cap ignored")
+	check_eq(s.vsync, true, "wrongly typed value ignored")
+	cfg.set_value("display", "ui_scale", 0.9)
+	cfg.set_value("display", "max_fps", 144)
+	cfg.save(SETTINGS)
+	s.load_settings()
+	check(s.ui_scale == 0.9 and s.max_fps == 144, "offered values load")
+
+
+func test_system_report_from_about_copies_and_saves_without_personal_paths() -> void:
+	var text := SystemReport.build()
+	for needle: String in ["RBSB-Tower system report", "Created By Shane BlackbuRn", "[Rendering]", "Renderer:", "GPU:",
+			"Driver:", "Hardware acceleration:", "[System]", "CPU:", "Memory:", "[Display]", "Frame rate cap:"]:
+		check(text.contains(needle), "report has %s" % needle)
+	var home := OS.get_environment("HOME")
+	check(home == "" or not text.contains(home), "no home folder path in the report")
+	check(SystemReport.is_software_renderer("llvmpipe (LLVM 19.1.1, 256 bits)") and not SystemReport.is_software_renderer("NVIDIA GeForce RTX 4060/PCIe/SSE2"), "software renderer detection")
+	game.open_about()
+	await wait_frames(2)
+	_press(game.find_child("SystemreportButton", true, false) as Button)
+	await wait_frames(2)
+	var d := game.find_child("SystemReportDialog", true, false) as ModalDialog
+	check(d != null, "System report opens from About")
+	if d == null:
+		return
+	check(tree.root.get_visible_rect().encloses(d.panel.get_global_rect()), "report dialog fits the window")
+	var dir := TestCase.scratch("report_dir")
+	DirAccess.make_dir_recursive_absolute(dir)
+	d.queue_free()
+	var d2 := Dialogs.SystemReportDialog.new(dir)
+	d2.open_in(game.modal_host)
+	await wait_frames(2)
+	_press(d2.find_child("SaveReportButton", true, false) as Button)
+	await wait_frames(1)
+	var path := dir.path_join(SystemReport.FILE_NAME)
+	check(FileAccess.file_exists(path), "report saved")
+	check(FileAccess.get_file_as_string(path).begins_with("RBSB-Tower system report"), "saved text is the report")
+	check(not FileAccess.file_exists(path + ".tmp"), "no temporary file left")
+	check((d2.find_child("ReportStatus", true, false) as Label).text.begins_with("Saved to "), "the dialog says where")
+	DirAccess.remove_absolute(path)
+	game.close_all_modals()

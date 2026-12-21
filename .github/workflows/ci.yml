@@ -95,6 +95,19 @@ jobs:
       - name: Benchmark script regression (mocked game and nvidia-smi, no GPU)
         run: tools/tests/test_bench_script.sh
 
+      - name: Desktop entry installer regression (throwaway home, desktop-file-validate)
+        run: |
+          sudo apt-get install -y -qq desktop-file-utils > /dev/null
+          tools/tests/test_desktop_entry.sh
+
+      - name: System report from the exported build
+        run: |
+          timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --system-report 2>&1 | tee test-output/system-report.txt
+          grep -q "^RBSB-Tower system report" test-output/system-report.txt
+          grep -q "^Created By Shane BlackbuRn" test-output/system-report.txt
+          grep -q "^Hardware acceleration: NO - software rendering" test-output/system-report.txt
+
       - name: Verify the export is reproducible (second export must be byte-identical)
         run: |
           mkdir -p /tmp/reexport
@@ -111,6 +124,8 @@ jobs:
           mkdir -p /tmp/candidate test-output/candidate-smoke
           tar -xzf dist/*-linux-x86_64.tar.gz -C /tmp/candidate
           cd /tmp/candidate/*/ && sha256sum -c SHA256SUMS.txt
+          HOME=/tmp/entry-home ./install-desktop-entry.sh && test -f /tmp/entry-home/.local/share/applications/rbsb-tower.desktop
+          HOME=/tmp/entry-home ./install-desktop-entry.sh --remove
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./RBSB-Tower.x86_64 --resolution 1280x720 \
             -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
           grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"

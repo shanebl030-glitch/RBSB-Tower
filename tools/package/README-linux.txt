@@ -9,6 +9,8 @@ What is in this folder
   RBSB-Tower.x86_64   the game (native Linux executable, Godot @ENGINE@)
   RBSB-Tower.pck      the game data; must stay next to the executable
   bench-this-pc.sh    optional hardware benchmark for this computer (see below)
+  install-desktop-entry.sh   optional: add the game to your application menu (see below)
+  rbsb-tower.svg      the game's icon (used by the menu entry)
   CHANGELOG.md        what changed
   SHA256SUMS.txt      checksums of the files above
 
@@ -30,6 +32,12 @@ Install / update
   There is no installer. Extract the archive anywhere (for example ~/Games). To update, extract
   the newer archive into a new folder; saves are kept separately (see below) and are not touched.
 
+Application menu entry (optional)
+  ./install-desktop-entry.sh             adds RBSB-Tower to Menu > Games, for your account only
+  ./install-desktop-entry.sh --remove    removes it again (the game and saves stay)
+  No sudo needed. It writes ~/.local/share/applications/rbsb-tower.desktop and the icon. If you
+  update to a new folder, run it again from the new folder so the menu starts the new build.
+
 Saves and settings
   ~/.local/share/RBSB-Tower/   (saves/ holds slot_N.rbsbsave and its .bak backup)
   Before trying a new build, copy that folder somewhere safe if you want to keep your saves.
@@ -39,7 +47,14 @@ Roll back
   keep using in an older build, restore the copy of ~/.local/share/RBSB-Tower/ you made first.
 
 Uninstall
-  Delete this folder. To also remove saves and settings: delete ~/.local/share/RBSB-Tower/
+  If you added the menu entry, run ./install-desktop-entry.sh --remove first. Then delete this
+  folder. To also remove saves and settings: delete ~/.local/share/RBSB-Tower/
+
+System report (for testing and bug reports)
+  In the game: Menu > About > System report (Copy to clipboard or Save to file). From a terminal:
+    ./RBSB-Tower.x86_64 -- --system-report
+  It lists the renderer, GPU and driver the game is using, OS, CPU, memory and display. It contains
+  no user name or file paths and nothing is ever sent anywhere.
 
 Hardware benchmark (optional)
   ./bench-this-pc.sh          (or ./bench-this-pc.sh --quick)

@@ -82,6 +82,20 @@ released, and these entries describe work in progress.
   validated. Schema 3 saves with people upgrade with every unit let; older saves start with every
   unit vacant.
 
+### Added (slice S6, first part: settings, system report, menu entry)
+- Settings: **Interface size** (100%, 90%, 80%: smaller leaves more room for the tower; the
+  interface always fits the window) and **Frame rate cap** (off, 30, 60, 120, 144). Both are saved;
+  unknown values in the settings file are ignored.
+- **System report** (Menu > About > System report, or `./RBSB-Tower.x86_64 -- --system-report`):
+  renderer, GPU, driver, OS, CPU, memory and display, flagging software rendering. Copy or save it;
+  nothing is sent anywhere and it holds no personal paths.
+- **Application menu entry:** `install-desktop-entry.sh` in the game folder adds RBSB-Tower to the
+  desktop menu (Games) for the current user, without sudo; `--remove` takes it out again. It never
+  overwrites or removes an entry it did not create. An original application icon (also the window
+  icon; provisional, like all current art).
+- Not in this part: graphics quality presets and the renderer decision, which wait for the agreed
+  art direction.
+
 ### Changed
 - Room catalogue descriptions no longer mention behaviour that is not implemented.
 - The rent, upkeep and occupant numbers in the room catalogue are now used in play; they are first

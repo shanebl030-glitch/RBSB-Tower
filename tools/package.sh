@@ -23,7 +23,9 @@ stage() { # stage <dir-name> <platform-build-dir> <readme-template>
   cp CHANGELOG.md "$d/"
   sed -e "s/@VERSION@/$VERSION/g" -e "s/@COMMIT@/$COMMIT/g" -e "s/@ENGINE@/$ENGINE/g" "$3" > "$d/README.txt"
   install -m 0755 tools/package/bench-this-pc.sh "$d/bench-this-pc.sh"
-  (cd "$d" && sha256sum RBSB-Tower.* bench-this-pc.sh > SHA256SUMS.txt)
+  install -m 0755 tools/package/install-desktop-entry.sh "$d/install-desktop-entry.sh"
+  install -m 0644 packaging/rbsb-tower.svg "$d/rbsb-tower.svg"
+  (cd "$d" && sha256sum RBSB-Tower.* bench-this-pc.sh install-desktop-entry.sh rbsb-tower.svg > SHA256SUMS.txt)
   find "$d" -exec touch -h -d "$STAMP" {} +
 }
 

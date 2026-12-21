@@ -193,6 +193,21 @@ class SettingsDialog extends ModalDialog:
 		_toggle("Show frame rate", settings.show_fps, func(v: bool) -> void:
 			settings.show_fps = v
 			changed.emit())
+		var names: Array[String] = []
+		names.assign(SettingsStore.UI_SCALE_NAMES)
+		_choice("Interface size", "InterfaceSizeChoice", names, SettingsStore.UI_SCALES.find(settings.ui_scale),
+				"Smaller text and panels leave more room for the tower. The interface always fits the window.",
+				func(i: int) -> void:
+					settings.ui_scale = SettingsStore.UI_SCALES[i]
+					changed.emit())
+		var caps: Array[String] = []
+		for c: int in SettingsStore.FPS_CAPS:
+			caps.append("Off" if c == 0 else str(c))
+		_choice("Frame rate cap", "FrameCapChoice", caps, SettingsStore.FPS_CAPS.find(settings.max_fps),
+				"Limits frames per second to save power and heat. Vertical sync can limit it further.",
+				func(i: int) -> void:
+					settings.max_fps = SettingsStore.FPS_CAPS[i]
+					changed.emit())
 		add_text("Settings are saved automatically.", "DimLabel", 360)
 		add_button("Close", close, "PrimaryButton")
 
@@ -204,6 +219,26 @@ class SettingsDialog extends ModalDialog:
 		c.focus_mode = Control.FOCUS_ALL
 		c.toggled.connect(on_change)
 		content.add_child(c)
+
+	## A row of toggle buttons (no popup menus: see HoverTip for why the game creates no popups).
+	## The buttons are named <node_name>0, <node_name>1, ...
+	func _choice(text: String, node_name: String, items: Array[String], selected: int, hint: String, on_change: Callable) -> void:
+		content.add_child(UiTheme.label(text))
+		var row := HBoxContainer.new()
+		row.name = node_name
+		row.add_theme_constant_override("separation", 6)
+		var group := ButtonGroup.new()
+		for i in items.size():
+			var b := UiTheme.button(items[i])
+			b.name = "%s%d" % [node_name, i]
+			b.toggle_mode = true
+			b.button_group = group
+			b.focus_mode = Control.FOCUS_ALL
+			b.set_pressed_no_signal(i == maxi(selected, 0))
+			HoverTip.set_hint(b, hint)
+			b.pressed.connect(func() -> void: on_change.call(i))
+			row.add_child(b)
+		content.add_child(row)
 
 
 class AboutDialog extends ModalDialog:
@@ -218,6 +253,46 @@ class AboutDialog extends ModalDialog:
 		add_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.")
 		add_text("Built with Godot Engine %s (MIT licence, © Juan Linietsky, Ariel Manzur and Godot Engine contributors). The interface uses the engine's bundled Open Sans font (SIL OFL 1.1)." % Engine.get_version_info()["string"], "DimLabel")
 		add_text("Works fully offline. No accounts, telemetry, advertising or network access.", "DimLabel")
+		add_button("System report", func() -> void: SystemReportDialog.new().open_in(get_parent()))
+		add_button("Close", close, "PrimaryButton")
+
+
+## Shows SystemReport, with Copy and Save buttons (saved beside the game's saves; never sent).
+class SystemReportDialog extends ModalDialog:
+	var report: String
+	var status: Label
+
+	func _init(save_dir: String = "user://") -> void:
+		super()
+		name = "SystemReportDialog"
+		add_title("System report")
+		report = SystemReport.build()
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size = Vector2(620, 330)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		content.add_child(scroll)
+		var body := UiTheme.label(report, "DimLabel")
+		body.name = "ReportText"
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size = Vector2(600, 0)
+		scroll.add_child(body)
+		status = add_text("Useful for hardware testing and bug reports. Nothing is sent anywhere.", "DimLabel", 620)
+		status.name = "ReportStatus"
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		content.add_child(row)
+		var copy := UiTheme.button("Copy to clipboard")
+		copy.name = "CopyReportButton"
+		copy.pressed.connect(func() -> void:
+			DisplayServer.clipboard_set(report)
+			status.text = "Copied to the clipboard.")
+		row.add_child(copy)
+		var save := UiTheme.button("Save to file")
+		save.name = "SaveReportButton"
+		save.pressed.connect(func() -> void:
+			var path := SystemReport.save(report, save_dir)
+			status.text = ("Saved to %s" % path) if path != "" else "Could not save the report (the folder is not writable).")
+		row.add_child(save)
 		add_button("Close", close, "PrimaryButton")
 
 
