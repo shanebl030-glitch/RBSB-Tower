@@ -25,12 +25,14 @@
 #   RBSB_NVIDIA_SMI  nvidia-smi command (default nvidia-smi)
 #   RBSB_BENCH_SECS  seconds per measurement (overrides --quick)
 #   RBSB_BENCH_GRACE extra seconds allowed per run before it is stopped (default 120)
+#   RBSB_BENCH_CHECKER interpreter for the per-run result check (default python3)
 set -uo pipefail
 cd "$(dirname "$0")"
 SECS=60
 [[ "${1:-}" == "--quick" ]] && SECS=20
 SECS="${RBSB_BENCH_SECS:-$SECS}"
 GRACE="${RBSB_BENCH_GRACE:-120}"
+CHECKER="${RBSB_BENCH_CHECKER:-python3}"
 BIN="${RBSB_BENCH_BIN:-./RBSB-Tower.x86_64}"
 SMI="${RBSB_NVIDIA_SMI:-nvidia-smi}"
 OUT="${RBSB_BENCH_OUT:-$HOME/rbsb-bench-$(date +%Y%m%d-%H%M%S)}"
@@ -59,43 +61,89 @@ STATUS_FILE="$OUT/status.tsv"
   echo
 } > "$REPORT"
 
-# Checks one measurement's result file. Prints "PASS|detail" or "FAIL|reason; reason".
+# Checks one measurement's result file. Prints exactly one line, "PASS|detail" or
+# "FAIL|reason; reason", and exits 0. Any malformed or missing required field is a FAIL; any
+# unexpected error is caught and reported as a FAIL. The caller also treats a non-zero exit or
+# any other output as a FAIL, so the check can never "fail open".
 check_result() { # check_result <json> <expect: any|nvidia> <vsync on|off> <max_fps>
-  python3 - "$@" <<'PY'
+  "$CHECKER" - "$@" <<'PY'
 import json, math, sys
-path, expect, vsync, max_fps = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+
+def main():
+    path, expect, vsync, max_fps = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+    except Exception as e:
+        return f"FAIL|result file unreadable ({type(e).__name__})"
+    problems = []
+
+    def is_int(v):
+        return isinstance(v, int) and not isinstance(v, bool)
+
+    def is_num(v):
+        return (is_int(v) or isinstance(v, float)) and math.isfinite(v)
+
+    def dims(v):
+        return isinstance(v, list) and len(v) == 2 and all(is_int(x) and x > 0 for x in v)
+
+    if not isinstance(d, dict):
+        return "FAIL|result file is not a JSON object"
+    env = d.get("environment")
+    f = d.get("frame_ms")
+    if not isinstance(env, dict):
+        return "FAIL|result file has no environment section"
+    if not isinstance(f, dict):
+        return "FAIL|result file has no frame_ms section"
+    # Required fields, with types, before anything is compared or formatted.
+    for key in ("adapter", "adapter_vendor", "window_mode"):
+        if not isinstance(env.get(key), str):
+            problems.append(f"environment.{key} missing or not text")
+    for key in ("window_size", "screen_size"):
+        if not dims(env.get(key)):
+            problems.append(f"environment.{key} missing or not two positive whole numbers")
+    if not isinstance(d.get("vsync"), str):
+        problems.append("vsync missing or not text")
+    if not is_int(d.get("max_fps")):
+        problems.append("max_fps missing or not a whole number")
+    if not (is_int(f.get("frames")) and f["frames"] > 0):
+        problems.append("frame_ms.frames missing or not a positive whole number")
+    for key in ("avg", "avg_fps", "p50", "p95", "p99", "max"):
+        if not (is_num(f.get(key)) and f[key] > 0):
+            problems.append(f"frame_ms.{key} missing or not a positive finite number")
+    if problems:
+        return "FAIL|malformed result: " + "; ".join(problems)
+
+    gpu = f'{env["adapter"]} / {env["adapter_vendor"]}'
+    low = gpu.lower()
+    if expect == "nvidia" and "nvidia" not in low:
+        problems.append(f"expected the NVIDIA GPU but the game used {gpu}")
+    if any(s in low for s in ("llvmpipe", "softpipe", "swiftshader", "software")):
+        problems.append(f"software renderer in use ({gpu})")
+    if env["window_mode"] not in ("fullscreen", "exclusive-fullscreen"):
+        problems.append(f"not fullscreen (mode {env['window_mode']})")
+    if env["window_size"] != env["screen_size"]:
+        problems.append(f"window {env['window_size']} does not fill screen {env['screen_size']}")
+    if d["vsync"] != ("enabled" if vsync == "on" else "disabled"):
+        problems.append(f"vsync is {d['vsync']} but {vsync} was requested (the graphics driver may not allow changing it)")
+    if d["max_fps"] != max_fps:
+        problems.append(f"frame cap {d['max_fps']} but {max_fps} was requested")
+    if problems:
+        return "FAIL|" + "; ".join(problems)
+    return (f'PASS|{gpu}, {env["window_size"][0]}x{env["window_size"][1]}, avg {f["avg"]:.2f} ms '
+            f'({f["avg_fps"]:.1f} fps), p95 {f["p95"]:.2f}, p99 {f["p99"]:.2f}')
+
 try:
-    d = json.load(open(path))
-    env = d["environment"]; f = d["frame_ms"]
-except Exception as e:
-    print(f"FAIL|result file unreadable ({type(e).__name__})"); sys.exit()
-problems = []
-gpu = f'{env.get("adapter", "")} / {env.get("adapter_vendor", "")}'
-low = gpu.lower()
-if expect == "nvidia" and "nvidia" not in low:
-    problems.append(f"expected the NVIDIA GPU but the game used {gpu}")
-if any(s in low for s in ("llvmpipe", "softpipe", "swiftshader", "software")):
-    problems.append(f"software renderer in use ({gpu})")
-if env.get("window_mode") not in ("fullscreen", "exclusive-fullscreen"):
-    problems.append(f"not fullscreen (mode {env.get('window_mode')})")
-if env.get("window_size") != env.get("screen_size"):
-    problems.append(f"window {env.get('window_size')} does not fill screen {env.get('screen_size')}")
-if d.get("vsync") != ("enabled" if vsync == "on" else "disabled"):
-    problems.append(f"vsync is {d.get('vsync')} but {vsync} was requested (the graphics driver may not allow changing it)")
-if int(d.get("max_fps", -1)) != max_fps:
-    problems.append(f"frame cap {d.get('max_fps')} but {max_fps} was requested")
-if not f.get("frames") or not math.isfinite(float(f.get("avg", float("nan")))):
-    problems.append("no frame samples")
-if problems:
-    print("FAIL|" + "; ".join(problems))
-else:
-    print(f'PASS|{gpu}, {env["window_size"][0]}x{env["window_size"][1]}, avg {f["avg"]:.2f} ms '
-          f'({f["avg_fps"]:.1f} fps), p95 {f["p95"]:.2f}, p99 {f["p99"]:.2f}')
+    verdict = main()
+except Exception as e:  # never let an unexpected error drop a measurement
+    verdict = f"FAIL|result check error ({type(e).__name__})"
+print(" ".join(verdict.split()))  # one line, no tabs
 PY
 }
 
 record() { # record <tag> <PASS|FAIL|SKIPPED> <detail>
-  printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$STATUS_FILE"
+  local detail="${3//$'\t'/ }"
+  printf '%s\t%s\t%s\n' "$1" "$2" "${detail//$'\n'/ }" >> "$STATUS_FILE"
 }
 
 # run <label> <expect: any|nvidia> [env assignments...]
@@ -125,9 +173,17 @@ run() {
     elif ! grep -q "^BENCH " "$log"; then
       status=FAIL; detail="no BENCH output (see log-$tag.txt)"
     else
-      local verdict
-      verdict="$(check_result "$json" "$expect" "$vs" "$fps")"
-      status="${verdict%%|*}"; detail="${verdict#*|}"
+      local verdict vcode
+      verdict="$(check_result "$json" "$expect" "$vs" "$fps" 2> "$OUT/check-$tag.err")"
+      vcode=$?
+      if [[ $vcode -ne 0 ]]; then
+        status=FAIL; detail="result check failed to run (exit $vcode; see check-$tag.err)"
+      elif [[ "$verdict" =~ ^(PASS|FAIL)\|.+$ && "$verdict" != *$'\n'* ]]; then
+        status="${verdict%%|*}"; detail="${verdict#*|}"
+      else
+        status=FAIL; detail="result check gave no valid verdict (see check-$tag.err)"
+      fi
+      [[ -s "$OUT/check-$tag.err" ]] || rm -f "$OUT/check-$tag.err"
     fi
     record "$tag" "$status" "$detail"
     {
@@ -150,10 +206,30 @@ else
   echo >> "$REPORT"
 fi
 
-pass=$(grep -c $'\tPASS\t' "$STATUS_FILE")
-fail=$(grep -c $'\tFAIL\t' "$STATUS_FILE")
-skip=$(grep -c $'\tSKIPPED\t' "$STATUS_FILE")
-if [[ $fail -gt 0 ]]; then overall="INCOMPLETE - $fail measurement(s) failed; do not use these figures as a full result"; code=1
+# Reconcile: exactly one terminal status for each of the six expected measurements, and nothing
+# else. Anything missing, duplicated, unknown or malformed makes the result INCOMPLETE.
+EXPECTED_TAGS="default-gpu-uncapped default-gpu-vsync default-gpu-cap60 nvidia-offload-uncapped nvidia-offload-vsync nvidia-offload-cap60"
+read -r pass fail skip bad <<< "$(python3 - "$STATUS_FILE" $EXPECTED_TAGS <<'PY'
+import sys
+path, expected = sys.argv[1], sys.argv[2:]
+counts = {"PASS": 0, "FAIL": 0, "SKIPPED": 0}
+seen = {}
+bad = 0
+for line in open(path, encoding="utf-8", errors="replace"):
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) != 3 or parts[1] not in counts or not parts[2].strip():
+        bad += 1
+        continue
+    seen[parts[0]] = seen.get(parts[0], 0) + 1
+    counts[parts[1]] += 1
+bad += sum(1 for t in expected if seen.get(t, 0) != 1)
+bad += sum(1 for t in seen if t not in expected)
+print(counts["PASS"], counts["FAIL"], counts["SKIPPED"], bad)
+PY
+)"
+if [[ -z "${bad:-}" || "$bad" -ne 0 ]]; then
+  overall="INCOMPLETE - the result list does not account for exactly the six expected measurements; do not use these figures"; code=1
+elif [[ $fail -gt 0 ]]; then overall="INCOMPLETE - $fail measurement(s) failed; do not use these figures as a full result"; code=1
 elif [[ $pass -eq 0 ]]; then overall="INCOMPLETE - nothing was measured"; code=1
 else overall="COMPLETE - every measurement that ran passed"; code=0; fi
 {

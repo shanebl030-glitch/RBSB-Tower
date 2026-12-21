@@ -42,9 +42,10 @@ or the shorter version (20 s per measurement instead of 60 s):
   - the game exited normally within its time limit, and a fresh result file was written;
   - the GPU actually used is the NVIDIA GPU for offload runs, and is not a software renderer;
   - the game was fullscreen at the screen's resolution;
-  - the driver applied the requested vsync and frame cap.
+  - the driver applied the requested vsync and frame cap;
+  - the result file contains every required value with the right type: a missing or malformed value, or any error in the check itself, is a FAIL, never a silent omission.
 - **Summary:** the report ends with a `SUMMARY` line and an `OVERALL` line:
-  - `COMPLETE`: every measurement that ran passed.
+  - `COMPLETE`: every measurement that ran passed, and the list accounts for exactly the six expected measurements (none missing, duplicated or unexpected).
   - `INCOMPLETE`: at least one failed. Don't use those figures as a full result.
 - **Exit status:** 0 complete, 1 incomplete, 2 could not run. Missing hardware (no NVIDIA driver) is SKIPPED, not a failure.
 - **Safety:** it never uses `sudo`, `prime-select`, NVIDIA Settings or display configuration. Benchmark runs use a private temporary folder, so your saves and settings are not touched.

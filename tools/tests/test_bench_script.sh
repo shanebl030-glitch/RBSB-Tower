@@ -38,6 +38,8 @@ case $behaviour in
   software) gpu="llvmpipe (LLVM 20.1.2, 256 bits)"; vendor="Mesa" ;;
   windowed) mode=windowed; win="[1600, 900]" ;;
   wrongcap) fps=30 ;;
+  nop95|nullcap|strfps|nanavg|baddims|noenv) ;; # handled after writing the JSON
+  dupstatus|foreignstatus|dropstatus) ;;         # tamper with the status list (reconciliation)
 esac
 vs=disabled; [[ $vsync == on ]] && vs=enabled
 cat > "$out/benchmark-$tag.json" <<JSON
@@ -46,6 +48,18 @@ cat > "$out/benchmark-$tag.json" <<JSON
    "window_size": $win, "screen_size": [2560, 1600]},
  "frame_ms": {"frames": 3000, "avg": 4.1, "avg_fps": 243.9, "p50": 4.0, "p95": 4.4, "p99": 5.0, "max": 7.0}}
 JSON
+j="$out/benchmark-$tag.json"
+case $behaviour in
+  nop95)   python3 -c "import json,sys;p=sys.argv[1];d=json.load(open(p));del d['frame_ms']['p95'];json.dump(d,open(p,'w'))" "$j" ;;
+  nullcap) python3 -c "import json,sys;p=sys.argv[1];d=json.load(open(p));d['max_fps']=None;json.dump(d,open(p,'w'))" "$j" ;;
+  strfps)  python3 -c "import json,sys;p=sys.argv[1];d=json.load(open(p));d['max_fps']='0';json.dump(d,open(p,'w'))" "$j" ;;
+  nanavg)  sed -i 's/"avg": 4.1/"avg": NaN/' "$j" ;;
+  baddims) python3 -c "import json,sys;p=sys.argv[1];d=json.load(open(p));d['environment']['window_size']=[2560];json.dump(d,open(p,'w'))" "$j" ;;
+  noenv)   python3 -c "import json,sys;p=sys.argv[1];d=json.load(open(p));del d['environment'];json.dump(d,open(p,'w'))" "$j" ;;
+  dupstatus)     printf 'default-gpu-uncapped\tPASS\tduplicate\n' >> "$out/status.tsv" ;;
+  foreignstatus) printf 'mystery-run\tPASS\tnot expected\n' >> "$out/status.tsv" ;;
+  dropstatus)    sed -i '/^default-gpu-uncapped\t/d' "$out/status.tsv" ;;
+esac
 echo "BENCH gpu=\"$gpu\" vendor=\"$vendor\""
 echo "QA benchmark: PASS"
 MOCK
@@ -62,7 +76,7 @@ scenario() {
   local out="$WORK/out-$name"; mkdir -p "$out"
   # A stale result from an earlier run must never be mistaken for a fresh one.
   echo '{"stale": true}' > "$out/benchmark-default-gpu-cap60.json"
-  MOCK_PLAN="$plan" RBSB_BENCH_BIN="$WORK/mock-game" RBSB_NVIDIA_SMI="$WORK/$smi" \
+  env ${SCENARIO_ENV:-} MOCK_PLAN="$plan" RBSB_BENCH_BIN="$WORK/mock-game" RBSB_NVIDIA_SMI="$WORK/$smi" \
     RBSB_BENCH_OUT="$out" RBSB_BENCH_SECS=1 RBSB_BENCH_GRACE=3 HOME="$WORK" \
     bash "$SCRIPT" > "$WORK/$name.stdout" 2>&1
   local code=$?
@@ -102,6 +116,41 @@ scenario wrong-display smi-missing 1 "${A[0]} windowed" "${A[1]} software" "${A[
 
 scenario all-offload-fallback smi-ok 1 "${N[0]} fallback" "${N[1]} fallback" "${N[2]} fallback" -- \
   "${N[0]}=FAIL" "${N[1]}=FAIL" "${N[2]}=FAIL"
+
+# James's fail-open reproductions: one malformed field in one offload run. The other five runs
+# still execute and pass; the malformed one is an explicit FAIL; overall INCOMPLETE, exit 1.
+scenario missing-p95 smi-ok 1 "${N[1]} nop95" -- \
+  "${A[0]}=PASS" "${A[1]}=PASS" "${A[2]}=PASS" "${N[0]}=PASS" "${N[1]}=FAIL" "${N[2]}=PASS"
+scenario null-cap smi-ok 1 "${N[1]} nullcap" -- \
+  "${A[0]}=PASS" "${A[1]}=PASS" "${A[2]}=PASS" "${N[0]}=PASS" "${N[1]}=FAIL" "${N[2]}=PASS"
+scenario other-malformed smi-ok 1 "${A[0]} strfps" "${A[1]} nanavg" "${A[2]} baddims" "${N[0]} noenv" -- \
+  "${A[0]}=FAIL" "${A[1]}=FAIL" "${A[2]}=FAIL" "${N[0]}=FAIL" "${N[1]}=PASS" "${N[2]}=PASS"
+
+# The result checker itself misbehaving must never drop a measurement.
+printf '#!/bin/sh\ncat >/dev/null\necho "Traceback: boom" >&2\nexit 3\n' > "$WORK/checker-crash"
+printf '#!/bin/sh\ncat >/dev/null\nexit 0\n' > "$WORK/checker-empty"
+printf '#!/bin/sh\ncat >/dev/null\necho "MAYBE|looks fine"\n' > "$WORK/checker-garbage"
+printf '#!/bin/sh\ncat >/dev/null\nprintf "PASS|a\\nPASS|b\\n"\n' > "$WORK/checker-twolines"
+chmod +x "$WORK"/checker-*
+for c in crash empty garbage twolines; do
+  SCENARIO_ENV="RBSB_BENCH_CHECKER=$WORK/checker-$c" scenario "checker-$c" smi-missing 1 -- \
+    "${A[0]}=FAIL" "${A[1]}=FAIL" "${A[2]}=FAIL" "${N[0]}=SKIPPED"
+done
+grep -q "default-gpu-uncapped\] FAIL - result check failed to run (exit 3" "$WORK/out-checker-crash/REPORT.txt" \
+  && grep -q "Traceback: boom" "$WORK/out-checker-crash/check-default-gpu-uncapped.err" \
+  && grep -q "default-gpu-uncapped\] FAIL - result check gave no valid verdict" "$WORK/out-checker-empty/REPORT.txt" \
+  && echo "PASS  checker-failure-reasons" || { echo "FAIL  checker-failure-reasons"; failures=$((failures + 1)); }
+
+# Count reconciliation: a duplicated, unexpected or missing entry can never yield COMPLETE.
+for t in dupstatus foreignstatus dropstatus; do
+  scenario "reconcile-$t" smi-missing 1 "${A[2]} $t" --
+done
+grep -q "^OVERALL: INCOMPLETE - the result list does not account" "$WORK/out-reconcile-dropstatus/REPORT.txt" \
+  && echo "PASS  reconcile-reason" || { echo "FAIL  reconcile-reason"; failures=$((failures + 1)); }
+grep -q "^SUMMARY: 5 passed, 1 failed, 0 skipped" "$WORK/out-missing-p95/REPORT.txt" \
+  && grep -q "nvidia-offload-vsync\] FAIL - malformed result: frame_ms.p95 missing" "$WORK/out-missing-p95/REPORT.txt" \
+  && grep -q "nvidia-offload-vsync\] FAIL - malformed result: max_fps missing or not a whole number" "$WORK/out-null-cap/REPORT.txt" \
+  && echo "PASS  malformed-reasons-and-counts" || { echo "FAIL  malformed-reasons-and-counts"; failures=$((failures + 1)); }
 
 # Not runnable at all: missing executable.
 RBSB_BENCH_BIN="$WORK/nope" RBSB_BENCH_OUT="$WORK/out-missing" HOME="$WORK" bash "$SCRIPT" > /dev/null 2>&1
