@@ -43,10 +43,17 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 		sim.people[p.id] = p
 		if p.kind != Person.Kind.VISITOR:
 			per_room[p.room_id] = per_room.get(p.room_id, 0) + 1
+	var occupancy: Variant = _tenancy(sim, d.get("tenancy", null), now)
+	if occupancy is String:
+		return occupancy
 	for r: RoomInstance in state.rooms():
 		var t := state.rules.get_type(r.type_id)
-		if per_room.get(r.id, 0) != t.occupants:
+		var expected_here := t.occupants if sim.is_let(r.id) else 0
+		if per_room.get(r.id, 0) != expected_here:
 			return "The simulation's occupants of room %d do not match the room." % r.id
+	var booked: Variant = _book(sim, d.get("book", null))
+	if booked is String:
+		return booked
 
 	# Cars: exactly one per lift shaft, in id order.
 	if (raw_cars as Array).size() != sim.cars.size():
@@ -69,6 +76,126 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	if not problems.is_empty():
 		return "The simulation failed validation: %s" % problems[0]
 	return sim
+
+
+## Occupancy: exactly one entry per unit (room type with occupants), in room id order.
+## [room_id, let 0/1, move_in_at, cut_off_since]; a let unit plans no move-in, a vacant unit is
+## never cut off, and planned times lie in the future while cut-off times lie in the past.
+static func _tenancy(sim: TowerSim, raw: Variant, now: int) -> Variant:
+	if typeof(raw) != TYPE_ARRAY:
+		return "The simulation has no occupancy list."
+	var units: Array[int] = []
+	for r: RoomInstance in sim.state.rooms():
+		if sim.rules.get_type(r.type_id).occupants > 0:
+			units.append(r.id)
+	units.sort()
+	if (raw as Array).size() != units.size():
+		return "The simulation's occupancy does not match the tower's units."
+	var latest := now + TowerSim.MOVE_IN_MIN + TowerSim.MOVE_IN_SPREAD
+	for i in units.size():
+		var e: Variant = raw[i]
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 4:
+			return "The simulation has an invalid occupancy entry."
+		var a: Array = e
+		var rid := JsonInt.to_int(a[0])
+		var let := _int_at(a, 1, 0, 1)
+		var move_in := _int_at(a, 2, -1, latest)
+		var cut := _int_at(a, 3, -1, now)
+		if not (rid.ok and let.ok and move_in.ok and cut.ok) or rid.value != units[i]:
+			return "The simulation's occupancy does not match the tower's units."
+		if let.value == 1 and move_in.value != -1:
+			return "Unit %d is let and also expecting a new tenant." % rid.value
+		if let.value == 0 and cut.value != -1:
+			return "Unit %d is vacant but recorded as cut off." % rid.value
+		if move_in.value != -1 and move_in.value <= now:
+			return "Unit %d has a move-in time in the past." % rid.value
+		var tn := TowerSim.Tenancy.new()
+		tn.let = let.value == 1
+		tn.move_in_at = move_in.value
+		tn.cut_off_since = cut.value
+		sim.tenancy[rid.value] = tn
+	return true
+
+
+## Today's figures and the closed days' reports.
+static func _book(sim: TowerSim, raw: Variant) -> Variant:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return "The simulation has no daily accounts."
+	var d: Dictionary = raw
+	if d.size() != 3 or typeof(d.get("visits")) != TYPE_ARRAY or typeof(d.get("today")) != TYPE_ARRAY \
+			or typeof(d.get("history")) != TYPE_ARRAY:
+		return "The simulation's daily accounts have an invalid structure."
+	var book := sim.book
+	var limit := GameRules.MAX_MONEY
+	var last_id := 0
+	for e: Variant in d["visits"]:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 2:
+			return "The daily accounts have an invalid visitor entry."
+		var rid := JsonInt.to_int(e[0])
+		var n := _int_at(e, 1, 1, MAX_PEOPLE)
+		var room := sim.state.get_room(rid.value) if rid.ok else null
+		if not n.ok or room == null or rid.value <= last_id or sim.rules.get_type(room.type_id).capacity <= 0:
+			return "The daily accounts list visitors for a room that takes none."
+		last_id = rid.value
+		book.visits[rid.value] = n.value
+	var today: Array = d["today"]
+	if today.size() != 5:
+		return "The daily accounts have invalid figures for today."
+	var nums: Array[int] = []
+	for i in 5:
+		var v := _int_at(today, i, 0, limit)
+		if not v.ok:
+			return "The daily accounts have invalid figures for today."
+		nums.append(v.value)
+	book.trips = nums[0]
+	book.wait_total = nums[1]
+	book.waits = nums[2]
+	book.max_wait = nums[3]
+	book.move_ins = nums[4]
+	if book.waits == 0 and (book.wait_total != 0 or book.max_wait != 0) or book.max_wait > book.wait_total:
+		return "The daily accounts have inconsistent lift waits."
+	var history: Array = d["history"]
+	if history.size() > DayBook.HISTORY_DAYS:
+		return "The daily accounts keep too many days."
+	var last_day := 0
+	for e: Variant in history:
+		var r: Variant = _report(sim, e)
+		if r is String:
+			return r
+		var rep: Dictionary = r
+		if int(rep["day"]) <= last_day or int(rep["day"]) >= sim.state.clock.day():
+			return "The daily accounts' days are out of order."
+		last_day = int(rep["day"])
+		book.history.append(rep)
+	return true
+
+
+static func _report(sim: TowerSim, raw: Variant) -> Variant:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return "The daily accounts have an invalid day report."
+	var d: Dictionary = raw
+	if d.size() != DayBook.REPORT_INT_KEYS.size() + DayBook.REPORT_TYPE_KEYS.size():
+		return "A day report has unexpected entries."
+	var out := {}
+	for k: String in DayBook.REPORT_INT_KEYS:
+		var v := JsonInt.to_int(d.get(k, null))
+		if not v.ok or v.value < 0 or v.value > GameRules.MAX_MONEY:
+			return "A day report has an invalid %s." % k
+		out[k] = v.value
+	for k: String in DayBook.REPORT_TYPE_KEYS:
+		if typeof(d.get(k, null)) != TYPE_DICTIONARY:
+			return "A day report has an invalid %s list." % k
+		var by := {}
+		for type_id: Variant in d[k]:
+			var v := JsonInt.to_int(d[k][type_id])
+			if typeof(type_id) != TYPE_STRING or not sim.rules.has_type(type_id) or not v.ok \
+					or v.value < 0 or v.value > GameRules.MAX_MONEY:
+				return "A day report has an invalid %s entry." % k
+			by[type_id] = v.value
+		out[k] = by
+	if out["income_booked"] > DayBook.sum_of(out["income"]) or out["expenses_booked"] + out["unpaid"] != DayBook.sum_of(out["expenses"]):
+		return "A day report does not add up."
+	return out
 
 
 static func _int_at(a: Array, i: int, lo: int, hi: int) -> JsonInt:

@@ -3,7 +3,7 @@
 ## File layout (UTF-8 JSON):
 ## {
 ##   "format": "rbsb-tower-save",
-##   "schema_version": 2,
+##   "schema_version": 4,
 ##   "game_version": "0.2.0",
 ##   "saved_at_unix": 1766000000,
 ##   "state": { "balance": int, "total_spent": int, "total_refunded": int,
@@ -12,7 +12,8 @@
 ##              "plot": {"width_bays": int, "floors": int, "basement_floors": int},
 ##              "rooms": [ {"id": int, "type": String, "bay": int, "floor": int,
 ##                          "height": int (only for stairs/lift shafts; lowest storey in "floor")} ],
-##              "sim": { TowerSim.snapshot(): people, routes, queues and lift cars } (optional) },
+##              "sim": { TowerSim.snapshot(): people, routes, queues, lift cars, occupancy
+##                       and the daily accounts } (optional) },
 ##   "checksum": "<sha256 of the canonical state JSON>"
 ## }
 ##
@@ -22,14 +23,15 @@
 ##
 ## Schema history: 1 = v0.1.0 (construction only). 2 = v0.2.0 (adds basements, the game clock
 ## and the operating income/expense ledger). 3 = adds the optional people and lift simulation
-## ("sim", validated by SimRestore; absent = the simulation starts afresh). Older saves are upgraded one version at a time;
+## ("sim", validated by SimRestore; absent = the simulation starts afresh). 4 = the simulation also
+## records which units are let and the daily accounts (today's figures and closed days). Older saves are upgraded one version at a time;
 ## each step first verifies the old file's own checksum, so a damaged old save is never
 ## "repaired" into a valid-looking new one.
 class_name SaveCodec
 extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
-const SCHEMA_VERSION := 3
+const SCHEMA_VERSION := 4
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -38,7 +40,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3}
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4}
 
 
 class DecodeResult:
@@ -235,6 +237,43 @@ static func _migrate_2_to_3(doc: Dictionary, _rules: GameRules) -> Variant:
 	if (old_state as Dictionary).has("sim"):
 		return "The save file has an invalid structure for its format version."
 	return doc.duplicate(true)
+
+
+## Schema 3 -> 4: verify the v3 checksum. A v3 simulation housed a full household or staff in
+## every unit, so every unit is recorded as let, with empty daily accounts. A save without a
+## simulation is unchanged (the simulation starts afresh, with every unit vacant).
+static func _migrate_3_to_4(doc: Dictionary, rules: GameRules) -> Variant:
+	var old_state: Variant = doc.get("state", null)
+	if typeof(old_state) != TYPE_DICTIONARY or typeof(doc.get("checksum", null)) != TYPE_STRING:
+		return "The save file has no game state."
+	if checksum(old_state) != String(doc["checksum"]):
+		return "The save file failed its integrity check (it was modified or corrupted)."
+	var upgraded: Dictionary = doc.duplicate(true)
+	var st: Dictionary = upgraded["state"]
+	var sim: Variant = st.get("sim", null)
+	if sim == null:
+		return upgraded
+	if typeof(sim) != TYPE_DICTIONARY or (sim as Dictionary).has("tenancy") or (sim as Dictionary).has("book") \
+			or typeof(st.get("rooms", null)) != TYPE_ARRAY:
+		return "The save file has an invalid structure for its format version."
+	var units: Array[int] = []
+	for raw: Variant in st["rooms"]:
+		if typeof(raw) != TYPE_DICTIONARY:
+			return "The save file has an invalid room entry."
+		var id := JsonInt.to_int((raw as Dictionary).get("id", null))
+		var type_id: Variant = (raw as Dictionary).get("type", null)
+		if not id.ok or typeof(type_id) != TYPE_STRING:
+			return "The save file has an invalid room entry."
+		if rules.has_type(type_id) and rules.get_type(type_id).occupants > 0:
+			units.append(id.value)
+	units.sort()
+	var tenancy: Array = []
+	for rid: int in units:
+		tenancy.append([rid, 1, -1, -1])
+	sim["tenancy"] = tenancy
+	sim["book"] = DayBook.new().to_dict()
+	upgraded["checksum"] = checksum(st)
+	return upgraded
 
 
 ## Returns a TowerState, or a String error message.

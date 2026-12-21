@@ -5,6 +5,11 @@
 class_name TowerSim
 extends RefCounted
 
+## A day ended at midnight and its accounts were booked (see DayBook for the report's keys).
+signal day_closed(report: Dictionary)
+## The tenants of a unit left because it could not be reached for a whole day.
+signal tenants_left(room_id: int)
+
 const WORKER_ARRIVE_FROM := 7 * 3600 + 1800 # 07:30, spread over 90 minutes
 const WORKER_LEAVE_FROM := 17 * 3600 # 17:00, spread over 90 minutes
 const WORK_SPREAD := 5400
@@ -20,6 +25,24 @@ const VISIT_SPREAD := 1200
 const RESIDENTIAL_CATEGORY := "Residential"
 ## When someone cannot get where they are going, they try again after this long.
 const RETRY_TICKS := 600
+## A vacant unit that can be reached from a lobby is let 30-120 minutes later.
+const MOVE_IN_MIN := 1800
+const MOVE_IN_SPREAD := 5400
+## New staff come in straight away when their office is let between these times of day;
+## otherwise they start the next morning.
+const STAFF_START_FROM := 6 * 3600
+const STAFF_START_UNTIL := 16 * 3600
+## A let unit that nobody can reach for this long loses its tenants at the next midnight.
+const MOVE_OUT_AFTER := SimClock.SECONDS_PER_DAY
+
+
+## Occupancy of one unit (a room type with occupants: offices and apartments).
+class Tenancy:
+	var let: bool = false
+	## Vacant: the tick the next tenant moves in (-1 = none planned: the unit can't be reached).
+	var move_in_at: int = -1
+	## Let: the tick since which the unit could not be reached (-1 = reachable).
+	var cut_off_since: int = -1
 
 var state: TowerState
 var rules: GameRules
@@ -28,7 +51,12 @@ var people: Dictionary[int, Person] = {}
 var cars: Dictionary[int, LiftCar] = {}
 var next_person_id: int = 1
 
-# Statistics (not saved; they describe this session).
+## Occupancy by unit (room id), for every room type with occupants.
+var tenancy: Dictionary[int, Tenancy] = {}
+## Today's figures and the closed days' reports (saved).
+var book := DayBook.new()
+
+# Session statistics (not saved; the saved daily figures are in `book`).
 var trips_completed: int = 0
 var wait_ticks_total: int = 0
 var waits_counted: int = 0
@@ -43,6 +71,7 @@ var _car_order: Array[int] = []
 var _visitor_plan: Array[Array] = [] # [time, cafe_id, index], sorted, for the current day
 var _visitor_next: int = 0
 var _visitor_day: int = -1
+var _next_move_in: int = -1
 
 
 ## `restoring`: build an empty simulation for SimRestore to fill (no people are created).
@@ -77,6 +106,7 @@ func _rebuild_after_restore() -> void:
 	for car: LiftCar in cars.values():
 		car.rebuild_cache(people)
 	_visitor_day = -1
+	_update_next_move_in()
 
 
 ## Integer hash used for all per-person variety (stable across runs and platforms).
@@ -104,10 +134,14 @@ func day_start(d: int) -> int:
 
 ## Advances the clock and the simulation by one tick.
 func tick() -> void:
-	state.clock.tick()
+	var new_day := state.clock.tick()
 	if state.layout_revision != _layout_seen:
 		sync()
 	var t := now()
+	if new_day:
+		_close_day(day() - 1)
+	if _next_move_in >= 0 and t >= _next_move_in:
+		_process_move_ins(t)
 	if day() != _visitor_day:
 		_plan_visitors()
 	_spawn_visitors(t)
@@ -188,6 +222,7 @@ func _alight(p: Person, car: LiftCar) -> void:
 	wait_ticks_total += waited
 	waits_counted += 1
 	max_wait = maxi(max_wait, waited)
+	book.record_wait(waited)
 	p.floor = leg.to_floor
 	p.x = leg.x
 	p.leg_index += 1
@@ -203,6 +238,9 @@ func _finish_trip(p: Person) -> void:
 	p.legs = []
 	p.leg_index = 0
 	trips_completed += 1
+	book.record_trip()
+	if p.kind == Person.Kind.VISITOR and not p.leaving:
+		book.record_visit(p.room_id)
 	if p.leaving:
 		p.state = Person.State.AWAY
 		if p.kind == Person.Kind.VISITOR:
@@ -404,6 +442,7 @@ func sync() -> void:
 	network = TransportNetwork.new(state)
 	_sync_cars()
 	_sync_population()
+	_sync_tenancy()
 	var moving: Array[int] = []
 	for p: Person in people.values():
 		if p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS]:
@@ -472,7 +511,8 @@ func _resize_car(car: LiftCar, r: RoomInstance) -> void:
 
 func _remove_car(car: LiftCar) -> void:
 	var f := clampi(roundi(car.floor_position()), car.bottom, car.top)
-	for pid: int in car.passengers:
+	# A copy: re-planning takes each rider out of the car's own list.
+	for pid: int in car.passengers.duplicate():
 		var p: Person = people.get(pid)
 		if p == null:
 			continue
@@ -482,38 +522,241 @@ func _remove_car(car: LiftCar) -> void:
 	cars.erase(car.lift_id)
 
 
+## Removes the people of rooms that no longer exist and makes sure every let unit has its full
+## household or staff (a unit is only ever let or emptied as a whole, so this is a safeguard).
 func _sync_population() -> void:
 	var counts: Dictionary[int, int] = {}
-	for p: Person in people.values():
-		if state.get_room(p.room_id) == null:
-			continue
-		counts[p.room_id] = counts.get(p.room_id, 0) + 1
 	for pid: int in people.keys():
 		var p: Person = people.get(pid)
-		if p != null and state.get_room(p.room_id) == null:
+		if p == null:
+			continue
+		if state.get_room(p.room_id) == null:
 			_remove_person(p)
+		elif p.kind != Person.Kind.VISITOR:
+			counts[p.room_id] = counts.get(p.room_id, 0) + 1
+	var ids: Array[int] = []
+	ids.assign(tenancy.keys())
+	ids.sort()
+	for rid: int in ids:
+		var r := state.get_room(rid)
+		if r != null and tenancy[rid].let:
+			_add_occupants(r, rules.get_type(r.type_id).occupants - counts.get(rid, 0), false)
+	unreachable_rooms.clear()
+
+
+# --- occupancy --------------------------------------------------------------------------------
+
+func _is_unit(r: RoomInstance) -> bool:
+	return rules.get_type(r.type_id).occupants > 0
+
+
+## True when someone can walk (and ride) from a lobby to the unit.
+func _reachable(room_id: int) -> bool:
+	if network.lobby_points.is_empty():
+		return false
+	return network.find_route(network.lobby_points, [_room_point(room_id)] as Array[Vector2i]) != null
+
+
+## After a change to the tower: track new and removed units, plan move-ins for vacant units that
+## can now be reached (and cancel them for those that can't), and note when let units are cut off.
+func _sync_tenancy() -> void:
+	for rid: int in tenancy.keys():
+		if state.get_room(rid) == null:
+			tenancy.erase(rid)
 	var rooms := state.rooms()
 	rooms.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool: return a.id < b.id)
 	for r: RoomInstance in rooms:
-		var t := rules.get_type(r.type_id)
-		if t.occupants <= 0:
+		if not _is_unit(r):
 			continue
-		var kind := Person.Kind.RESIDENT if t.category == RESIDENTIAL_CATEGORY else Person.Kind.WORKER
-		for i in range(counts.get(r.id, 0), t.occupants):
-			var p := Person.new(next_person_id, kind, r.id)
-			next_person_id += 1
-			people[p.id] = p
-			if kind == Person.Kind.RESIDENT and network.find_route(network.lobby_points, [_room_point(r.id)] as Array[Vector2i]) != null:
-				# Residents start at home.
-				p.state = Person.State.IN_ROOM
-				var pt := _room_point(r.id)
-				p.floor = pt.x
-				p.x = pt.y
-				_schedule(p, _next_leave(p))
-			else:
-				p.state = Person.State.AWAY
-				_schedule(p, _next_arrival(p))
-	unreachable_rooms.clear()
+		if not tenancy.has(r.id):
+			tenancy[r.id] = Tenancy.new()
+		_review_unit(r.id)
+	_update_next_move_in()
+
+
+func _review_unit(rid: int) -> void:
+	var tn: Tenancy = tenancy[rid]
+	var reach := _reachable(rid)
+	if tn.let:
+		if reach:
+			tn.cut_off_since = -1
+		elif tn.cut_off_since < 0:
+			tn.cut_off_since = now()
+	elif not reach:
+		tn.move_in_at = -1
+	elif tn.move_in_at < 0:
+		tn.move_in_at = now() + MOVE_IN_MIN + hash3(rid, now(), 11) % MOVE_IN_SPREAD
+
+
+func _update_next_move_in() -> void:
+	_next_move_in = -1
+	for tn: Tenancy in tenancy.values():
+		if not tn.let and tn.move_in_at >= 0 and (_next_move_in < 0 or tn.move_in_at < _next_move_in):
+			_next_move_in = tn.move_in_at
+
+
+func _process_move_ins(t: int) -> void:
+	var ids: Array[int] = []
+	ids.assign(tenancy.keys())
+	ids.sort()
+	for rid: int in ids:
+		var tn: Tenancy = tenancy[rid]
+		if not tn.let and tn.move_in_at >= 0 and tn.move_in_at <= t:
+			_move_in(rid)
+	_update_next_move_in()
+
+
+## The unit is let: its household or staff arrive from the street, a few seconds apart.
+func _move_in(rid: int) -> void:
+	var tn: Tenancy = tenancy[rid]
+	tn.let = true
+	tn.move_in_at = -1
+	tn.cut_off_since = -1
+	book.move_ins += 1
+	var r := state.get_room(rid)
+	_add_occupants(r, rules.get_type(r.type_id).occupants, true)
+
+
+## Creates `n` occupants for a let unit. `arriving`: they come in from the street now (staff only
+## during the working day); otherwise residents start at home and staff the next morning.
+func _add_occupants(r: RoomInstance, n: int, arriving: bool) -> void:
+	var kind := Person.Kind.RESIDENT if rules.get_type(r.type_id).category == RESIDENTIAL_CATEGORY else Person.Kind.WORKER
+	var sod := state.clock.second_of_day()
+	for i in maxi(n, 0):
+		var p := Person.new(next_person_id, kind, r.id)
+		next_person_id += 1
+		people[p.id] = p
+		p.state = Person.State.AWAY
+		if arriving and (kind == Person.Kind.RESIDENT or (sod >= STAFF_START_FROM and sod < STAFF_START_UNTIL)):
+			_schedule(p, now() + 1 + i * 20)
+		elif not arriving and kind == Person.Kind.RESIDENT and _reachable(r.id):
+			p.state = Person.State.IN_ROOM
+			var pt := _room_point(r.id)
+			p.floor = pt.x
+			p.x = pt.y
+			_schedule(p, _next_leave(p))
+		else:
+			_schedule(p, _next_arrival(p))
+
+
+## The tenants leave: everyone belonging to the unit is removed and it becomes vacant.
+func _move_out(rid: int) -> void:
+	for pid: int in people.keys():
+		var p: Person = people.get(pid)
+		if p != null and p.room_id == rid and p.kind != Person.Kind.VISITOR:
+			_remove_person(p)
+	var tn: Tenancy = tenancy[rid]
+	tn.let = false
+	tn.cut_off_since = -1
+	tn.move_in_at = -1
+	unreachable_rooms.erase(rid)
+	tenants_left.emit(rid)
+
+
+## Lets every vacant unit that can be reached at once, with residents at home and staff due the
+## next morning. For QA staging and tests that need a lived-in tower; play never calls it.
+func stage_full_occupancy() -> void:
+	ensure_synced()
+	var ids: Array[int] = []
+	ids.assign(tenancy.keys())
+	ids.sort()
+	for rid: int in ids:
+		var tn: Tenancy = tenancy[rid]
+		if not tn.let and _reachable(rid):
+			tn.let = true
+			tn.move_in_at = -1
+			_add_occupants(state.get_room(rid), rules.get_type(state.get_room(rid).type_id).occupants, false)
+	_update_next_move_in()
+
+
+func is_let(room_id: int) -> bool:
+	var tn: Tenancy = tenancy.get(room_id)
+	return tn != null and tn.let
+
+
+## The tick a vacant unit's tenant moves in (-1 = none planned or not a vacant unit).
+func move_in_time(room_id: int) -> int:
+	var tn: Tenancy = tenancy.get(room_id)
+	return tn.move_in_at if tn != null and not tn.let else -1
+
+
+func units_let() -> int:
+	var n := 0
+	for tn: Tenancy in tenancy.values():
+		if tn.let:
+			n += 1
+	return n
+
+
+# --- the daily accounts -----------------------------------------------------------------------
+
+## Midnight: book rent from every let unit, café takings for the visitors served, and upkeep for
+## every structure standing, then record the day; then tenants cut off for a whole day leave.
+func _close_day(closed_day: int) -> void:
+	var r := {}
+	for k: String in DayBook.REPORT_INT_KEYS:
+		r[k] = 0
+	for k: String in DayBook.REPORT_TYPE_KEYS:
+		r[k] = {}
+	r["day"] = closed_day
+	var rooms := state.rooms()
+	rooms.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool: return a.id < b.id)
+	for room: RoomInstance in rooms:
+		var t := rules.get_type(room.type_id)
+		var up := t.upkeep_for(room.height)
+		if up > 0:
+			_add_to(r["expenses"], t.id, up)
+		if t.occupants > 0:
+			_add_to(r["units"], t.id, 1)
+			if is_let(room.id):
+				_add_to(r["let"], t.id, 1)
+				if t.rent_per_day > 0:
+					_add_to(r["income"], t.id, t.rent_per_day)
+		if t.capacity > 0:
+			var v: int = book.visits.get(room.id, 0)
+			r["visitors"] += v
+			if v > 0 and t.revenue_per_guest > 0:
+				_add_to(r["income"], t.id, v * t.revenue_per_guest)
+	var income := DayBook.sum_of(r["income"])
+	var expenses := DayBook.sum_of(r["expenses"])
+	var income_before := state.total_income
+	var expenses_before := state.total_expenses
+	r["unpaid"] = state.settle(income, expenses)
+	r["income_booked"] = state.total_income - income_before
+	r["expenses_booked"] = state.total_expenses - expenses_before
+	r["balance"] = state.balance
+	for p: Person in people.values():
+		if p.kind == Person.Kind.WORKER:
+			r["staff"] += 1
+		elif p.kind == Person.Kind.RESIDENT:
+			r["residents"] += 1
+	r["trips"] = book.trips
+	r["avg_wait"] = book.average_wait()
+	r["max_wait"] = book.max_wait
+	r["move_ins"] = book.move_ins
+	# Tenants who have had no way in or out for a whole day leave now.
+	var ids: Array[int] = []
+	ids.assign(tenancy.keys())
+	ids.sort()
+	for rid: int in ids:
+		var tn: Tenancy = tenancy[rid]
+		if not tn.let:
+			_review_unit(rid)
+			continue
+		if _reachable(rid):
+			tn.cut_off_since = -1
+		elif tn.cut_off_since < 0:
+			tn.cut_off_since = now()
+		elif now() - tn.cut_off_since >= MOVE_OUT_AFTER:
+			_move_out(rid)
+			r["move_outs"] += 1
+	_update_next_move_in()
+	book.close(r)
+	day_closed.emit(r)
+
+
+static func _add_to(by_type: Dictionary, type_id: String, amount: int) -> void:
+	by_type[type_id] = int(by_type.get(type_id, 0)) + amount
 
 
 func _remove_person(p: Person) -> void:
@@ -552,7 +795,14 @@ func snapshot() -> Dictionary:
 		for f: int in floors:
 			w.append([f, c.waiting[f].duplicate()])
 		cs.append([c.lift_id, c.pos, c.dir, int(c.door), c.timer, c.held, c.passengers.duplicate(), w])
-	return {"next_person_id": next_person_id, "people": ps, "cars": cs}
+	var ts: Array = []
+	var tids: Array[int] = []
+	tids.assign(tenancy.keys())
+	tids.sort()
+	for rid: int in tids:
+		var tn: Tenancy = tenancy[rid]
+		ts.append([rid, int(tn.let), tn.move_in_at, tn.cut_off_since])
+	return {"next_person_id": next_person_id, "people": ps, "cars": cs, "tenancy": ts, "book": book.to_dict()}
 
 
 # --- queries ----------------------------------------------------------------------------------
@@ -596,6 +846,20 @@ func verify() -> PackedStringArray:
 				var p: Person = people.get(pid)
 				if p == null or p.state != Person.State.WAITING or p.floor != f:
 					out.append("Person %d queued at car %d floor %d is not waiting there." % [pid, lid, f])
+	var household: Dictionary[int, int] = {}
+	for p: Person in people.values():
+		if p.kind != Person.Kind.VISITOR:
+			household[p.room_id] = household.get(p.room_id, 0) + 1
+	for r: RoomInstance in state.rooms():
+		var t := rules.get_type(r.type_id)
+		if t.occupants > 0:
+			if not tenancy.has(r.id):
+				out.append("Unit %d has no occupancy record." % r.id)
+			elif household.get(r.id, 0) != (t.occupants if tenancy[r.id].let else 0):
+				out.append("Unit %d has %d occupants but is %s." % [r.id, household.get(r.id, 0), "let" if tenancy[r.id].let else "vacant"])
+	for rid: int in tenancy:
+		if state.get_room(rid) == null or not _is_unit(state.get_room(rid)):
+			out.append("Occupancy record %d is not a unit." % rid)
 	for p: Person in people.values():
 		if state.get_room(p.room_id) == null:
 			out.append("Person %d belongs to a missing room." % p.id)

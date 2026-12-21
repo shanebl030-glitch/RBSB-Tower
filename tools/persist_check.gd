@@ -81,6 +81,7 @@ func _write_sim(store: SaveStore, rules: GameRules) -> Dictionary:
 		printerr("persist_check: demo tower: ", problem)
 		return {}
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	var guard := 0
 	while guard < 4 * 3600 and not (sim.count_in_state(Person.State.RIDING) > 0 and sim.count_in_state(Person.State.WAITING) > 0
 			and sim.count_in_state(Person.State.WALKING) > 0):

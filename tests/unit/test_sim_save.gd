@@ -70,6 +70,7 @@ func _saved_rush(want: Callable = _riding_and_waiting) -> String:
 	state = TowerState.new(rules)
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	_run_until(sim, want, "the wanted travellers")
 	return SaveCodec.encode(state, 1, sim)
 
@@ -86,6 +87,7 @@ func _person_entry(st: Dictionary, pred: Callable) -> Array:
 func test_saves_throughout_the_morning_rush_restore_exactly() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	# The clock starts at 07:00 on day 1; save and load every 13 s until 10:00. Every save must
 	# restore exactly, and between them they must catch people in every state.
 	var covered: Dictionary[int, bool] = {}
@@ -107,6 +109,7 @@ func test_saves_throughout_the_morning_rush_restore_exactly() -> void:
 func test_mid_journey_save_carries_on_identically() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	_run_until(sim, _riding_and_waiting, "riders and waiters")
 	var result := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
 	check(result.ok and result.sim != null, "decodes: %s" % result.error)
@@ -131,6 +134,7 @@ func test_mid_journey_save_carries_on_identically() -> void:
 func test_save_twice_gives_identical_files() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	_run_until(sim, _riding_and_waiting, "riders and waiters")
 	var a := SaveCodec.encode(state, 1, sim)
 	var loaded := SaveCodec.decode(a, rules)
@@ -145,20 +149,94 @@ func test_save_without_simulation_loads_with_none() -> void:
 	check(result.ok and result.sim == null, "no sim block: the game starts the simulation afresh")
 
 
-func test_saving_straight_after_building_includes_the_new_rooms_people() -> void:
+func test_saving_straight_after_building_includes_the_new_unit_and_later_its_people() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	sim.run(60)
 	check(state.resize(state.room_at(6, 0).id, 0, 8).is_ok(), "extend the shaft to floor 7")
 	var office := _b("office", 9, 7) # built after the last tick: the simulation has not seen it
 	var result := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
 	check(result.ok, "decodes: %s" % result.error)
+	if not result.ok:
+		return
+	check(not result.sim.is_let(office.id) and result.sim.move_in_time(office.id) > state.clock.seconds,
+			"the new office is saved vacant with its tenant on the way")
+	sim.run(sim.move_in_time(office.id) - sim.now())
+	result = SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
+	check(result.ok, "decodes after the move-in: %s" % result.error)
 	if result.ok:
 		var staff := 0
 		for p: Person in result.sim.people.values():
 			if p.room_id == office.id:
 				staff += 1
 		check_eq(staff, rules.get_type("office").occupants, "the new office's staff are in the save")
+
+
+func test_daily_accounts_survive_save_and_load_exactly() -> void:
+	_busy_tower()
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	sim.run(2 * SimClock.SECONDS_PER_DAY + 3 * 3600) # two closed days, and part of day 3 (10:00)
+	check_eq(sim.book.history.size(), 2, "two closed days")
+	check(sim.book.trips > 0, "today's trips so far")
+	var text := SaveCodec.encode(state, 1, sim)
+	var result := SaveCodec.decode(text, rules)
+	check(result.ok, "decodes: %s" % result.error)
+	if not result.ok:
+		return
+	check_eq(_snap(result.sim), _snap(sim), "accounts, occupancy and people restored exactly")
+	sim.run(SimClock.SECONDS_PER_DAY)
+	result.sim.run(SimClock.SECONDS_PER_DAY)
+	check_eq(_snap(result.sim), _snap(sim), "identical a day later, including the next closing")
+	check_eq(result.state.balance, state.balance, "same money")
+
+
+func test_tampered_accounts_and_occupancy_are_rejected() -> void:
+	_busy_tower()
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	sim.run(SimClock.SECONDS_PER_DAY)
+	var text := SaveCodec.encode(state, 1, sim)
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["tenancy"][0][1] = 0), "a let unit marked vacant while its people remain", "occupants")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["tenancy"].pop_back()), "a unit missing from the occupancy list", "occupancy")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["tenancy"][0][2] = 5), "a let unit also expecting a tenant", "expecting")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["history"][0]["income_booked"] = 999_999_999), "a report whose income does not add up", "add up")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["history"][0]["day"] = 99), "a report from the future", "order")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["history"][0]["income"]["casino"] = 5), "an unknown room type in a report", "income")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["today"] = [1, 2]), "malformed figures for today", "today")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"].erase("book")), "missing accounts", "accounts")
+
+
+func test_schema_3_save_with_people_upgrades_with_every_unit_let() -> void:
+	_busy_tower()
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	sim.run(3 * 3600)
+	# Rebuild the file a schema-3 build wrote: the same simulation without occupancy or accounts.
+	var doc: Dictionary = JSON.parse_string(SaveCodec.encode(state, 1, sim))
+	doc["schema_version"] = 3
+	doc["state"]["sim"].erase("tenancy")
+	doc["state"]["sim"].erase("book")
+	doc["checksum"] = SaveCodec.checksum(doc["state"])
+	var result := SaveCodec.decode(JSON.stringify(doc), rules)
+	check(result.ok, "a schema-3 save with people loads: %s" % result.error)
+	if not result.ok:
+		return
+	check_eq(result.sim.units_let(), sim.tenancy.size(), "every unit let, as schema 3 implied")
+	check(result.sim.book.history.is_empty(), "no accounts yet")
+	check_eq(JSON.stringify(result.sim.snapshot()["people"]), JSON.stringify(sim.snapshot()["people"]), "people unchanged")
+	# A damaged schema-3 file is still refused.
+	doc["state"]["balance"] = int(doc["state"]["balance"]) + 1
+	check(not SaveCodec.decode(JSON.stringify(doc), rules).ok, "a damaged schema-3 save is refused")
 
 
 func test_old_schema_2_save_upgrades_without_people() -> void:
@@ -174,6 +252,7 @@ func test_old_schema_2_save_upgrades_without_people() -> void:
 func test_schema_2_save_cannot_smuggle_a_simulation() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	var st := SaveCodec.state_to_dict(state)
 	st["sim"] = sim.snapshot()
 	var text := JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": 2, "game_version": "x",
@@ -184,6 +263,7 @@ func test_schema_2_save_cannot_smuggle_a_simulation() -> void:
 func test_save_store_keeps_the_simulation() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	_run_until(sim, _riding_and_waiting, "riders and waiters")
 	var dir := TestCase.scratch("sim_save")
 	TestCase.remove_tree(dir)
@@ -305,6 +385,7 @@ func test_lift_queues_must_agree_with_people() -> void:
 func test_people_never_share_a_route_list() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	# Two colleagues set off for the same office: their routes are equal (the route cache
 	# answers the second), but each must own a separate list, because a shaft resized under
 	# one of them rewrites that person's legs.
@@ -326,6 +407,7 @@ func test_people_never_share_a_route_list() -> void:
 func test_riders_put_down_early_by_a_shortened_shaft_never_count_as_arrived() -> void:
 	var lift := _busy_tower()
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	var top_bound := func() -> int:
 		var n := 0
 		for p: Person in sim.people.values():

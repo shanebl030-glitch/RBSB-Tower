@@ -166,6 +166,7 @@ func test_collective_control_picks_up_same_direction_only() -> void:
 func test_a_working_day_brings_everyone_in_and_home() -> void:
 	_office_tower(8)
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	var workers := sim.people.size()
 	check_eq(workers, 16 * 6, "six workers per office (2 offices x 8 floors)")
 	# 07:00 -> 10:00: everyone arrives.
@@ -194,6 +195,7 @@ func test_residents_and_cafe_visitors() -> void:
 	_b("apartment", 0, 1) # bays 0-11
 	_b("cafe", 12, 1) # bays 12-17: floor 1 is one run 0..19 with the stairs
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	check_eq(sim.count_in_state(Person.State.IN_ROOM), 3, "residents start at home")
 	var seen_visitors := 0
 	var peak := 0
@@ -215,30 +217,133 @@ func test_residents_and_cafe_visitors() -> void:
 	check(sim.trips_completed >= 2 * 40, "visitors made their trips (%d trips)" % sim.trips_completed)
 
 
-func test_unreachable_office_is_reported_and_its_workers_stay_away() -> void:
+func test_an_unreachable_office_stays_vacant_until_it_can_be_reached() -> void:
 	_b("lobby", 0, 0)
 	_b("lobby", 6, 0)
-	_b("office", 4, 1) # bays 4-11; no stairs or lift
+	var office := _b("office", 4, 1) # bays 4-11; no stairs or lift
 	var sim := TowerSim.new(state)
+	check(not sim.is_let(office.id), "a new office starts vacant")
+	check_eq(sim.move_in_time(office.id), -1, "no tenant is planned while nobody can get there")
 	sim.run(4 * 3600)
-	check_eq(sim.count_in_state(Person.State.AWAY), 6, "nobody got in")
-	check(sim.unreachable_rooms.size() == 1, "the office is reported unreachable")
-	# Adding stairs fixes it the same day.
+	check(not sim.is_let(office.id) and sim.people.is_empty(), "still vacant and empty after four hours")
+	# A lift fixes it: a tenant is planned within the move-in window and the staff arrive.
 	_b("lift", 12, 0, 2) # bays 12-14, floors G-1, next to the office
-	sim.run(2 * 3600)
-	check_eq(sim.count_in_state(Person.State.IN_ROOM), 6, "they arrive once a lift exists")
-	check(sim.unreachable_rooms.is_empty(), "no longer reported")
+	sim.ensure_synced()
+	var at := sim.move_in_time(office.id)
+	check(at >= sim.now() + TowerSim.MOVE_IN_MIN and at < sim.now() + TowerSim.MOVE_IN_MIN + TowerSim.MOVE_IN_SPREAD,
+			"move-in planned 30-120 minutes ahead (%d s)" % (at - sim.now()))
+	sim.run(at - sim.now())
+	check(sim.is_let(office.id), "let at the planned time")
+	check_eq(sim.people.size(), 6, "six staff")
+	sim.run(1800)
+	check_eq(sim.count_in_state(Person.State.IN_ROOM), 6, "staff let in during the working day come straight in")
+	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
+
+
+func test_a_let_office_cut_off_is_reported_then_loses_its_tenants() -> void:
+	_b("lobby", 0, 0)
+	_b("lobby", 6, 0)
+	var office := _b("office", 4, 1)
+	var lift := _b("lift", 12, 0, 2)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	check(sim.is_let(office.id), "staged as let")
+	sim.run(4 * 3600) # 11:00, staff at their desks
+	check(state.demolish(lift.id).is_ok(), "remove the only way up")
+	sim.run(17 * 3600 + 1) # past 17:00 they try to leave; past midnight the day closes
+	check(sim.unreachable_rooms.has(office.id), "the office is reported unreachable")
+	check(sim.is_let(office.id), "tenants stay through the first night (cut off for less than a day)")
+	sim.run(SimClock.SECONDS_PER_DAY)
+	check(not sim.is_let(office.id), "after a whole day cut off, the tenants leave")
+	check_eq(sim.people.size(), 0, "and their staff are gone")
+	check_eq(int(sim.book.last_report()["move_outs"]), 1, "recorded in the day report")
+	check_eq(sim.move_in_time(office.id), -1, "no new tenant while it is still unreachable")
+	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
+
+
+func test_midnight_books_rent_takings_and_upkeep_exactly() -> void:
+	var lift := _office_tower(3) # three cafés, six offices
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var income0 := state.total_income
+	var expenses0 := state.total_expenses
+	var balance0 := state.balance
+	var closed: Array[Dictionary] = []
+	sim.day_closed.connect(func(r: Dictionary) -> void: closed.append(r))
+	sim.run(SimClock.SECONDS_PER_DAY - SimClock.START_SECONDS) # 07:00 -> midnight
+	check_eq(closed.size(), 1, "one day closed at midnight")
+	if closed.is_empty():
+		return
+	var r := closed[0]
+	check_eq(int(r["day"]), 1, "day 1")
+	# Rent: every unit is let. Upkeep: every structure standing. Takings: visitors served.
+	var rent := 0
+	var upkeep := 0
+	for room: RoomInstance in state.rooms():
+		var t := rules.get_type(room.type_id)
+		upkeep += t.upkeep_for(room.height)
+		if t.occupants > 0:
+			rent += t.rent_per_day
+	var visitors := int(r["visitors"])
+	check(visitors > 0 and visitors <= 3 * rules.get_type("cafe").capacity, "café visitors served (%d)" % visitors)
+	var takings := visitors * rules.get_type("cafe").revenue_per_guest
+	check_eq(DayBook.sum_of(r["income"]), rent + takings, "income = rent + café takings")
+	check_eq(int(r["income"].get("cafe", 0)), takings, "takings booked against the café")
+	check_eq(DayBook.sum_of(r["expenses"]), upkeep, "expenses = upkeep of every structure")
+	check_eq(int(r["expenses"].get("lift", 0)), rules.get_type("lift").upkeep_for(state.get_room(lift.id).height), "lift upkeep includes its floors")
+	check_eq(state.total_income - income0, int(r["income_booked"]), "the ledger received the day's income")
+	check_eq(state.total_expenses - expenses0, int(r["expenses_booked"]), "and paid the day's costs")
+	check_eq(int(r["unpaid"]), 0, "nothing unpaid")
+	check_eq(state.balance, balance0 + rent + takings - upkeep, "balance moved by exactly the net")
+	check_eq(int(r["balance"]), state.balance, "report records the closing balance")
+	check(state.ledger_balanced(), "ledger identity holds")
+	check_eq(int(r["staff"]), 6 * 6, "staff counted")
+	check(int(r["trips"]) >= 36 * 2, "trips counted (%d)" % int(r["trips"]))
+	check(int(r["max_wait"]) >= int(r["avg_wait"]), "wait figures consistent")
+	check_eq(int((r["let"] as Dictionary).get("office", 0)), 6, "six offices let")
+	check_eq(int((r["units"] as Dictionary).get("office", 0)), 6, "of six")
+	check(sim.book.trips == 0 and sim.book.visits.is_empty(), "today's figures start again")
+
+
+func test_costs_never_push_the_balance_below_zero() -> void:
+	_b("lobby", 0, 0)
+	_b("lobby", 6, 0) # $300 a day of upkeep and no income at all
+	# Nearly broke: the rest of the starting money recorded as spent, so the ledger still balances.
+	state.restore_counters(100, rules.starting_balance - 100, 0, state.next_id())
+	check(state.ledger_balanced(), "staged ledger balances")
+	var sim := TowerSim.new(state)
+	sim.run(SimClock.SECONDS_PER_DAY - SimClock.START_SECONDS)
+	var r := sim.book.last_report()
+	check(state.balance >= 0, "balance never negative (%d)" % state.balance)
+	check_eq(int(r["expenses_booked"]) + int(r["unpaid"]), DayBook.sum_of(r["expenses"]), "paid + unpaid = costs")
+	check_eq(int(r["expenses_booked"]), 100, "what money there was went to the costs")
+	check_eq(int(r["unpaid"]), 200, "the shortfall is reported")
+	check_eq(state.balance, 0, "balance stops at zero")
+	check(state.ledger_balanced(), "ledger identity holds")
+
+
+func test_history_keeps_four_weeks() -> void:
+	_office_tower(2)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	sim.run(30 * SimClock.SECONDS_PER_DAY)
+	check_eq(sim.book.history.size(), DayBook.HISTORY_DAYS, "28 days kept")
+	check_eq(int(sim.book.history[-1]["day"]), state.clock.day() - 1, "latest is yesterday")
+	check_eq(int(sim.book.totals(7)["days"]), 7, "a week's totals")
+	check(sim.verify().is_empty(), "consistent after a month")
 
 
 func test_simulation_is_deterministic() -> void:
 	_office_tower(6)
 	var a := TowerSim.new(state)
+	a.stage_full_occupancy() # a lived-in tower from the start
 	a.run(2 * 3600 + 17)
 	var snap_a := JSON.stringify(a.snapshot())
 	var state2 := TowerState.new(rules)
 	for r: RoomInstance in _sorted_rooms(state):
 		check(state2.build(r.type_id, r.bay, r.floor_index, r.height).is_ok(), "rebuild")
 	var b := TowerSim.new(state2)
+	b.stage_full_occupancy() # a lived-in tower from the start
 	b.run(2 * 3600 + 17)
 	check_eq(JSON.stringify(b.snapshot()), snap_a, "identical towers give identical simulations")
 	check(a.count_in_state(Person.State.RIDING) + a.count_in_state(Person.State.WAITING) + a.count_in_state(Person.State.IN_ROOM) > 0, "the snapshot is not trivially empty")
@@ -253,6 +358,7 @@ func _sorted_rooms(s: TowerState) -> Array[RoomInstance]:
 func test_demolishing_and_resizing_a_busy_lift_keeps_everyone_consistent() -> void:
 	var lift := _office_tower(8)
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy() # a lived-in tower from the start
 	# Run into the morning rush until the car has passengers on board.
 	var car: LiftCar = sim.cars[lift.id]
 	var guard := 0
