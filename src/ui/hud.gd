@@ -12,6 +12,8 @@ signal budget_toggled
 signal demolish_selected_pressed
 ## Inspector lift buttons: resize the selected shaft to span new_bottom over new_height storeys.
 signal lift_resize_pressed(room_id: int, new_bottom: int, new_height: int)
+## A time control was pressed (a SimClock.Speed value).
+signal speed_selected(speed: int)
 
 const TOOL_SELECT := "select"
 const TOOL_DEMOLISH := "demolish"
@@ -32,6 +34,12 @@ var build_bar: PanelContainer
 var info_panel: PanelContainer
 var budget_panel: BudgetPanel
 
+## Time controls by SimClock.Speed value.
+var speed_buttons: Dictionary[int, Button] = {}
+var clock_label: Label
+var time_panel: PanelContainer
+var _clock_shown: int = -1
+var _speed_group := ButtonGroup.new()
 var _balance_label: Label
 var _spent_label: Label
 var _dirty_label: Label
@@ -97,6 +105,7 @@ func setup(p_rules: GameRules) -> void:
 	var right_spacer := _ignore(Control.new())
 	right_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(right_spacer)
+	_build_time_panel(right)
 	_coords = UiTheme.label("", "DimLabel", HORIZONTAL_ALIGNMENT_RIGHT)
 	right.add_child(_coords)
 	var bottom := _ignore(MarginContainer.new())
@@ -139,6 +148,44 @@ func _build_top_bar(parent: Control) -> void:
 	budget_button = _bar_button(row, "Budget", "Show the construction budget (B)", budget_toggled)
 	save_button = _bar_button(row, "Save", "Save the game (Ctrl+S)", save_pressed)
 	menu_button = _bar_button(row, "Menu", "Pause menu (Esc)", menu_pressed)
+
+
+## Clock and time controls: a compact panel at the bottom right, above the cursor coordinates.
+func _build_time_panel(parent: Control) -> void:
+	time_panel = PanelContainer.new()
+	time_panel.name = "TimePanel"
+	time_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	parent.add_child(time_panel)
+	var row := _ignore(HBoxContainer.new())
+	row.add_theme_constant_override("separation", 10)
+	time_panel.add_child(row)
+	clock_label = _stat(row, "TIME")
+	clock_label.name = "ClockLabel"
+	clock_label.custom_minimum_size = Vector2(118, 0)
+	var speeds := _ignore(HBoxContainer.new())
+	speeds.name = "SpeedButtons"
+	speeds.add_theme_constant_override("separation", 2)
+	speeds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(speeds)
+	var hints := {
+		SimClock.Speed.PAUSED: "Pause time (Space)",
+		SimClock.Speed.NORMAL: "Normal speed: 30 game seconds per second ([ or , to slow down)",
+		SimClock.Speed.FAST: "3× speed (] or . to speed up)",
+		SimClock.Speed.FASTEST: "10× speed: a game hour every 12 seconds",
+	}
+	for sp: int in [SimClock.Speed.PAUSED, SimClock.Speed.NORMAL, SimClock.Speed.FAST, SimClock.Speed.FASTEST]:
+		var b := UiTheme.button("II" if sp == SimClock.Speed.PAUSED else SimClock.SPEED_LABELS[sp])
+		b.name = "Speed%d" % sp
+		b.toggle_mode = true
+		b.button_group = _speed_group
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(36, 0)
+		HoverTip.set_hint(b, hints[sp])
+		var value := sp
+		b.pressed.connect(func() -> void: speed_selected.emit(value))
+		speeds.add_child(b)
+		speed_buttons[sp] = b
+	speed_buttons[SimClock.Speed.NORMAL].set_pressed_no_signal(true)
 
 
 func _stat(row: HBoxContainer, caption: String) -> Label:
@@ -285,6 +332,21 @@ func update_money(state: TowerState) -> void:
 		budget_panel.refresh(state)
 
 
+## Shows the game time (updated when the minute changes).
+func set_clock(clock: SimClock) -> void:
+	var minute := clock.seconds / 60
+	if minute == _clock_shown:
+		return
+	_clock_shown = minute
+	clock_label.text = clock.label()
+
+
+func set_speed(sp: int) -> void:
+	for id: int in speed_buttons:
+		speed_buttons[id].set_pressed_no_signal(id == sp)
+	clock_label.add_theme_color_override("font_color", UiTheme.ACCENT if sp == SimClock.Speed.PAUSED else UiTheme.TEXT)
+
+
 func set_unsaved(unsaved: bool) -> void:
 	_dirty_label.text = "Unsaved changes" if unsaved else ""
 
@@ -323,7 +385,8 @@ func show_info(title: String, body: String, demolish_button: bool) -> void:
 	_lift_row.visible = false
 
 
-func show_room_info(state: TowerState, room: RoomInstance) -> void:
+## `live`: current figures from the simulation (RoomStatus), shown under the room details.
+func show_room_info(state: TowerState, room: RoomInstance, live: String = "") -> void:
 	var t := rules.get_type(room.type_id)
 	var place := "%s, bays %d–%d" % [_floor_title(room.floor_index), room.bay, room.end_bay() - 1]
 	if room.height > 1:
@@ -335,12 +398,10 @@ func show_room_info(state: TowerState, room: RoomInstance) -> void:
 		Money.format(t.cost_for(room.height)), Money.format(rules.refund_for(room.type_id, room.height))]
 	if not check.is_ok():
 		body += "\n\n" + check.message
-	if t.is_lift():
-		body += "\n\nThe car is shown parked; lift service and passengers arrive in a later stage."
-	elif t.is_stairs():
-		body += "\n\nPeople start using stairs in a later stage."
-	else:
-		body += "\n\nTenants and income arrive in a later version."
+	if live != "":
+		body += "\n\n" + live
+	if not t.is_transport():
+		body += "\n\nRent, upkeep and income arrive in a later stage."
 	show_info(t.display_name, body, true)
 	_info_demolish.disabled = not check.is_ok()
 	_info_demolish.text = "Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower()
@@ -440,7 +501,7 @@ func toast(message: String, kind: ToastStack.Kind = ToastStack.Kind.INFO) -> voi
 
 ## True when the pointer is over an interactive HUD element (so the world must ignore it).
 func is_pointer_over_ui(screen_pos: Vector2) -> bool:
-	for c: Control in [top_bar, build_bar, info_panel, budget_panel]:
+	for c: Control in [top_bar, build_bar, info_panel, budget_panel, time_panel]:
 		if c.visible and c.get_global_rect().has_point(screen_pos):
 			return true
 	return false

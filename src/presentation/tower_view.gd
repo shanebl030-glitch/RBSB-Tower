@@ -12,6 +12,8 @@ var effects_enabled: bool = true
 var ground: GroundLayer
 var rooms_root: Node2D
 var structure: StructureLayer
+## People and lift cars from the simulation (drawn above rooms, below the building envelope).
+var sim_layer: SimLayer
 var effects: Effects
 var preview: PlacementPreview
 var _visuals: Dictionary[int, RoomVisual] = {}
@@ -24,6 +26,9 @@ func _ready() -> void:
 	rooms_root = Node2D.new()
 	rooms_root.name = "Rooms"
 	add_child(rooms_root)
+	sim_layer = SimLayer.new()
+	sim_layer.name = "People"
+	add_child(sim_layer)
 	structure = StructureLayer.new()
 	add_child(structure)
 	effects = Effects.new()
@@ -41,6 +46,9 @@ func bind(p_state: TowerState) -> void:
 	for v: RoomVisual in _visuals.values():
 		v.queue_free()
 	_visuals.clear()
+	sim_layer.state = state
+	sim_layer.sim = null
+	sim_layer.camera = camera
 	ground.plot_width = state.rules.plot_width
 	ground.floors = state.rules.floor_count
 	ground.basements = state.rules.basement_floors
@@ -52,6 +60,12 @@ func bind(p_state: TowerState) -> void:
 	state.room_removed.connect(_on_room_removed)
 	state.changed.connect(_on_changed)
 	structure.queue_redraw()
+
+
+## Shows this simulation of the bound tower (null: lifts drawn idle at their lowest floor).
+func bind_sim(p_sim: TowerSim) -> void:
+	assert(p_sim == null or p_sim.state == state, "The simulation belongs to a different tower.")
+	sim_layer.sim = p_sim
 
 
 func visual_count() -> int:

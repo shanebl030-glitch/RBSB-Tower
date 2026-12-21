@@ -122,8 +122,9 @@ func test_car_answers_a_call_and_delivers() -> void:
 	check_eq(log.size(), 1, "delivered")
 	if log.size() == 1:
 		check_eq(log[0][2], 9, "at floor 9")
-		# 5 floors up (10 s), doors (2+3+1+2), 4 floors (8 s), doors open (2): about 28 s.
-		check(log[0][0] < 40, "promptly (%d s)" % log[0][0])
+		# 5 floors up, doors open + dwell + one boarding + close, 4 floors, doors open.
+		var expected := 9 * 2 + LiftCar.DOOR_TICKS * 3 + LiftCar.DWELL_TICKS + LiftCar.TRANSFER_TICKS
+		check(log[0][0] <= expected + 5, "promptly (%d s, expected about %d)" % [log[0][0], expected])
 	check(car.dir == 0 and car.door == LiftCar.Door.CLOSED and car.waiting.is_empty(), "idle afterwards")
 
 
@@ -135,9 +136,11 @@ func test_car_capacity_leaves_people_and_comes_back() -> void:
 		people[p.id] = p
 		car.add_waiting(p)
 	var log: Array = []
-	_run_car(car, people, 60, log)
+	# Board 16 (dwell + 16 transfers), close, 8 floors, open: the first 16 are delivered.
+	var first := LiftCar.DOOR_TICKS * 3 + LiftCar.DWELL_TICKS + 16 * LiftCar.TRANSFER_TICKS + 8 * 2 + 5
+	_run_car(car, people, first, log)
 	check_eq(log.size(), 16, "first trip carries exactly the capacity")
-	_run_car(car, people, 200, log)
+	_run_car(car, people, 600, log)
 	check_eq(log.size(), 20, "the car returns for the other four")
 	check(people.is_empty(), "nobody left behind")
 

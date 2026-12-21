@@ -92,6 +92,8 @@ func _start() -> void:
 	var b := _button("NewGameButton")
 	check(b != null, "main menu has New Game")
 	_press(b)
+	# Time stands still unless a test runs it, so construction checks compare like with like.
+	game.set_speed(SimClock.Speed.PAUSED)
 	await wait_frames(3)
 	# Frame the lower floors at 100% zoom so world clicks land on known cells.
 	game.camera.set_zoom_level(1.0)
@@ -656,3 +658,221 @@ func test_every_tool_panel_and_the_lift_inspector_fit_the_minimum_window() -> vo
 	await wait_frames(3)
 	check(vp.encloses(game.hud.build_bar.get_global_rect()), "tool bar inside the window with the lift inspector open")
 	check(vp.encloses(game.hud.info_panel.get_global_rect()), "lift inspector inside the window (%s)" % game.hud.info_panel.get_global_rect())
+
+
+# --- S4: time, people and lifts in the running game -------------------------------------------
+
+## Builds the 6-storey DemoTowers block (affordable from the standard capital) through the
+## controller and returns its lift.
+func _people_tower() -> RoomInstance:
+	var problem := DemoTowers.people_tower(game.build_at)
+	check_eq(problem, "", "demo tower builds")
+	game.close_all_modals()
+	return game.state.room_at(28, 0)
+
+
+## Runs single ticks until `want` holds, at most `limit`. Returns whether it did.
+func _tick_until(want: Callable, limit: int) -> bool:
+	for i in limit:
+		if want.call():
+			return true
+		game.run_ticks(1)
+	return want.call()
+
+
+## The live simulation passes the same strict validation a save file must pass, and nobody is
+## left riding a car that does not carry them.
+func _check_sim_consistent(label: String) -> void:
+	var restored: Variant = TowerSim.from_snapshot(game.state, game.sim.snapshot())
+	check(restored is TowerSim, "%s: simulation is consistent (%s)" % [label, restored if restored is String else "ok"])
+	var aboard: Dictionary[int, bool] = {}
+	for car: LiftCar in game.sim.cars.values():
+		for pid: int in car.passengers:
+			aboard[pid] = true
+	for p: Person in game.sim.people.values():
+		if p.state == Person.State.RIDING:
+			check(aboard.has(p.id), "%s: rider %d is in a car" % [label, p.id])
+
+
+func _frame_tower() -> void:
+	game.camera.zoom = Vector2(0.6, 0.6)
+	game.camera.position = Vector2(29 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.5)
+	await wait_frames(3)
+
+
+func test_time_controls_pause_speed_and_keys() -> void:
+	await _start()
+	_people_tower()
+	var t0 := game.state.clock.seconds
+	check_eq(game.advance_time(1.0), 0, "paused: no ticks")
+	check_eq(game.state.clock.seconds, t0, "paused: clock stands still")
+	_press(game.hud.speed_buttons[SimClock.Speed.NORMAL])
+	await wait_frames(1)
+	check_eq(game.speed, SimClock.Speed.NORMAL, "1× button selects normal speed")
+	t0 = game.state.clock.seconds
+	check_eq(game.advance_time(1.0), 30, "1×: one real second is 30 game seconds")
+	check_eq(game.state.clock.seconds, t0 + 30, "clock advanced by the ticks run")
+	_key(KEY_BRACKETRIGHT)
+	check_eq(game.speed, SimClock.Speed.FAST, "] speeds up to 3×")
+	check_eq(game.advance_time(1.0), 90, "3×: 90 game seconds per real second")
+	_key(KEY_BRACKETRIGHT)
+	_key(KEY_BRACKETRIGHT)
+	check_eq(game.speed, SimClock.Speed.FASTEST, "] stops at 10×")
+	check_eq(game.advance_time(0.5), 150, "10×: 300 game seconds per real second")
+	_key(KEY_SPACE)
+	check_eq(game.speed, SimClock.Speed.PAUSED, "Space pauses")
+	check(game.hud.speed_buttons[SimClock.Speed.PAUSED].button_pressed, "pause button shows pressed")
+	_key(KEY_SPACE)
+	check_eq(game.speed, SimClock.Speed.FASTEST, "Space resumes at the previous speed")
+	_key(KEY_BRACKETLEFT)
+	check_eq(game.speed, SimClock.Speed.FAST, "[ slows down")
+	# A dialog stops time.
+	_key(KEY_F1)
+	await wait_frames(2)
+	check(game.has_modal(), "help open")
+	t0 = game.state.clock.seconds
+	check_eq(game.advance_time(1.0), 0, "no time passes while a dialog is open")
+	check_eq(game.state.clock.seconds, t0, "clock still while a dialog is open")
+	game.close_all_modals()
+	await wait_frames(1)
+	check(game.advance_time(1.0) > 0, "time resumes when the dialog closes")
+	check(game.is_unsaved(), "time passing in a built tower counts as unsaved")
+
+
+func test_people_and_lift_car_drawn_from_the_simulation() -> void:
+	await _start()
+	var lift := _people_tower()
+	check(lift != null and game.sim.cars.has(lift.id), "lift has a simulated car")
+	if lift == null or not game.sim.cars.has(lift.id):
+		return
+	await _frame_tower()
+	check(game.view.sim_layer.drawn_cars >= 1, "car drawn while paused (%d)" % game.view.sim_layer.drawn_cars)
+	var car: LiftCar = game.sim.cars[lift.id]
+	var busy := func() -> bool: return car.passengers.size() >= 1 or game.sim.count_in_state(Person.State.WALKING) >= 1
+	check(_tick_until(busy, 2 * 86400), "someone travels on the first day")
+	await wait_frames(2)
+	var on_view := game.sim.count_in_state(Person.State.WALKING) + game.sim.count_in_state(Person.State.WAITING) \
+			+ game.sim.count_in_state(Person.State.ON_STAIRS) + game.sim.count_in_state(Person.State.RIDING)
+	check(game.view.sim_layer.drawn_people >= 1 and game.view.sim_layer.drawn_people <= on_view,
+			"travellers drawn from the simulation (%d drawn, %d travelling)" % [game.view.sim_layer.drawn_people, on_view])
+	# The car drawn where the simulation has it, and the inspector shows the same.
+	var v: Vector2 = game.view.sim_layer.car_view(car)
+	check(absf(v.x - car.floor_position()) <= 1.0, "car drawn at its simulated floor (%.2f vs %.2f)" % [v.x, car.floor_position()])
+	game.set_tool(Hud.TOOL_SELECT)
+	_click(_cell_screen(29.5, 0))
+	await wait_frames(2)
+	check_eq(game.selected_room_id, lift.id, "lift selected")
+	var shown := RoomStatus.describe(game.sim, lift)
+	check(shown.contains("Aboard: %d of" % car.passengers.size()), "inspector reports riders: %s" % shown)
+
+
+func test_resize_and_remove_a_lift_while_carrying_riders() -> void:
+	await _start()
+	var lift := _people_tower()
+	if lift == null:
+		check(false, "lift built")
+		return
+	var car: LiftCar = game.sim.cars[lift.id]
+	var carrying := func() -> bool: return car.passengers.size() >= 1 and car.floor_position() > 0.5
+	check(_tick_until(carrying, 2 * 86400), "car carrying riders above the ground floor")
+	# Shorten the top through the inspector's button, exactly as a player would.
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = lift.id
+	game.hud.show_room_info(game.state, lift)
+	await wait_frames(2)
+	var shorten := _button("Lift_shorten_top")
+	check(shorten != null and not shorten.disabled, "Shorten top offered")
+	_press(shorten)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift.id).height, 6, "shaft shortened")
+	_check_sim_consistent("after shortening with riders")
+	game.run_ticks(1800)
+	_check_sim_consistent("half an hour after shortening")
+	# Undo restores the shaft; the simulation follows.
+	_key(KEY_Z, true)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift.id).height, 7, "undo restores the shaft")
+	_check_sim_consistent("after undo")
+	check(_tick_until(func() -> bool: return car.passengers.size() >= 1, 86400), "car carrying riders again")
+	var riders := car.passengers.duplicate()
+	# Remove the lift outright from the inspector.
+	game.selected_room_id = lift.id
+	game.hud.show_room_info(game.state, lift)
+	await wait_frames(2)
+	_press(_button("InfoDemolishButton"))
+	await wait_frames(2)
+	check(game.state.get_room(lift.id) == null, "lift removed")
+	check(not game.sim.cars.has(lift.id), "its car is gone")
+	for pid: int in riders:
+		var p: Person = game.sim.people.get(pid)
+		check(p == null or p.state != Person.State.RIDING, "rider %d set down when the car was removed" % pid)
+	_check_sim_consistent("after removing a carrying lift")
+	game.run_ticks(3600)
+	_check_sim_consistent("an hour after removal")
+
+
+func test_save_and_load_mid_journey_through_the_menus() -> void:
+	await _start()
+	var lift := _people_tower()
+	var car: LiftCar = game.sim.cars[lift.id]
+	var mid := func() -> bool: return car.passengers.size() >= 1 and game.sim.count_in_state(Person.State.WAITING) + game.sim.count_in_state(Person.State.WALKING) >= 1
+	check(_tick_until(mid, 2 * 86400), "a moment with people riding and others on their way")
+	var at_save := JSON.stringify(game.sim.snapshot())
+	var clock := game.state.clock.seconds
+	check(game.save_to_slot(2), "saved")
+	check(not game.is_unsaved(), "clean after saving")
+	game.run_ticks(3600)
+	var later := JSON.stringify(game.sim.snapshot())
+	# Close and relaunch, then load through the main menu.
+	game.queue_free()
+	await wait_frames(2)
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(3)
+	_press(_button("LoadGameButton"))
+	await wait_frames(2)
+	var dialog := game.find_child("LoadDialog", true, false)
+	check(dialog != null, "load dialog opened")
+	if dialog == null:
+		return
+	_press(dialog.find_child("Slot2", true, false).find_child("LoadButton", true, false) as Button)
+	await wait_frames(2)
+	check_eq(game.mode, GameController.Mode.PLAYING, "playing after load")
+	check_eq(game.speed, SimClock.Speed.PAUSED, "a loaded game starts paused")
+	check_eq(game.state.clock.seconds, clock, "clock restored")
+	check_eq(JSON.stringify(game.sim.snapshot()), at_save, "people and cars restored exactly mid-journey")
+	game.run_ticks(3600)
+	check_eq(JSON.stringify(game.sim.snapshot()), later, "identical to the original an hour later")
+	await _frame_tower()
+	check(game.view.sim_layer.drawn_cars >= 1, "restored car drawn")
+
+
+func test_older_save_migrates_when_loaded_through_the_menu() -> void:
+	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	var src := FileAccess.get_file_as_string("res://tests/fixtures/save_schema1_v0.1.0.json")
+	check(src != "", "schema 1 fixture readable")
+	var f := FileAccess.open(SAVE_DIR.path_join("slot_1" + SaveStore.EXTENSION), FileAccess.WRITE)
+	f.store_string(src)
+	f.close()
+	game.queue_free()
+	await wait_frames(2)
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(3)
+	_press(_button("LoadGameButton"))
+	await wait_frames(2)
+	var dialog := game.find_child("LoadDialog", true, false)
+	check(dialog != null, "load dialog opened")
+	if dialog == null:
+		return
+	_press(dialog.find_child("Slot1", true, false).find_child("LoadButton", true, false) as Button)
+	await wait_frames(2)
+	check_eq(game.mode, GameController.Mode.PLAYING, "a 0.1.0 save loads")
+	check_eq(game.state.room_count(), 5, "its rooms are kept")
+	check(game.sim != null, "a fresh simulation starts for it")
+	game.set_speed(SimClock.Speed.NORMAL)
+	check_eq(game.advance_time(1.0), 30, "time runs in the migrated game")
+	check(game.save_to_slot(1), "re-saved")
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE_DIR.path_join("slot_1" + SaveStore.EXTENSION)))
+	check_eq(int(saved.get("schema_version", 0)), SaveCodec.SCHEMA_VERSION, "re-saved at the current schema")
+	check(saved["state"].has("sim"), "re-save includes the simulation")

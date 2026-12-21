@@ -16,6 +16,16 @@ var store: SaveStore
 var state: TowerState
 var history := ConstructionHistory.new()
 var mode: Mode = Mode.MENU
+## The people and lift simulation of the tower being played (null in the main menu).
+var sim: TowerSim
+## Game speed, and the speed to return to when unpausing.
+var speed: SimClock.Speed = SimClock.Speed.NORMAL
+var _resume_speed: SimClock.Speed = SimClock.Speed.NORMAL
+## Fraction of a tick carried between frames (display pacing only; never saved).
+var _carry: float = 0.0
+## Frames in which the per-frame tick cap made the game run slower than requested.
+var slowed_frames: int = 0
+var _info_refresh: float = 0.0
 
 var world: Node2D
 var view: TowerView
@@ -29,6 +39,8 @@ var hover_tip: HoverTip
 var current_tool: String = Hud.TOOL_SELECT
 var selected_room_id: int = -1
 var saved_revision: int = 0
+## Game clock at the last save or load (time passing is progress that a save would keep).
+var saved_clock: int = 0
 var _right_down: bool = false
 var _right_press_pos: Vector2 = Vector2.ZERO
 var _right_dragged: bool = false
@@ -152,6 +164,7 @@ func _connect_hud() -> void:
 			demolish_room(selected_room_id))
 	hud.lift_resize_pressed.connect(func(room_id: int, new_bottom: int, new_height: int) -> void:
 		resize_lift(room_id, new_bottom, new_height))
+	hud.speed_selected.connect(func(s: int) -> void: set_speed(s as SimClock.Speed))
 
 
 # --- game lifecycle ---------------------------------------------------------------------------
@@ -181,15 +194,19 @@ func start_new_game() -> void:
 	_confirm_discard(func() -> void:
 		var fresh := TowerState.new(rules)
 		_begin_play(fresh)
+		set_speed(SimClock.Speed.NORMAL)
 		hud.toast("New game: %s starting capital. Build a Lobby on the ground floor first." % Money.format(rules.starting_balance), ToastStack.Kind.INFO))
 
 
-func _begin_play(p_state: TowerState) -> void:
+## `p_sim`: the simulation restored from a save, or null to start the people afresh.
+func _begin_play(p_state: TowerState, p_sim: TowerSim = null) -> void:
 	close_all_modals()
 	_main_menu = null
 	history.clear()
-	_bind_state(p_state, true)
+	_bind_state(p_state, true, p_sim)
 	saved_revision = state.revision
+	saved_clock = state.clock.seconds
+	_carry = 0.0
 	mode = Mode.PLAYING
 	hud.visible = true
 	camera.input_enabled = true
@@ -199,25 +216,33 @@ func _begin_play(p_state: TowerState) -> void:
 	_refresh_hud()
 
 
-func _bind_state(p_state: TowerState, playing: bool) -> void:
+func _bind_state(p_state: TowerState, playing: bool, p_sim: TowerSim = null) -> void:
 	if state != null and state.changed.is_connected(_on_state_changed):
 		state.changed.disconnect(_on_state_changed)
 	state = p_state
 	view.effects_enabled = playing
 	view.bind(state)
+	sim = (p_sim if p_sim != null else TowerSim.new(state)) if playing else null
+	view.bind_sim(sim)
 	if playing:
 		state.changed.connect(_on_state_changed)
 
 
 func _on_state_changed() -> void:
+	if sim != null:
+		sim.ensure_synced()
 	if selected_room_id != -1 and state.get_room(selected_room_id) == null:
 		selected_room_id = -1
 		set_tool(current_tool)
 	_refresh_hud()
 
 
+## True when building, or time passing in a tower that has rooms, has changed the game since
+## it was last saved or loaded. (Time passing over an empty plot is nothing worth saving.)
 func is_unsaved() -> bool:
-	return mode == Mode.PLAYING and state != null and state.revision != saved_revision
+	if mode != Mode.PLAYING or state == null:
+		return false
+	return state.revision != saved_revision or (state.clock.seconds != saved_clock and state.room_count() > 0)
 
 
 func _refresh_hud() -> void:
@@ -227,7 +252,53 @@ func _refresh_hud() -> void:
 	hud.set_history(history.can_undo(), history.can_redo())
 	hud.set_unsaved(is_unsaved())
 	if selected_room_id != -1:
-		hud.show_room_info(state, state.get_room(selected_room_id))
+		_show_selected_info()
+
+
+func _show_selected_info() -> void:
+	var room := state.get_room(selected_room_id)
+	if room != null:
+		hud.show_room_info(state, room, RoomStatus.describe(sim, room))
+
+
+# --- time -------------------------------------------------------------------------------------
+
+func set_speed(s: SimClock.Speed) -> void:
+	speed = s
+	if s != SimClock.Speed.PAUSED:
+		_resume_speed = s
+	hud.set_speed(s)
+
+
+func toggle_pause() -> void:
+	set_speed(_resume_speed if speed == SimClock.Speed.PAUSED else SimClock.Speed.PAUSED)
+
+
+func change_speed(step: int) -> void:
+	var order: Array[SimClock.Speed] = [SimClock.Speed.PAUSED, SimClock.Speed.NORMAL, SimClock.Speed.FAST, SimClock.Speed.FASTEST]
+	set_speed(order[clampi(order.find(speed) + step, 0, order.size() - 1)])
+
+
+## Advances the game by `real_delta` real seconds at the current speed. Time stands still while
+## a dialog is open. Returns the number of simulation ticks run.
+func advance_time(real_delta: float) -> int:
+	if mode != Mode.PLAYING or sim == null or has_modal():
+		return 0
+	var step := SimClock.ticks_for(real_delta, speed, _carry)
+	var ticks: int = step[0]
+	_carry = step[1]
+	if step[2]:
+		slowed_frames += 1
+	for i in ticks:
+		sim.tick()
+	view.sim_layer.alpha = _carry
+	return ticks
+
+
+## Runs exactly `ticks` simulation ticks now, whatever the speed (tests and QA scenarios).
+func run_ticks(ticks: int) -> void:
+	for i in ticks:
+		sim.tick()
 
 
 # --- tools and actions ------------------------------------------------------------------------
@@ -240,7 +311,7 @@ func set_tool(tool_id: String) -> void:
 		selected_room_id = -1
 	hud.set_active_tool(tool_id)
 	if tool_id == Hud.TOOL_SELECT and selected_room_id != -1 and state.get_room(selected_room_id) != null:
-		hud.show_room_info(state, state.get_room(selected_room_id))
+		_show_selected_info()
 	view.ground.building_mode = rules.has_type(tool_id)
 	view.preview.hide_preview()
 	_lift_anchor_floor = NO_DRAG
@@ -264,7 +335,7 @@ func resize_lift(room_id: int, new_bottom: int, new_height: int) -> ActionResult
 	var result := history.resize(state, room_id, new_bottom, new_height)
 	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
 	if result.is_ok() and selected_room_id == room_id:
-		hud.show_room_info(state, state.get_room(room_id))
+		_show_selected_info()
 	return result
 
 
@@ -341,9 +412,10 @@ func open_save_dialog() -> void:
 
 
 func save_to_slot(slot: int, dialog: ModalDialog = null) -> bool:
-	var result := store.save_slot(slot, state)
+	var result := store.save_slot(slot, state, sim)
 	if result.ok:
 		saved_revision = state.revision
+		saved_clock = state.clock.seconds
 		if dialog != null:
 			dialog.close()
 		hud.toast("Game saved to slot %d." % slot, ToastStack.Kind.SUCCESS)
@@ -368,8 +440,9 @@ func load_from_slot(slot: int, use_backup: bool = false) -> bool:
 			message += "\n\nA backup of the previous save in this slot is available: choose \"Load backup\"."
 		Dialogs.MessageDialog.new("Could not load the save", message).open_in(modal_host)
 		return false
-	_begin_play(result.state)
-	hud.toast("Loaded %s of slot %d." % ["the backup" if use_backup else "the save", slot], ToastStack.Kind.SUCCESS)
+	_begin_play(result.state, result.sim)
+	set_speed(SimClock.Speed.PAUSED)
+	hud.toast("Loaded %s of slot %d. Paused: press Space or a speed button to carry on." % ["the backup" if use_backup else "the save", slot], ToastStack.Kind.SUCCESS)
 	return true
 
 
@@ -588,7 +661,7 @@ func click_world(world_pos: Vector2) -> void:
 		var room := state.room_at(cell.x, cell.y)
 		selected_room_id = room.id if room != null else -1
 		if room != null:
-			hud.show_room_info(state, room)
+			_show_selected_info()
 		else:
 			set_tool(Hud.TOOL_SELECT)
 
@@ -622,6 +695,12 @@ func _handle_key(event: InputEvent) -> void:
 		settings.show_grid = not settings.show_grid
 		_apply_settings()
 		settings.save_settings()
+	elif event.is_action_pressed("toggle_pause"):
+		toggle_pause()
+	elif event.is_action_pressed("speed_up"):
+		change_speed(1)
+	elif event.is_action_pressed("speed_down"):
+		change_speed(-1)
 	elif event.is_action_pressed("show_help"):
 		open_help()
 	elif event.is_action_pressed("reset_view"):
@@ -642,13 +721,22 @@ func _handle_key(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if mode != Mode.PLAYING:
 		return
 	# A release that never reached the game (over the HUD, focus lost, a dialog opened) must not
 	# leave a lift drag stuck to the pointer.
 	if _lift_anchor_floor != NO_DRAG and (has_modal() or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 		_lift_anchor_floor = NO_DRAG
+	advance_time(delta)
+	hud.set_clock(state.clock)
+	hud.set_unsaved(is_unsaved())
+	# Live figures in the inspector (people in a room, the lift's car), a few times a second.
+	_info_refresh += delta
+	if selected_room_id != -1 and _info_refresh >= 0.25:
+		_info_refresh = 0.0
+		if state.get_room(selected_room_id) != null:
+			_show_selected_info()
 	_update_hover(get_viewport().get_mouse_position())
 
 

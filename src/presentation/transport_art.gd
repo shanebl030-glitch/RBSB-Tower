@@ -2,9 +2,10 @@
 ## Drawn in structure-local coordinates: origin = top-left of the highest storey, size =
 ## width x (height * WorldGrid.FLOOR_H). Storey k (0 = top) spans y = k*H .. (k+1)*H.
 ##
-## S2 status: the lift car is drawn parked at the lowest floor with its doors open, and the
-## landing indicators are unlit. Moving cars, doors and indicators driven by the simulation
-## arrive in S4; until then the car position is a fixed placeholder, not simulated.
+## The shaft (concrete, rails, machine, landings with closed doors and unlit indicators) is
+## static and cached. The car, its ropes and counterweight, its doors, the lit floor indicators
+## and the call lamps move with the simulation and are drawn every frame by SimLayer through
+## draw_car_dynamic() and draw_landing_signals().
 class_name TransportArt
 extends RefCounted
 
@@ -54,33 +55,23 @@ static func draw_lift(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> voi
 	ci.draw_circle(sheave, 4.5, Color("8a939d"), true, -1.0, true)
 	ci.draw_circle(sheave, 1.6, Color("2a2f35"), true, -1.0, true)
 	Paint.box(ci, Rect2(sheave.x + 10, CEIL + 2, 12, 9), Color("44627d"), 1)
-	# Car parked at the lowest floor (placeholder position until S4).
-	var car_k := storeys - 1
-	var car := _car_rect(s, car_k)
-	# Hoist ropes from the sheave down to the car crosshead, and the counterweight.
-	for dx: float in [-3.0, 0.0, 3.0]:
-		ci.draw_line(Vector2(sheave.x + dx, sheave.y + 5), Vector2(car.get_center().x + dx, car.position.y - 6),
-				Color(0.12, 0.13, 0.15, 0.85), 1.0)
-	var cw_y := clampf(s.y - car.position.y, CEIL + 20, s.y - 30)
-	ci.draw_line(Vector2(s.x - 17, sheave.y), Vector2(s.x - 17, cw_y), Color(0.12, 0.13, 0.15, 0.8), 1.0)
-	Paint.box(ci, Rect2(s.x - 21, cw_y, 8, 22), Color("33373d"), 1, Color("1d2126"), 1)
-	# Landings: slab, door frame, closed doors except where the car stands, and fittings.
+	# Landings: slab, door frame, closed landing doors and fittings. (The car, ropes and
+	# counterweight are drawn on top by SimLayer, at the simulated position.)
 	for k in storeys:
-		_landing(ci, s, k, k == car_k, rng)
-	_car(ci, car)
+		_landing(ci, s, k, rng)
 	# Shaft walls left and right.
 	ci.draw_rect(Rect2(0, 0, 3, s.y), FRAME)
 	ci.draw_rect(Rect2(s.x - 3, 0, 3, s.y), FRAME)
 
 
-## Car body inside storey k: centred, standing on the storey's floor.
-static func _car_rect(s: Vector2, k: int) -> Rect2:
+## Car body inside storey k (fractional while moving): centred, standing on the storey's floor.
+static func _car_rect(s: Vector2, k: float) -> Rect2:
 	var floor_y := (k + 1) * H - SLAB
 	var w := minf(s.x - 30.0, 62.0)
 	return Rect2(s.x * 0.5 - w * 0.5, floor_y - 66.0, w, 66.0)
 
 
-static func _landing(ci: Object, s: Vector2, k: int, car_here: bool, rng: RandomNumberGenerator) -> void:
+static func _landing(ci: Object, s: Vector2, k: int, rng: RandomNumberGenerator) -> void:
 	var y0 := k * H
 	var floor_y := y0 + H - SLAB
 	# Floor slab and lit edge (the landing in front of the doors).
@@ -88,8 +79,6 @@ static func _landing(ci: Object, s: Vector2, k: int, car_here: bool, rng: Random
 	ci.draw_line(Vector2(0, floor_y + 0.5), Vector2(s.x, floor_y + 0.5), SLAB_EDGE, 1.0)
 	# Ceiling band.
 	Paint.vgrad(ci, Rect2(0, y0, s.x, CEIL), Color("2d3138"), Color("383d45"))
-	if car_here:
-		return # the car's own doors stand in the opening (drawn with the car)
 	# Door portal: stainless frame, two closed brushed-steel leaves.
 	var door := Rect2(s.x * 0.5 - 22, floor_y - 62, 44, 62)
 	Paint.box(ci, Rect2(door.position.x - 4, door.position.y - 5, door.size.x + 8, door.size.y + 5), Color("8e979f"), 1)
@@ -100,41 +89,114 @@ static func _landing(ci: Object, s: Vector2, k: int, car_here: bool, rng: Random
 	for i in 5:
 		var x := door.position.x + 3 + rng.randf() * (door.size.x - 6)
 		ci.draw_line(Vector2(x, door.position.y + 4), Vector2(x, door.end.y - 4), Color(1, 1, 1, 0.07), 1.0)
-	# Floor indicator above the doors (unlit until the simulation drives it in S4).
-	Paint.box(ci, Rect2(door.get_center().x - 9, door.position.y - 13, 18, 7), Color("15181c"), 1)
-	ci.draw_rect(Rect2(door.get_center().x - 6, door.position.y - 11, 12, 3), Color(0.9, 0.35, 0.2, 0.25))
-	# Call buttons beside the doors.
-	var panel := Rect2(door.end.x + 6, floor_y - 40, 6, 14)
+	# Floor indicator housing above the doors (lit by draw_landing_signals).
+	Paint.box(ci, indicator_rect(s, k), Color("15181c"), 1)
+	# Call buttons beside the doors, clear of the car.
+	var panel := call_panel_rect(s, k)
 	Paint.box(ci, panel, Color("8e979f"), 1)
 	ci.draw_circle(panel.position + Vector2(3, 4), 1.6, Color("e9edf1"), true, -1.0, true)
 	ci.draw_circle(panel.position + Vector2(3, 10), 1.6, Color("e9edf1"), true, -1.0, true)
 
 
-static func _car(ci: Object, car: Rect2) -> void:
+## Indicator housing above the landing doors of storey k.
+static func indicator_rect(s: Vector2, k: int) -> Rect2:
+	var floor_y := k * H + H - SLAB
+	return Rect2(s.x * 0.5 - 13, floor_y - 62 - 15, 26, 9)
+
+
+## Call buttons beside the landing doors of storey k (up lamp on top, down lamp below).
+static func call_panel_rect(s: Vector2, k: int) -> Rect2:
+	var floor_y := k * H + H - SLAB
+	return Rect2(s.x * 0.5 + 36, floor_y - 40, 6, 14)
+
+
+## The moving parts of a lift, in the shaft's local coordinates (`s` = shaft size).
+## `car_k` is the car's position in storeys from the top (fractional while moving), `open` the
+## door opening 0..1, `riders` the looks of the people aboard (PeopleArt), `detail` false for a
+## simplified far-zoom drawing.
+static func draw_car_dynamic(ci: Object, s: Vector2, car_k: float, open: float, riders: Array, detail: bool) -> void:
+	var car := _car_rect(s, car_k)
+	var sheave := Vector2(s.x * 0.5, CEIL + 8)
+	# Hoist ropes from the sheave to the crosshead, and the counterweight, which moves the other way.
+	for dx: float in [-3.0, 0.0, 3.0]:
+		ci.draw_line(Vector2(sheave.x + dx, sheave.y + 5), Vector2(car.get_center().x + dx, car.position.y - 6),
+				Color(0.12, 0.13, 0.15, 0.85), 1.0)
+	var cw_y := clampf(s.y - car.position.y, CEIL + 20, s.y - 30)
+	ci.draw_line(Vector2(s.x - 17, sheave.y), Vector2(s.x - 17, cw_y), Color(0.12, 0.13, 0.15, 0.8), 1.0)
+	ci.draw_rect(Rect2(s.x - 21, cw_y, 8, 22), Color("33373d"))
 	# Crosshead and safety gear above the car.
 	ci.draw_rect(Rect2(car.position.x - 3, car.position.y - 6, car.size.x + 6, 4), Color("30353c"))
 	ci.draw_rect(Rect2(car.get_center().x - 5, car.position.y - 9, 10, 3), Color("30353c"))
 	# Lit interior: warm panels, mirror, handrail, ceiling light.
 	Paint.vgrad(ci, car, Color("f3e6cc"), Color("d7c3a0"))
-	var mirror := Rect2(car.position.x + 8, car.position.y + 10, car.size.x - 16, 30)
-	Paint.vgrad(ci, mirror, Color("b9cbd6"), Color("8ea4b1"))
-	ci.draw_line(mirror.position + Vector2(4, 26), mirror.position + Vector2(18, 4), Color(1, 1, 1, 0.25), 2.0)
-	ci.draw_rect(Rect2(car.position.x + 4, car.position.y + 44, car.size.x - 8, 2), Color("b48a4e"))
-	ci.draw_rect(Rect2(car.position.x, car.end.y - 3, car.size.x, 3), Color("6d5a44"))
+	if detail:
+		var mirror := Rect2(car.position.x + 8, car.position.y + 10, car.size.x - 16, 30)
+		Paint.vgrad(ci, mirror, Color("b9cbd6"), Color("8ea4b1"))
+		ci.draw_line(mirror.position + Vector2(4, 26), mirror.position + Vector2(18, 4), Color(1, 1, 1, 0.25), 2.0)
+		ci.draw_rect(Rect2(car.position.x + 4, car.position.y + 44, car.size.x - 8, 2), Color("b48a4e"))
 	ci.draw_rect(Rect2(car.position.x + 6, car.position.y + 1, car.size.x - 12, 2), Color("fff6dd"))
-	Paint.light_cone(ci, Vector2(car.get_center().x, car.position.y + 3), car.size.x - 16, car.size.x, car.size.y - 6,
-			Color(1.0, 0.95, 0.8, 0.12))
-	# Open car doors folded to each side and the car frame.
-	ci.draw_rect(Rect2(car.position.x, car.position.y, 5, car.size.y), Color("a7b0b8"))
-	ci.draw_rect(Rect2(car.end.x - 5, car.position.y, 5, car.size.y), Color("a7b0b8"))
+	# Passengers, standing on the car floor (two staggered rows when it is busy).
+	var floor_y := car.end.y - 3
+	var shown := mini(riders.size(), 8)
+	for i in shown:
+		var back := i >= 4
+		var slot := i % 4
+		var x := car.position.x + 10 + slot * (car.size.x - 20) / 3.0 + (5.0 if back else 0.0)
+		PeopleArt.draw_person(ci, Vector2(x, floor_y - (2.0 if back else 0.0)), 1.0 if slot % 2 == 0 else -1.0,
+				riders[i], 0.0, false, detail, 0.82 if back else 1.0)
+	ci.draw_rect(Rect2(car.position.x, car.end.y - 3, car.size.x, 3), Color("6d5a44"))
+	# Doors: two glass-panelled leaves that slide apart from the middle.
+	var half := car.size.x * 0.5
+	var leaf := maxf(half * (1.0 - clampf(open, 0.0, 1.0)), 4.0)
+	for side: int in [-1, 1]:
+		var x0 := car.position.x if side < 0 else car.end.x - leaf
+		var r := Rect2(x0, car.position.y, leaf, car.size.y)
+		ci.draw_rect(r, Color(0.66, 0.70, 0.74, 0.95))
+		if r.size.x > 8.0:
+			ci.draw_rect(r.grow_individual(-2.0, -4.0, -2.0, -6.0), Color(0.72, 0.84, 0.92, 0.32))
+	if open < 0.02:
+		ci.draw_line(Vector2(car.get_center().x, car.position.y), Vector2(car.get_center().x, car.end.y), Color("4b525a"), 1.0)
+	# Car frame.
 	ci.draw_rect(Rect2(car.position.x - 2, car.position.y - 2, car.size.x + 4, 2), FRAME)
 	ci.draw_rect(Rect2(car.position.x - 2, car.position.y, 2, car.size.y), FRAME)
 	ci.draw_rect(Rect2(car.end.x, car.position.y, 2, car.size.y), FRAME)
-	# Spill of light onto the landing floor in front of the open car.
-	Paint.glow(ci, Vector2(car.get_center().x, car.end.y + 1), Vector2(car.size.x * 0.6, 3), Color(1.0, 0.9, 0.7, 0.25), 16)
+	if open > 0.05 and detail:
+		# Light spilling onto the landing in front of the open car.
+		Paint.glow(ci, Vector2(car.get_center().x, car.end.y + 1), Vector2(car.size.x * 0.6 * open, 3),
+				Color(1.0, 0.9, 0.7, 0.25), 16)
+
+
+## Lit floor indicator (current floor and direction) and call lamps on storey k.
+static func draw_landing_signals(ci: Object, s: Vector2, k: int, floor_text: String, dir: int,
+		call_up: bool, call_down: bool) -> void:
+	var box := indicator_rect(s, k)
+	var lit := Color(1.0, 0.55, 0.25)
+	if dir != 0:
+		var c := Vector2(box.position.x + 5, box.get_center().y)
+		var tip := -3.0 if dir > 0 else 3.0
+		Paint.colored_polygon(ci, PackedVector2Array([c + Vector2(-2.5, -tip * 0.7), c + Vector2(2.5, -tip * 0.7), c + Vector2(0, tip)]), lit)
+	SevenSeg.draw_text(ci, floor_text, Vector2(box.position.x + 10, box.position.y + 2), 5.0, lit)
+	var panel := call_panel_rect(s, k)
+	if call_up:
+		Paint.glow(ci, panel.position + Vector2(3, 4), Vector2(3.2, 3.2), Color(1.0, 0.75, 0.3, 0.55), 10)
+		ci.draw_circle(panel.position + Vector2(3, 4), 1.6, Color("ffcf6b"))
+	if call_down:
+		Paint.glow(ci, panel.position + Vector2(3, 10), Vector2(3.2, 3.2), Color(1.0, 0.75, 0.3, 0.55), 10)
+		ci.draw_circle(panel.position + Vector2(3, 10), 1.6, Color("ffcf6b"))
 
 
 # --- stairs -----------------------------------------------------------------------------------
+
+const FLIGHT_X0 := 8.0
+const FLIGHT_LANDING_W := 14.0
+
+
+## World x where a staircase's flight leaves the lower floor (x) and reaches the upper (y).
+static func stairs_flight_x(room: RoomInstance) -> Vector2:
+	if room == null:
+		return Vector2.ZERO
+	var left := room.bay * WorldGrid.BAY_W
+	return Vector2(left + FLIGHT_X0, left + room.width * WorldGrid.BAY_W - FLIGHT_LANDING_W)
 
 ## A stair flight joining the lower storey (bottom) to the upper one (top), drawn as a stair
 ## core: back wall, a straight flight rising left to right, upper landing, handrail and signs.
@@ -159,15 +221,15 @@ static func draw_stairs(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> v
 	# Upper landing slab (top storey floor) only on the right; the flight lands on it.
 	var top_floor_y := H - SLAB
 	var bottom_floor_y := storeys * H - SLAB
-	var landing_w := 14.0
+	var landing_w := FLIGHT_LANDING_W
 	Paint.vgrad(ci, Rect2(s.x - landing_w, top_floor_y, landing_w, SLAB), SLAB_COLOR, SLAB_COLOR.darkened(0.35))
 	ci.draw_line(Vector2(s.x - landing_w, top_floor_y + 0.5), Vector2(s.x, top_floor_y + 0.5), SLAB_EDGE, 1.0)
 	# Bottom floor slab across the full width.
 	Paint.vgrad(ci, Rect2(0, bottom_floor_y, s.x, SLAB), SLAB_COLOR, SLAB_COLOR.darkened(0.35))
 	ci.draw_line(Vector2(0, bottom_floor_y + 0.5), Vector2(s.x, bottom_floor_y + 0.5), SLAB_EDGE, 1.0)
 	# The flight: risers from the bottom-left landing to the upper landing.
-	var x0 := 8.0
-	var x1 := s.x - landing_w
+	var x0 := FLIGHT_X0
+	var x1 := s.x - FLIGHT_LANDING_W
 	var rise := bottom_floor_y - top_floor_y
 	var steps := 12
 	var tread := (x1 - x0) / steps

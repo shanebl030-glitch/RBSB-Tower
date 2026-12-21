@@ -81,6 +81,13 @@ func push(message: String, kind: Kind = Kind.INFO) -> void:
 	tw.tween_callback(panel.queue_free)
 
 
+## Removes every message (used when staging QA screenshots).
+func clear() -> void:
+	for c: Node in get_children():
+		remove_child(c)
+		c.queue_free()
+
+
 func latest_text() -> String:
 	if get_child_count() == 0:
 		return ""

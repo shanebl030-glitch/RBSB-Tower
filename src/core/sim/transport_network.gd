@@ -5,11 +5,11 @@ class_name TransportNetwork
 extends RefCounted
 
 const X_UNITS_PER_BAY := 10
-const WALK_UNITS_PER_TICK := 6
-const STAIR_TICKS_PER_FLOOR := 20
+const WALK_UNITS_PER_TICK := 1
+const STAIR_TICKS_PER_FLOOR := 60
 ## Route planning estimates for a lift trip (the real time depends on traffic).
-const LIFT_WAIT_ESTIMATE := 20
-const LIFT_DOOR_ESTIMATE := 8
+const LIFT_WAIT_ESTIMATE := 60
+const LIFT_DOOR_ESTIMATE := 30
 const INF := 1 << 60
 
 enum LegKind { WALK, STAIRS, LIFT }

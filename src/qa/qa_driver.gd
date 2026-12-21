@@ -85,6 +85,10 @@ func _run() -> void:
 			await _hints()
 		"benchmark":
 			await _benchmark()
+		"people":
+			await _people()
+		"people-movie":
+			await _people_movie()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -404,6 +408,150 @@ func _transport_shot() -> void:
 		_layout_check("lift-inspector")
 		_key(KEY_ESCAPE)
 		await _frames(5)
+
+
+# --- people and lifts (0.2.0 S4) ----------------------------------------------------------------
+
+func _demo_build(t: String, bay: int, f: int, h: int) -> ActionResult:
+	return game.build_at(t, bay, f, h)
+
+
+## Builds DemoTowers.people_tower through the game controller (toasts and all) and pauses time.
+## With --qa-capital the block is staged 14 storeys tall (more people, so a busier picture);
+## without it, it is the 6-storey version a new game can afford.
+func _people_setup() -> RoomInstance:
+	if capital > 0:
+		game.rules.starting_balance = mini(capital, GameRules.MAX_MONEY)
+	await _start_new_game()
+	game.set_speed(SimClock.Speed.PAUSED)
+	var problem := DemoTowers.people_tower(_demo_build, 14 if capital >= 5_000_000 else 6)
+	_expect(problem == "", "Demo tower builds: %s" % problem)
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	return game.state.room_at(28, 0)
+
+
+## Runs single ticks until `want` holds (at most `limit` ticks). Returns whether it did.
+func _tick_until(want: Callable, limit: int) -> bool:
+	for i in limit:
+		if want.call():
+			return true
+		game.run_ticks(1)
+	return want.call()
+
+
+func _frame_world(center_bay: float, center_floor: float, zoom: float) -> void:
+	game.camera.set_zoom_level(zoom)
+	game.camera.zoom = Vector2(zoom, zoom)
+	game.camera.position = Vector2(center_bay * WorldGrid.BAY_W, -center_floor * WorldGrid.FLOOR_H)
+
+
+## Frames the whole demo block.
+func _frame_block() -> void:
+	var top := game.state.room_at(28, 0).top_floor() if game.state.room_at(28, 0) != null else 6
+	_frame_world(29, (top + 1) * 0.5 - 0.7, minf(0.8, 620.0 / ((top + 1) * WorldGrid.FLOOR_H + 160.0)))
+
+
+func _people() -> void:
+	var lift := await _people_setup()
+	_expect(lift != null and game.sim.cars.has(lift.id), "The lift has a simulated car")
+	if lift == null or not game.sim.cars.has(lift.id):
+		return
+	var car: LiftCar = game.sim.cars[lift.id]
+	var sim := game.sim
+	# Time controls: paused stands still; running advances by whole ticks at the chosen speed.
+	var t0 := game.state.clock.seconds
+	await _frames(20)
+	_expect(game.state.clock.seconds == t0, "Paused: the clock stands still")
+	_press_button(game.hud.speed_buttons[SimClock.Speed.FASTEST])
+	await _frames(30)
+	_expect(game.speed == SimClock.Speed.FASTEST and game.state.clock.seconds > t0, "10× runs the clock (%d s)" % (game.state.clock.seconds - t0))
+	_key(KEY_SPACE)
+	await _frames(2)
+	var t1 := game.state.clock.seconds
+	await _frames(20)
+	_expect(game.speed == SimClock.Speed.PAUSED and game.state.clock.seconds == t1, "Space pauses")
+	# Morning rush: a moment with the car's doors open, people aboard and a queue on the landing.
+	game.run_ticks(maxi(8 * 3600 + 600 - game.state.clock.seconds, 0))
+	var busy := func() -> bool:
+		return car.door == LiftCar.Door.OPEN and car.waiting_count() >= 1 and car.passengers.size() >= 2
+	_expect(await _tick_until(busy, 5400), "Found a busy moment at the lift (open doors, riders, a queue)")
+	game.view.sim_layer.alpha = 0.0
+	_frame_block()
+	_move(Vector2(5, 5))
+	await _frames(10)
+	_expect(game.view.sim_layer.drawn_cars == 1, "The car is drawn")
+	_expect(game.view.sim_layer.drawn_people >= 1, "People are drawn outside the car (%d)" % game.view.sim_layer.drawn_people)
+	await _shot("13a-people-overview")
+	var car_floor := car.floor_index()
+	_frame_world(29.5, car_floor + 0.55, 2.3)
+	await _frames(10)
+	await _shot("13b-lift-doors-queue-closeup")
+	# Stairs in use.
+	var climbing := func() -> bool: return sim.count_in_state(Person.State.ON_STAIRS) > 0
+	_expect(await _tick_until(climbing, 12 * 3600), "Someone climbs the stairs")
+	var climber: Person = null
+	for p: Person in sim.people.values():
+		if p.state == Person.State.ON_STAIRS:
+			climber = p
+			break
+	if climber != null:
+		# Half-way up the flight for the picture.
+		var mid := func() -> bool: return climber.state != Person.State.ON_STAIRS or climber.timer <= TransportNetwork.STAIR_TICKS_PER_FLOOR / 2
+		await _tick_until(mid, 120)
+		_frame_world(42.5, 1.0, 2.0)
+		await _frames(10)
+		await _shot("13c-stairs-closeup")
+	# The inspector reports the car live.
+	_frame_block()
+	await _frames(5)
+	_key(KEY_Q)
+	_click(_cell_screen(29, 2))
+	await _frames(10)
+	_expect(game.selected_room_id == lift.id, "Lift selected")
+	_expect(game.hud._info_body.text.contains("Aboard:"), "Inspector shows the car's load: %s" % game.hud._info_body.text)
+	_move(Vector2(5, 5))
+	await _frames(10)
+	await _shot("13d-lift-inspector-live")
+	_key(KEY_ESCAPE)
+	# Save mid-journey through the game, load it back, and compare the whole simulation.
+	var travelling := func() -> bool:
+		return game.sim.count_in_state(Person.State.RIDING) > 0 and game.sim.count_in_state(Person.State.WAITING) > 0
+	_expect(await _tick_until(travelling, 12 * 3600), "People riding and waiting before the save")
+	var snap := JSON.stringify(game.sim.snapshot())
+	var moving := game.sim.count_in_state(Person.State.WALKING) + game.sim.count_in_state(Person.State.WAITING) + game.sim.count_in_state(Person.State.RIDING)
+	_expect(game.save_to_slot(3), "Saved mid-journey")
+	_expect(game.load_from_slot(3), "Loaded it back")
+	_expect(JSON.stringify(game.sim.snapshot()) == snap, "Every person, queue and car restored exactly (%d travelling)" % moving)
+	_expect(game.speed == SimClock.Speed.PAUSED, "A loaded game starts paused")
+	# Evening: everyone heading home.
+	car = game.sim.cars[game.state.room_at(28, 0).id]
+	sim = game.sim
+	game.run_ticks(maxi(17 * 3600 + 2700 - game.state.clock.seconds, 0))
+	await _tick_until(busy, 3600)
+	game.view.sim_layer.alpha = 0.0
+	_frame_block()
+	_move(Vector2(5, 5))
+	await _frames(10)
+	await _shot("13e-evening-rush")
+	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
+
+
+## For a short video (run with --write-movie): the lift close-up at 1×, then the whole block at 3×.
+func _people_movie() -> void:
+	var lift := await _people_setup()
+	if lift == null:
+		return
+	game.run_ticks(maxi(8 * 3600 + 300 - game.state.clock.seconds, 0))
+	_frame_world(29.5, 2.6, 1.45)
+	_move(Vector2(5, 5))
+	game.set_speed(SimClock.Speed.NORMAL)
+	var seconds_close := seconds if seconds > 0.0 else 10.0
+	await _frames(int(seconds_close * 30))
+	_frame_block()
+	game.set_speed(SimClock.Speed.FAST)
+	await _frames(int(seconds_close * 30))
+	_expect(game.sim.verify().is_empty(), "Simulation consistent after the capture")
 
 
 ## Runtime window changes: resize to the minimum and a wide size, then toggle fullscreen.

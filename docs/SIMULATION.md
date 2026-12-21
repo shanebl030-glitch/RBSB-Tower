@@ -7,7 +7,13 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
 ## Units
 - 1 tick = 1 game second (`SimClock`).
 - Horizontal position: whole **tenths of a bay** (`X_UNITS_PER_BAY = 10`). People walk
-  `WALK_UNITS_PER_TICK = 6` (0.6 bay per second).
+  `WALK_UNITS_PER_TICK = 1` (0.1 bay per game second).
+- **Pace (S4 tuning).** Game time is compressed (at 1× speed, 30 game seconds pass per real
+  second), so movement speeds are chosen for what reads well on screen at 1×, not for real-world
+  seconds: walking about 3 bays per real second, a lift about 4 floors per real second
+  (`seconds_per_floor = 8`), stairs 2 real seconds a flight, doors visibly opening and closing.
+  S3 used real-world-like values (walk 6, lift 2 s/floor, stairs 20 s, doors 2 s), which made a
+  car cross 15 floors in one real second.
 - Lift car position: whole **steps**, `seconds_per_floor` steps per floor (from the rules data),
   one step per tick.
 - All state is integers. Random-looking variety comes from a fixed integer hash of
@@ -17,7 +23,7 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
 - On each floor, a **segment** is a maximal run of built cells (rooms, stairs, shafts). People
   walk freely along a segment.
 - **Stairs** link their two floors: lower landing at the left bay, upper landing at the right
-  bay. One floor takes `STAIR_TICKS_PER_FLOOR` (20 s).
+  bay. One floor takes `STAIR_TICKS_PER_FLOOR` (60 game seconds).
 - **Lift shafts** link every floor they span, at the shaft's middle bay.
 - People enter and leave the tower through **lobbies** on the ground floor.
 - Routes are found by Dijkstra's algorithm over the landings, with deterministic tie-breaking.
@@ -28,7 +34,8 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
 - A room no lobby can reach is **unreachable**: its people stay away and the room is reported.
 
 ## Lift cars (`LiftCar`): collective control
-- One car per shaft. Doors: opening (2 s), open, closing (2 s).
+- One car per shaft. Doors: opening (9 s), open for at least 15 s plus 3 s per person getting
+  on or off, closing (9 s); held open for latecomers at most 90 s.
 - Calls are not stored separately:
   - hall calls come from the people waiting on each floor (and the direction they want);
   - car calls come from the destinations of the passengers on board.
@@ -40,7 +47,7 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
 - **Reversing and idling:** with nothing ahead, the car reverses if calls lie behind, and
   otherwise goes idle.
 - **Doors open:** everyone for that floor leaves, then waiting people going the car's way
-  board in arrival order, up to the capacity. Each transfer adds a second of door time.
+  board in arrival order, up to the capacity. Each transfer adds 3 s of door time.
 - Anyone left behind because the car is full keeps their call, so the car returns for them.
 
 ## People (`Person`)

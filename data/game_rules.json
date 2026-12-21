@@ -38,7 +38,7 @@
 			"occupants": 0,
 			"guests_per_day": 40,
 			"revenue_per_guest": 30,
-			"description": "Compact café with counter seating. Office workers come at lunchtime and visitors drop in from the street. Any floor, including basements."
+			"description": "Compact café with counter seating. Visitors drop in from the street during the day. Any floor, including basements."
 		},
 		{
 			"id": "office",
@@ -53,7 +53,7 @@
 			"occupants": 6,
 			"guests_per_day": 0,
 			"revenue_per_guest": 0,
-			"description": "Open-plan workspace for six staff. A tenant moves in once staff can reach it; rent is paid daily. Floor 1 and above."
+			"description": "Open-plan workspace for six staff, who come in each morning and leave in the evening. Floor 1 and above."
 		},
 		{
 			"id": "apartment",
@@ -68,7 +68,7 @@
 			"occupants": 3,
 			"guests_per_day": 0,
 			"revenue_per_guest": 0,
-			"description": "Two-bedroom home for a household of three. Residents move in once it is reachable; rent is paid daily. Floor 1 and above."
+			"description": "Two-bedroom home for a household of three, who go out and come home through the day. Floor 1 and above."
 		},
 		{
 			"id": "stairs",
@@ -84,7 +84,7 @@
 			"occupants": 0,
 			"guests_per_day": 0,
 			"revenue_per_guest": 0,
-			"description": "A flight of stairs joining two floors. Cheap and always available, but people only walk a few flights before they give up. Occupies two bays on both floors it joins."
+			"description": "A flight of stairs joining two floors. Cheap and always available. Occupies two bays on both floors it joins."
 		},
 		{
 			"id": "lift",
@@ -106,7 +106,7 @@
 			"revenue_per_guest": 0,
 			"description": "A lift shaft with one car serving every floor it spans. Drag up or down to choose its floors; extend or shorten it later from the inspector.",
 			"car_capacity": 16,
-			"seconds_per_floor": 2
+			"seconds_per_floor": 8
 		}
 	]
 }

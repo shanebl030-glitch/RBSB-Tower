@@ -6,12 +6,12 @@ extends RefCounted
 
 enum Door { CLOSED, OPENING, OPEN, CLOSING }
 
-const DOOR_TICKS := 2
+const DOOR_TICKS := 9
 ## Minimum time the doors stay open, plus one tick per person getting on or off.
-const DWELL_TICKS := 3
-const TRANSFER_TICKS := 1
+const DWELL_TICKS := 15
+const TRANSFER_TICKS := 3
 ## Doors never stay open longer than this for late arrivals (they wait for the next stop).
-const MAX_HOLD_TICKS := 30
+const MAX_HOLD_TICKS := 90
 
 var lift_id: int
 var bottom: int

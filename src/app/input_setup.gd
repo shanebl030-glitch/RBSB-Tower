@@ -30,6 +30,9 @@ static func ensure_actions() -> void:
 	_add("toggle_budget", [_key(KEY_B)])
 	_add("toggle_grid", [_key(KEY_G)])
 	_add("show_help", [_key(KEY_F1)])
+	_add("toggle_pause", [_key(KEY_SPACE), _key(KEY_PAUSE)])
+	_add("speed_up", [_key(KEY_BRACKETRIGHT), _key(KEY_PERIOD)])
+	_add("speed_down", [_key(KEY_BRACKETLEFT), _key(KEY_COMMA)])
 	_add("cancel", [_key(KEY_ESCAPE)])
 
 

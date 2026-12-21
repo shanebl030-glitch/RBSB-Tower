@@ -390,6 +390,13 @@ func _spawn_visitors(t: int) -> void:
 
 # --- keeping up with the tower ----------------------------------------------------------------
 
+## Applies a pending tower change now (the sync the next tick would otherwise run), so a new or
+## resized lift has its car and a new room its people straight away, even while paused.
+func ensure_synced() -> void:
+	if state.layout_revision != _layout_seen:
+		sync()
+
+
 ## Rebuilds routes and cars after the tower changed, adds and removes residents and workers,
 ## and re-plans everyone on the move. Also used when starting or loading.
 func sync() -> void:
@@ -523,8 +530,7 @@ func _remove_person(p: Person) -> void:
 ## Brings the simulation up to date with the tower first (the same sync the next tick would
 ## run), so a snapshot taken straight after building always includes the new room's people.
 func snapshot() -> Dictionary:
-	if state.layout_revision != _layout_seen:
-		sync()
+	ensure_synced()
 	var ps: Array = []
 	var ids: Array[int] = []
 	ids.assign(people.keys())
