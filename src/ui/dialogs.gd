@@ -246,7 +246,7 @@ class HelpDialog extends ModalDialog:
 				["[ and ]  (or , and .)", "Slower / faster (1×, 3×, 10×)"],
 				["Ctrl+Z / Ctrl+Y", "Undo / redo"],
 				["Ctrl+S / Ctrl+O", "Save / load"],
-				["B", "Construction budget"],
+				["B", "Finances: accounts, occupancy and traffic"],
 				["G", "Toggle construction grid"],
 				["F11", "Toggle fullscreen"],
 				["F1", "This help"],

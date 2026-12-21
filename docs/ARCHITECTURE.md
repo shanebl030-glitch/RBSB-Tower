@@ -15,6 +15,7 @@ src/core/                deterministic simulation — no nodes, rendering, input
     transport_network.gd walkable floor segments, stair/lift landings, cached route search
     person.gd, lift_car.gd plain data + collective-control lift logic
     tower_sim.gd         ticks people and cars; schedules; keeps up with tower changes; snapshot
+    day_book.gd          today's figures and 28 closing reports (S5)
     sim_restore.gd       strict validation when loading a saved simulation
 src/persistence/         files only — no rendering or input
   save_codec.gd          versioned, checksummed JSON save format; validation; migration hook
@@ -33,6 +34,7 @@ src/presentation/        draws the state; never mutates it
   sim_layer.gd           people, queues and lift cars drawn from TowerSim each frame (S4, prototype art)
   people_art.gd, seven_seg.gd  figures and floor-indicator digits (S4, prototype art)
 src/ui/                  theme, HUD, dialogs, hover hints — report intent through signals only
+                         (finances_dialog.gd: accounts, occupancy, traffic; room_status.gd: live inspector text)
                          (hover hints replace engine tooltips; see hover_tip.gd for why)
 src/app/                 GameController (wiring + input routing), input bindings, main scene
 src/qa/qa_driver.gd      command-line-only QA scenarios inside the real build
@@ -84,11 +86,12 @@ deterministically (integer hashes instead of a random generator; id order wherev
 matter). It watches `TowerState.layout_revision` and re-syncs routes, cars and occupants after any
 change. Since S4 the GameController ticks it from the clock at the chosen speed (`advance_time`, never while
 a dialog is open) and `SimLayer` draws it, interpolating between ticks; `RoomStatus` (src/ui) writes
-the live inspector text. Save schema 3
-stores `TowerSim.snapshot()` and `SimRestore` validates it on load. Details: docs/SIMULATION.md.
+the live inspector text. Since S5 it also lets units, closes each day at midnight (rent, café
+takings, upkeep booked into the ledger) and keeps the `DayBook`; `FinancesDialog` (src/ui) shows
+it. Save schemas 3 and 4 store `TowerSim.snapshot()` and `SimRestore` validates it on load. Details: docs/SIMULATION.md.
 
 ## Deliberately deferred
 
-(Section written for v0.1.0; 0.2.0 slices since add the clock, stairs, lifts and the people
-simulation above.) Tenants, income and audio are not implemented and nothing in the UI implies that they
-work. The budget panel states that income is planned for v0.2.0.
+(Section written for v0.1.0; 0.2.0 slices since add the clock, stairs, lifts, the people
+simulation, occupancy and the daily accounts above.) Audio, satisfaction, rent setting, debt and
+bankruptcy are not implemented and nothing in the UI implies that they work.

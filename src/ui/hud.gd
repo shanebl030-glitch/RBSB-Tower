@@ -8,7 +8,7 @@ signal undo_pressed
 signal redo_pressed
 signal save_pressed
 signal menu_pressed
-signal budget_toggled
+signal finances_pressed
 signal demolish_selected_pressed
 ## Inspector lift buttons: resize the selected shaft to span new_bottom over new_height storeys.
 signal lift_resize_pressed(room_id: int, new_bottom: int, new_height: int)
@@ -27,12 +27,11 @@ var tool_buttons: Dictionary[String, Button] = {}
 var undo_button: Button
 var redo_button: Button
 var save_button: Button
-var budget_button: Button
+var finances_button: Button
 var menu_button: Button
 var top_bar: PanelContainer
 var build_bar: PanelContainer
 var info_panel: PanelContainer
-var budget_panel: BudgetPanel
 
 ## Time controls by SimClock.Speed value.
 var speed_buttons: Dictionary[int, Button] = {}
@@ -41,7 +40,7 @@ var time_panel: PanelContainer
 var _clock_shown: int = -1
 var _speed_group := ButtonGroup.new()
 var _balance_label: Label
-var _spent_label: Label
+var _population_label: Label
 var _dirty_label: Label
 var _info_title: Label
 var _info_body: Label
@@ -81,11 +80,7 @@ func setup(p_rules: GameRules) -> void:
 	left.name = "LeftColumn"
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	middle_row.add_child(left)
-	budget_panel = BudgetPanel.new()
-	budget_panel.visible = false
-	budget_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	left.add_child(budget_panel)
-	# Toasts float in the space left below the budget panel. The area is a plain Control, so
+	# Toasts float in the left column. The area is a plain Control, so
 	# the toasts never add to the layout's minimum size (tall messages once pushed the tool bar
 	# out of the window); the stack drops its oldest toasts when they don't fit.
 	var toast_area := _ignore(Control.new())
@@ -137,7 +132,9 @@ func _build_top_bar(parent: Control) -> void:
 	row.add_child(title)
 	row.add_child(VSeparator.new())
 	_balance_label = _stat(row, "BALANCE")
-	_spent_label = _stat(row, "CONSTRUCTION SPENT")
+	_population_label = _stat(row, "POPULATION")
+	_population_label.name = "PopulationLabel"
+	_population_label.text = "0"
 	var spacer := _ignore(Control.new())
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
@@ -145,7 +142,7 @@ func _build_top_bar(parent: Control) -> void:
 	row.add_child(_dirty_label)
 	undo_button = _bar_button(row, "Undo", "Undo last construction or demolition (Ctrl+Z)", undo_pressed)
 	redo_button = _bar_button(row, "Redo", "Redo (Ctrl+Y or Ctrl+Shift+Z)", redo_pressed)
-	budget_button = _bar_button(row, "Budget", "Show the construction budget (B)", budget_toggled)
+	finances_button = _bar_button(row, "Finances", "Accounts, occupancy and traffic (B)", finances_pressed)
 	save_button = _bar_button(row, "Save", "Save the game (Ctrl+S)", save_pressed)
 	menu_button = _bar_button(row, "Menu", "Pause menu (Esc)", menu_pressed)
 
@@ -327,9 +324,19 @@ func _build_overlays() -> void:
 
 func update_money(state: TowerState) -> void:
 	_balance_label.text = Money.format(state.balance)
-	_spent_label.text = Money.format(state.total_spent)
-	if budget_panel.visible:
-		budget_panel.refresh(state)
+
+
+
+## The inspector's current text (for tests and QA).
+func info_text() -> String:
+	return _info_body.text
+
+
+## Office staff and residents living or working in the tower (visitors not counted).
+func set_population(n: int) -> void:
+	var text := str(n)
+	if _population_label.text != text:
+		_population_label.text = text
 
 
 ## Shows the game time (updated when the minute changes).
@@ -398,10 +405,17 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 		Money.format(t.cost_for(room.height)), Money.format(rules.refund_for(room.type_id, room.height))]
 	if not check.is_ok():
 		body += "\n\n" + check.message
+	var money: PackedStringArray = []
+	if t.rent_per_day > 0:
+		money.append("Rent %s a day while let" % Money.format(t.rent_per_day))
+	if t.revenue_per_guest > 0:
+		money.append("Takings %s a visitor" % Money.format(t.revenue_per_guest))
+	if t.upkeep_for(room.height) > 0:
+		money.append("Upkeep %s a day" % Money.format(t.upkeep_for(room.height)))
+	if not money.is_empty():
+		body += "\n" + " · ".join(money)
 	if live != "":
 		body += "\n\n" + live
-	if not t.is_transport():
-		body += "\n\nRent, upkeep and income arrive in a later stage."
 	show_info(t.display_name, body, true)
 	_info_demolish.disabled = not check.is_ok()
 	_info_demolish.text = "Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower()
@@ -501,7 +515,7 @@ func toast(message: String, kind: ToastStack.Kind = ToastStack.Kind.INFO) -> voi
 
 ## True when the pointer is over an interactive HUD element (so the world must ignore it).
 func is_pointer_over_ui(screen_pos: Vector2) -> bool:
-	for c: Control in [top_bar, build_bar, info_panel, budget_panel, time_panel]:
+	for c: Control in [top_bar, build_bar, info_panel, time_panel]:
 		if c.visible and c.get_global_rect().has_point(screen_pos):
 			return true
 	return false

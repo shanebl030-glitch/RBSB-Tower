@@ -625,7 +625,6 @@ func test_many_long_toasts_never_push_the_tool_bar_off_screen() -> void:
 	var long_text := "A long notification that wraps over several lines in the toast area. ".repeat(4)
 	for i in 8:
 		game.hud.toast("%d %s" % [i, long_text], ToastStack.Kind.ERROR)
-	game.toggle_budget() # the budget panel shares the left column with the toasts
 	await wait_frames(4)
 	var vp := tree.root.get_visible_rect()
 	check(vp.encloses(game.hud.build_bar.get_global_rect()), "tool bar %s still inside %s" % [game.hud.build_bar.get_global_rect(), vp])
@@ -634,7 +633,6 @@ func test_many_long_toasts_never_push_the_tool_bar_off_screen() -> void:
 	var toasts_rect := game.hud.toasts.get_global_rect()
 	check(toasts_rect.end.y <= game.hud.build_bar.get_global_rect().position.y + 0.5, "toasts stay above the tool bar (%s)" % toasts_rect)
 	check(toasts_rect.position.y >= game.hud.top_bar.get_global_rect().end.y - 0.5, "toasts stay below the top bar (%s)" % toasts_rect)
-	game.toggle_budget()
 
 
 func test_every_tool_panel_and_the_lift_inspector_fit_the_minimum_window() -> void:
@@ -878,3 +876,125 @@ func test_older_save_migrates_when_loaded_through_the_menu() -> void:
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE_DIR.path_join("slot_1" + SaveStore.EXTENSION)))
 	check_eq(int(saved.get("schema_version", 0)), SaveCodec.SCHEMA_VERSION, "re-saved at the current schema")
 	check(saved["state"].has("sim"), "re-save includes the simulation")
+
+
+# --- S5: occupancy and the daily accounts ------------------------------------------------------
+
+func test_units_start_vacant_then_tenants_move_in_and_the_inspector_says_so() -> void:
+	await _start()
+	_people_tower()
+	var office := game.state.room_at(20, 1)
+	check(office != null and not game.sim.is_let(office.id), "a new office starts vacant")
+	await _frame_tower()
+	check(game.view.sim_layer.drawn_vacant >= 1, "vacant units are marked (%d)" % game.view.sim_layer.drawn_vacant)
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = office.id
+	game._show_selected_info()
+	var text := RoomStatus.describe(game.sim, office)
+	check(text.contains("Vacant: a tenant moves in at about"), "inspector gives the move-in time: %s" % text)
+	check(game.hud.info_text().contains("Rent $3,000 a day while let"), "inspector shows the rent: %s" % game.hud.info_text())
+	game.run_ticks(game.sim.move_in_time(office.id) - game.state.clock.seconds)
+	check(game.sim.is_let(office.id), "let at the time given")
+	await wait_frames(20)
+	check(RoomStatus.describe(game.sim, office).contains("Let: rent is paid at midnight."), "inspector shows it let")
+	check(int(game.hud.find_child("PopulationLabel", true, false).text) >= 6, "population shown in the top bar")
+
+
+func test_midnight_closes_the_day_books_the_ledger_and_reports_it() -> void:
+	await _start()
+	_people_tower()
+	game.sim.stage_full_occupancy()
+	var income0 := game.state.total_income
+	game.run_ticks(SimClock.SECONDS_PER_DAY - game.state.clock.seconds) # to midnight
+	await wait_frames(2)
+	var r := game.sim.book.last_report()
+	check(not r.is_empty(), "day 1 closed")
+	if r.is_empty():
+		return
+	check_eq(game.state.total_income - income0, int(r["income_booked"]), "the ledger took the day's income")
+	check(int(r["income_booked"]) > 0, "rent was paid (%d)" % int(r["income_booked"]))
+	check(game.hud.toasts.latest_text().begins_with("Day 1 closed: income"), "the day's summary is shown: %s" % game.hud.toasts.latest_text())
+	check(game.state.ledger_balanced(), "ledger balances")
+	check(game.is_unsaved(), "the new day counts as unsaved")
+	# The accounts open with B and fit the smallest window.
+	_key(KEY_B)
+	await wait_frames(3)
+	var d := game.find_child("FinancesDialog", true, false) as Control
+	check(d != null, "B opens Finances")
+	if d == null:
+		return
+	var panel := (d as ModalDialog).panel.get_global_rect()
+	check(tree.root.get_visible_rect().encloses(panel), "Finances fits the window (%s)" % panel)
+	check(d.find_child("YesterdayColumn", true, false) != null, "yesterday's accounts shown")
+	check(d.find_child("WeekColumn", true, false) != null, "the week's totals shown")
+	check_eq((d.find_child("HistoryTable", true, false) as GridContainer).get_child_count(), 5 * 2, "day 1 in the history (label column + one day)")
+	check(_label_texts(d).has("Created By Shane BlackbuRn"), "credit shown")
+	var t0 := game.state.clock.seconds
+	game.set_speed(SimClock.Speed.FASTEST)
+	check_eq(game.advance_time(1.0), 0, "time stands still while the accounts are open")
+	check_eq(game.state.clock.seconds, t0, "clock unchanged")
+	_key(KEY_ESCAPE)
+	await wait_frames(2)
+	check(game.find_child("FinancesDialog", true, false) == null, "Esc closes Finances")
+
+
+func test_accounts_and_occupancy_survive_save_and_load_through_the_menus() -> void:
+	await _start()
+	_people_tower()
+	game.run_ticks(SimClock.SECONDS_PER_DAY + 3600 - game.state.clock.seconds) # 01:00 on day 2
+	check(game.sim.units_let() > 0, "tenants moved in on their own")
+	check_eq(game.sim.book.history.size(), 1, "day 1 closed")
+	var snap := JSON.stringify(game.sim.snapshot())
+	var money := [game.state.balance, game.state.total_income, game.state.total_expenses]
+	check(game.save_to_slot(3), "saved")
+	game.queue_free()
+	await wait_frames(2)
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(3)
+	_press(_button("LoadGameButton"))
+	await wait_frames(2)
+	var dialog := game.find_child("LoadDialog", true, false)
+	if dialog == null:
+		check(false, "load dialog opened")
+		return
+	_press(dialog.find_child("Slot3", true, false).find_child("LoadButton", true, false) as Button)
+	await wait_frames(2)
+	check_eq(JSON.stringify(game.sim.snapshot()), snap, "occupancy, accounts and people restored exactly")
+	check_eq([game.state.balance, game.state.total_income, game.state.total_expenses], money, "ledger restored")
+	game.open_finances()
+	await wait_frames(2)
+	check(game.find_child("YesterdayColumn", true, false) != null, "the restored accounts show day 1")
+
+
+func test_finances_with_a_full_week_fits_the_minimum_window() -> void:
+	await _start()
+	_people_tower()
+	game.sim.stage_full_occupancy()
+	game.run_ticks(8 * SimClock.SECONDS_PER_DAY)
+	check_eq(game.sim.book.history.size(), 8, "eight closed days")
+	game.close_all_modals()
+	game.open_finances()
+	await wait_frames(3)
+	var d := game.find_child("FinancesDialog", true, false) as ModalDialog
+	check(d != null, "Finances open")
+	if d == null:
+		return
+	var vp := tree.root.get_visible_rect()
+	check(vp.size.y <= 760.0, "test runs at the minimum layout height (%s)" % vp.size)
+	check(vp.encloses(d.panel.get_global_rect()), "Finances fits %s (%s)" % [vp.size, d.panel.get_global_rect()])
+	var close_button := d.find_child("CloseButton", true, false) as Button
+	check(close_button != null and vp.encloses(close_button.get_global_rect()), "Close button reachable")
+	check_eq((d.find_child("HistoryTable", true, false) as GridContainer).columns, 8, "seven days shown (plus labels)")
+	_press(close_button)
+	await wait_frames(2)
+	check(game.find_child("FinancesDialog", true, false) == null, "closed")
+
+
+func _label_texts(n: Node) -> PackedStringArray:
+	var out := PackedStringArray()
+	if n is Label:
+		out.append((n as Label).text)
+	for c: Node in n.get_children():
+		out.append_array(_label_texts(c))
+	return out

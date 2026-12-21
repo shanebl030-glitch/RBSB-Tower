@@ -64,10 +64,32 @@ released, and these entries describe work in progress.
 - **Art status:** the drawing of people, cars, rooms and sky is a prototype and is *not* visually
   approved. A CGI-style art direction is being agreed on PR #3 before any art is rolled out.
 
+### Added (slice S5: occupancy and the daily economy)
+- Offices and apartments start vacant. Once a unit can be reached from a ground-floor lobby, a
+  tenant moves in within two game hours and the new staff or household walk in from the street. A
+  unit nobody can reach for a whole day loses its tenants. Vacant units are dimmed with a hanging
+  sign (a plain indicator, not final art); the inspector says when the tenant arrives, or why none
+  will.
+- The day closes at midnight: rent from every let unit, café takings for every visitor actually
+  served, and upkeep for every structure are booked into the ledger. The balance never goes below
+  zero; any shortfall is reported. A toast summarises each day.
+- **Finances** (B or the top-bar button) replaces the construction-only budget panel: yesterday and
+  the last seven days by room type, staff, residents and units let, today's visitors, trips and
+  lift waits, a seven-day history and the lifetime ledger. Fits the 1024×720 minimum window.
+- The top bar shows the population (staff and residents) instead of construction spending; the
+  inspector shows each room's rent, takings and upkeep.
+- Save schema 4: occupancy and the daily accounts (28 days of reports) are saved and strictly
+  validated. Schema 3 saves with people upgrade with every unit let; older saves start with every
+  unit vacant.
+
 ### Changed
 - Room catalogue descriptions no longer mention behaviour that is not implemented.
+- The rent, upkeep and occupant numbers in the room catalogue are now used in play; they are first
+  estimates and will be balanced in later milestones.
 
 ### Fixed
+- Removing a lift shaft while its car carried several riders set only some of them down (the loop
+  skipped riders while they were taken out of the car). Found by a new integration test.
 - `--fullscreen` on the command line was overridden by the saved window setting at startup; it now
   wins for that session and is not saved unless a setting is changed.
 - Money actions that would push the balance or a lifetime total past the storable maximum are

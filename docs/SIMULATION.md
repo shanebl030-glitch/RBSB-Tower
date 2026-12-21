@@ -1,4 +1,4 @@
-# People and transport simulation (0.2.0 slice S3)
+# People and transport simulation (0.2.0 slices S3–S5)
 
 Created By Shane BlackbuRn. Headless and deterministic: the same tower, start time and number of
 ticks always give the same people, queues and lift positions, whatever the frame rate or speed.
@@ -64,8 +64,37 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
   - people whose room was demolished leave the simulation;
   - passengers in a demolished shaft are placed on the floor the car was nearest and re-plan.
 
+## Occupancy and the daily accounts (slice S5)
+- **Units** are room types with `occupants` (offices, apartments). Each has an occupancy record:
+  *vacant* or *let*.
+- **Moving in:** a vacant unit that can be reached from a ground-floor lobby is let 30 to 120 game
+  minutes later (a deterministic hash of the unit and the time it became reachable). Its residents
+  then walk in from the street, a few seconds apart. Its staff do the same if it is let between
+  06:00 and 16:00; otherwise they start the next morning. An unreachable vacant unit plans no
+  move-in until a change to the tower connects it.
+- **Moving out:** a let unit that nobody can reach is marked *cut off* from that moment. If it is
+  still cut off at a midnight a whole day later, its tenants leave and it becomes vacant. Satisfaction,
+  rent levels and other reasons to leave are planned for 0.3.0.
+- **Closing the day at midnight** (`TowerSim._close_day`, in room id order):
+  - **rent** `rent_per_day` from every unit let at midnight (a unit let late in the day pays a
+    full day);
+  - **café takings** `revenue_per_guest` for every visitor who actually reached the café that day;
+  - **upkeep** `upkeep_for(height)` for every structure standing at midnight (lifts pay per floor);
+  - all booked through `TowerState.settle`: income first, then costs, never below a zero balance.
+    Any shortfall is reported as *unpaid* (there is no debt or bankruptcy yet).
+- **`DayBook`** keeps today's figures (visitors served per café, trips, lift waits, move-ins) and a
+  closing report for each of the last 28 days: income and expenses by room type, units let and
+  built by type, staff, residents, visitors, trips, average and longest lift wait, move-ins and
+  move-outs, the amounts actually booked, anything unpaid and the closing balance.
+- **Reconciliation** (acceptance check 3): booked income and costs equal the ledger's change; paid
+  plus unpaid equals the day's costs; every let unit has exactly its household or staff and every
+  vacant unit none (`TowerSim.verify`).
+- `stage_full_occupancy()` lets every reachable unit at once (residents at home, staff due the next
+  morning). Only tests and QA staging use it, to get a lived-in tower on day 1.
+
 ## Saving
-- `TowerSim.snapshot()` is the saved form (save schema 3, `state.sim`): the person counter, every
+- `TowerSim.snapshot()` is the saved form (save schema 3, `state.sim`; schema 4 adds `tenancy` and
+  `book` below): the person counter, every
   person `[id, kind, room, state, floor, x, leaving, leg_index, timer, next_tick, wait_since, legs]`
   and every car `[lift_id, pos, dir, door, timer, held, passengers, [[floor, queue]]]`, in id order.
   Taking a snapshot first applies any pending tower change (the sync the next tick would run), so a
@@ -78,4 +107,11 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
   A reloaded game therefore continues exactly as if it had never stopped; the tests save and load
   every 13 game seconds through a morning rush and run an original and a loaded game side by side
   for 14 hours.
-- Session statistics (trips, waits, unreachable rooms) are not saved.
+- Schema 4 adds `tenancy` (`[room_id, let, move_in_at, cut_off_since]` per unit, in id order) and
+  `book` (`visits` per café, `today` = `[trips, wait_total, waits, max_wait, move_ins]`, and the
+  `history` of closing reports). `SimRestore` checks that occupancy matches the units and their
+  people, that planned and cut-off times are on the right side of the clock, that each report adds
+  up, that days are in order and before today, and that every room type named exists.
+- Saved statistics: today's figures and 28 days of reports. Session totals (`trips_completed`,
+  `max_wait`) and the people-based `unreachable_rooms` warning are not saved; the warning returns
+  at the next failed attempt.

@@ -42,10 +42,33 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 			if p.state == Person.State.IN_ROOM:
 				home += 1
 		if t.occupants > 0:
-			var who := "Residents at home" if t.category == TowerSim.RESIDENTIAL_CATEGORY else "Staff at work"
-			lines.append("%s: %d of %d" % [who, home, total])
+			lines.append(_occupancy(sim, room))
+			if sim.is_let(room.id):
+				var who := "Residents at home" if t.category == TowerSim.RESIDENTIAL_CATEGORY else "Staff at work"
+				lines.append("%s: %d of %d" % [who, home, total])
 		if t.capacity > 0:
-			lines.append("Visitors here now: %d" % visitors)
+			var served: int = sim.book.visits.get(room.id, 0)
+			lines.append("Visitors here now: %d · Served today: %d (%s)" % [visitors, served, Money.format(served * t.revenue_per_guest)])
 		if sim.unreachable_rooms.has(room.id):
 			lines.append("Nobody can reach this room: connect its floor to a ground-floor lobby with stairs or a lift.")
 	return "\n".join(lines)
+
+
+## "Let", "Vacant: a tenant moves in at about 10:40", or why nobody will.
+static func _occupancy(sim: TowerSim, room: RoomInstance) -> String:
+	if sim.is_let(room.id):
+		var tn: TowerSim.Tenancy = sim.tenancy[room.id]
+		if tn.cut_off_since >= 0:
+			return "Let, but cut off since %s: the tenants leave if nobody can reach it for a whole day." % _when(sim, tn.cut_off_since)
+		return "Let: rent is paid at midnight."
+	var at := sim.move_in_time(room.id)
+	if at >= 0:
+		return "Vacant: a tenant moves in at about %s." % _when(sim, at)
+	return "Vacant: no tenant will move in until it can be reached from a ground-floor lobby."
+
+
+## "10:40" today, otherwise "day 3, 10:40".
+static func _when(sim: TowerSim, tick: int) -> String:
+	var d := tick / SimClock.SECONDS_PER_DAY + 1
+	var hm := "%02d:%02d" % [(tick % SimClock.SECONDS_PER_DAY) / 3600, (tick % 3600) / 60]
+	return hm if d == sim.day() else "day %d, %s" % [d, hm]

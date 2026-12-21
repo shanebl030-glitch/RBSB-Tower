@@ -27,6 +27,12 @@ var _looks: Dictionary[int, PeopleArt.Look] = {}
 ## Diagnostics for tests: what the last frame drew.
 var drawn_people: int = 0
 var drawn_cars: int = 0
+var drawn_vacant: int = 0
+
+## Vacant units are dimmed so the player can see at a glance what is not yet let (a plain
+## indicator, not final art).
+const VACANT_TINT := Color(0.02, 0.03, 0.05, 0.5)
+const VACANT_SIGN := Color(0.95, 0.71, 0.27, 0.9)
 
 
 func _process(_delta: float) -> void:
@@ -37,11 +43,14 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	drawn_people = 0
 	drawn_cars = 0
+	drawn_vacant = 0
 	if state == null:
 		return
 	var zoom := screen_scale()
 	var view := _view_rect().grow(80.0)
 	var rec := ArtMesh.new()
+	if sim != null:
+		_paint_vacancy(rec, view)
 	_paint_lifts(rec, view, zoom >= DETAIL_ZOOM)
 	if sim != null and zoom >= FAR_ZOOM:
 		_paint_people(rec, view, zoom >= DETAIL_ZOOM)
@@ -70,6 +79,28 @@ func look(p: Person) -> PeopleArt.Look:
 		l = PeopleArt.look_for(p.id, p.kind)
 		_looks[p.id] = l
 	return l
+
+
+# --- occupancy --------------------------------------------------------------------------------
+
+func _paint_vacancy(ci: ArtMesh, view: Rect2) -> void:
+	for rid: int in sim.tenancy:
+		if sim.is_let(rid):
+			continue
+		var r := state.get_room(rid)
+		if r == null:
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width).grow_side(SIDE_BOTTOM, -WorldGrid.SLAB)
+		if not rect.intersects(view):
+			continue
+		drawn_vacant += 1
+		ci.draw_rect(rect, VACANT_TINT)
+		# A small hanging sign in the middle of the unit.
+		var c := Vector2(rect.get_center().x, rect.position.y + 30.0)
+		ci.draw_line(c + Vector2(-8, -12), c + Vector2(0, -20), VACANT_SIGN, 1.5)
+		ci.draw_line(c + Vector2(8, -12), c + Vector2(0, -20), VACANT_SIGN, 1.5)
+		ci.draw_rect(Rect2(c + Vector2(-16, -12), Vector2(32, 14)), VACANT_SIGN)
+		ci.draw_rect(Rect2(c + Vector2(-11, -7), Vector2(22, 4)), Color(0.1, 0.08, 0.05, 0.9))
 
 
 # --- lifts ------------------------------------------------------------------------------------

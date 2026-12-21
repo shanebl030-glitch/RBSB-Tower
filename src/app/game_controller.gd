@@ -158,7 +158,7 @@ func _connect_hud() -> void:
 	hud.redo_pressed.connect(redo)
 	hud.save_pressed.connect(open_save_dialog)
 	hud.menu_pressed.connect(open_pause_menu)
-	hud.budget_toggled.connect(toggle_budget)
+	hud.finances_pressed.connect(open_finances)
 	hud.demolish_selected_pressed.connect(func() -> void:
 		if selected_room_id != -1:
 			demolish_room(selected_room_id))
@@ -223,9 +223,33 @@ func _bind_state(p_state: TowerState, playing: bool, p_sim: TowerSim = null) -> 
 	view.effects_enabled = playing
 	view.bind(state)
 	sim = (p_sim if p_sim != null else TowerSim.new(state)) if playing else null
+	if sim != null:
+		sim.day_closed.connect(_on_day_closed)
+		sim.tenants_left.connect(_on_tenants_left)
 	view.bind_sim(sim)
 	if playing:
 		state.changed.connect(_on_state_changed)
+
+
+## Midnight: a short summary of the day just closed (the full accounts are in Finances).
+func _on_day_closed(report: Dictionary) -> void:
+	var net := int(report["income_booked"]) - int(report["expenses_booked"])
+	var text := "Day %d closed: income %s, costs %s, net %s." % [int(report["day"]),
+			Money.format(int(report["income_booked"])), Money.format(int(report["expenses_booked"])), Money.format_signed(net)]
+	if int(report["move_ins"]) > 0:
+		text += " %d new tenant%s." % [int(report["move_ins"]), "" if int(report["move_ins"]) == 1 else "s"]
+	hud.toast(text, ToastStack.Kind.SUCCESS if net >= 0 else ToastStack.Kind.WARNING)
+	if int(report["unpaid"]) > 0:
+		hud.toast("Not enough money to pay %s of the day's running costs." % Money.format(int(report["unpaid"])), ToastStack.Kind.ERROR)
+
+
+func _on_tenants_left(room_id: int) -> void:
+	var r := state.get_room(room_id)
+	if r == null:
+		return
+	hud.toast("The tenants of the %s on %s moved out: nobody could reach it for a whole day." % [
+			rules.get_type(r.type_id).display_name, Floors.describe(r.floor_index)],
+			ToastStack.Kind.WARNING)
 
 
 func _on_state_changed() -> void:
@@ -373,10 +397,11 @@ func redo() -> void:
 	_refresh_hud()
 
 
-func toggle_budget() -> void:
-	hud.budget_panel.visible = not hud.budget_panel.visible
-	if hud.budget_panel.visible:
-		hud.budget_panel.refresh(state)
+## Opens the accounts (time stands still while it is open, like any dialog).
+func open_finances() -> void:
+	if mode != Mode.PLAYING or has_modal():
+		return
+	FinancesDialog.new(state, sim).open_in(modal_host)
 
 
 # --- saving and loading -----------------------------------------------------------------------
@@ -689,8 +714,8 @@ func _handle_key(event: InputEvent) -> void:
 		set_tool(Hud.TOOL_SELECT)
 	elif event.is_action_pressed("tool_demolish"):
 		set_tool(Hud.TOOL_DEMOLISH)
-	elif event.is_action_pressed("toggle_budget"):
-		toggle_budget()
+	elif event.is_action_pressed("open_finances"):
+		open_finances()
 	elif event.is_action_pressed("toggle_grid"):
 		settings.show_grid = not settings.show_grid
 		_apply_settings()
@@ -733,9 +758,11 @@ func _process(delta: float) -> void:
 	hud.set_unsaved(is_unsaved())
 	# Live figures in the inspector (people in a room, the lift's car), a few times a second.
 	_info_refresh += delta
-	if selected_room_id != -1 and _info_refresh >= 0.25:
+	if _info_refresh >= 0.25:
 		_info_refresh = 0.0
-		if state.get_room(selected_room_id) != null:
+		if sim != null:
+			hud.set_population(sim.population())
+		if selected_room_id != -1 and state.get_room(selected_room_id) != null:
 			_show_selected_info()
 	_update_hover(get_viewport().get_mouse_position())
 

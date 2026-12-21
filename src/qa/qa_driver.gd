@@ -268,11 +268,11 @@ func _screenshots() -> void:
 	game.camera.set_zoom_level(0.75)
 	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
 	await _frames(40)
-	game.toggle_budget()
+	game.open_finances()
 	await _frames(5)
-	await _shot("06-budget")
-	_layout_check("budget")
-	game.toggle_budget()
+	await _shot("06-finances")
+	_layout_check("finances")
+	game.close_all_modals()
 	game.open_save_dialog()
 	await _frames(10)
 	await _shot("07-save-dialog")
@@ -426,6 +426,8 @@ func _people_setup() -> RoomInstance:
 	game.set_speed(SimClock.Speed.PAUSED)
 	var problem := DemoTowers.people_tower(_demo_build, 14 if capital >= 5_000_000 else 6)
 	_expect(problem == "", "Demo tower builds: %s" % problem)
+	# Staged lived-in: every unit let now, so the morning rush happens on day 1.
+	game.sim.stage_full_occupancy()
 	game.close_all_modals()
 	game.hud.toasts.clear()
 	return game.state.room_at(28, 0)
@@ -535,6 +537,17 @@ func _people() -> void:
 	await _frames(10)
 	await _shot("13e-evening-rush")
 	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
+	# A week on: the accounts with a full history.
+	game.run_ticks(7 * SimClock.SECONDS_PER_DAY)
+	game.hud.toasts.clear()
+	game.open_finances()
+	await _frames(5)
+	_expect(game.find_child("YesterdayColumn", true, false) != null, "Finances shows yesterday's accounts")
+	await _shot("13f-finances-week")
+	_layout_check("finances-week")
+	game.close_all_modals()
+	_expect(game.state.ledger_balanced(), "Ledger balances after a week")
+	_expect(game.sim.verify().is_empty(), "Simulation consistent after a week: %s" % [game.sim.verify()])
 
 
 ## For a short video (run with --write-movie): the lift close-up at 1×, then the whole block at 3×.

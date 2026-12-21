@@ -815,6 +815,15 @@ func count_in_state(s: Person.State) -> int:
 	return n
 
 
+## Office staff and residents (everyone but visitors).
+func population() -> int:
+	var n := 0
+	for p: Person in people.values():
+		if p.kind != Person.Kind.VISITOR:
+			n += 1
+	return n
+
+
 func average_wait() -> float:
 	return float(wait_ticks_total) / waits_counted if waits_counted > 0 else 0.0
 

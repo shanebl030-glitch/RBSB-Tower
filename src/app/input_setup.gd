@@ -27,7 +27,7 @@ static func ensure_actions() -> void:
 	_add("tool_5", [_key(KEY_5), _key(KEY_KP_5)])
 	_add("tool_6", [_key(KEY_6), _key(KEY_KP_6)])
 	_add("tool_demolish", [_key(KEY_X), _key(KEY_DELETE)])
-	_add("toggle_budget", [_key(KEY_B)])
+	_add("open_finances", [_key(KEY_B)])
 	_add("toggle_grid", [_key(KEY_G)])
 	_add("show_help", [_key(KEY_F1)])
 	_add("toggle_pause", [_key(KEY_SPACE), _key(KEY_PAUSE)])

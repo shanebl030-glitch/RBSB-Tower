@@ -23,14 +23,16 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
 
 ## Format and safety
 
-- UTF-8 JSON with `format`, `schema_version` (currently **3**), `game_version`, `saved_at_unix`, the
+- UTF-8 JSON with `format`, `schema_version` (currently **4**), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the
   plot, the game clock, and lifetime operating income/expenses to the ledger). **3** = adds an optional
   `sim` block inside `state` (covered by the checksum): every person, their route and position, the lift
   queues and each car's position, direction and doors (see docs/SIMULATION.md). A save without it starts
-  the people afresh. Since slice S4 the game writes the `sim` block on every save, and a loaded game starts paused.
-  Trip and wait statistics are not saved yet (planned with persistent history in slice S5).
+  the people afresh. **4** = the `sim` block also records which units are let and the daily accounts
+  (today's figures and the last 28 closing reports). A schema 3 save with people is upgraded with every
+  unit let (as schema 3 implied) and empty accounts; a schema 3 save without people is unchanged. Since slice S4 the game writes the `sim` block on every save, and a loaded game starts paused.
+  Since slice S5 the daily accounts and trip and lift-wait statistics are saved with it.
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).
