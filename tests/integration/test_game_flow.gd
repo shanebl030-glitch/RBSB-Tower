@@ -895,9 +895,12 @@ func test_units_start_vacant_then_tenants_move_in_and_the_inspector_says_so() ->
 	check(game.hud.info_text().contains("Rent $3,000 a day while let"), "inspector shows the rent: %s" % game.hud.info_text())
 	game.run_ticks(game.sim.move_in_time(office.id) - game.state.clock.seconds)
 	check(game.sim.is_let(office.id), "let at the time given")
-	await wait_frames(20)
+	# The HUD refreshes live figures four times a (real) second: wait that long, whatever the frame rate.
+	await tree.create_timer(0.4).timeout
+	await wait_frames(2)
 	check(RoomStatus.describe(game.sim, office).contains("Let: rent is paid at midnight."), "inspector shows it let")
-	check(int(game.hud.find_child("PopulationLabel", true, false).text) >= 6, "population shown in the top bar")
+	var shown := int((game.hud.find_child("PopulationLabel", true, false) as Label).text)
+	check(shown >= 6 and shown == game.sim.population(), "population shown in the top bar (%d)" % shown)
 
 
 func test_midnight_closes_the_day_books_the_ledger_and_reports_it() -> void:
