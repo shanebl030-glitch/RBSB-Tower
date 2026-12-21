@@ -616,3 +616,43 @@ func test_tool_bar_fits_the_minimum_window() -> void:
 		check(vp.encloses(r), "tool %s fully visible (%s)" % [id, r])
 	var top := game.hud.top_bar.get_global_rect()
 	check(top.end.x <= vp.size.x + 0.5, "top bar inside the window (%s)" % top)
+
+
+func test_many_long_toasts_never_push_the_tool_bar_off_screen() -> void:
+	await _start()
+	var long_text := "A long notification that wraps over several lines in the toast area. ".repeat(4)
+	for i in 8:
+		game.hud.toast("%d %s" % [i, long_text], ToastStack.Kind.ERROR)
+	game.toggle_budget() # the budget panel shares the left column with the toasts
+	await wait_frames(4)
+	var vp := tree.root.get_visible_rect()
+	check(vp.encloses(game.hud.build_bar.get_global_rect()), "tool bar %s still inside %s" % [game.hud.build_bar.get_global_rect(), vp])
+	check(vp.encloses(game.hud.top_bar.get_global_rect()), "top bar still inside")
+	check(game.hud.toasts.latest_text().begins_with("7 "), "the newest toast is kept")
+	var toasts_rect := game.hud.toasts.get_global_rect()
+	check(toasts_rect.end.y <= game.hud.build_bar.get_global_rect().position.y + 0.5, "toasts stay above the tool bar (%s)" % toasts_rect)
+	check(toasts_rect.position.y >= game.hud.top_bar.get_global_rect().end.y - 0.5, "toasts stay below the top bar (%s)" % toasts_rect)
+	game.toggle_budget()
+
+
+func test_every_tool_panel_and_the_lift_inspector_fit_the_minimum_window() -> void:
+	await _start()
+	var vp := tree.root.get_visible_rect()
+	for id: String in game.hud.tool_buttons:
+		game.set_tool(id)
+		await wait_frames(3)
+		check(vp.encloses(game.hud.build_bar.get_global_rect()), "tool bar inside the window with %s selected (%s)" % [id, game.hud.build_bar.get_global_rect()])
+		check(vp.encloses(game.hud.info_panel.get_global_rect()), "info panel inside the window for %s (%s)" % [id, game.hud.info_panel.get_global_rect()])
+		check(game.hud.info_panel.get_global_rect().end.y <= game.hud.build_bar.get_global_rect().position.y, "info panel above the tool bar for %s" % id)
+	# The lift inspector (with its resize buttons) on a tall shaft.
+	game.build_at("lift", 30, -3, 20)
+	var lift := game.state.room_at(31, 5)
+	check(lift != null, "lift built")
+	if lift == null:
+		return
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = lift.id
+	game.hud.show_room_info(game.state, lift)
+	await wait_frames(3)
+	check(vp.encloses(game.hud.build_bar.get_global_rect()), "tool bar inside the window with the lift inspector open")
+	check(vp.encloses(game.hud.info_panel.get_global_rect()), "lift inspector inside the window (%s)" % game.hud.info_panel.get_global_rect())

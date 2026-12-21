@@ -77,14 +77,19 @@ func setup(p_rules: GameRules) -> void:
 	budget_panel.visible = false
 	budget_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	left.add_child(budget_panel)
-	var left_spacer := _ignore(Control.new())
-	left_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.add_child(left_spacer)
+	# Toasts float in the space left below the budget panel. The area is a plain Control, so
+	# the toasts never add to the layout's minimum size (tall messages once pushed the tool bar
+	# out of the window); the stack drops its oldest toasts when they don't fit.
+	var toast_area := _ignore(Control.new())
+	toast_area.name = "ToastArea"
+	toast_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	toast_area.custom_minimum_size = Vector2(330, 0)
+	toast_area.clip_contents = true
+	left.add_child(toast_area)
 	toasts = ToastStack.new()
 	toasts.name = "Toasts"
-	toasts.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	toasts.custom_minimum_size = Vector2(330, 0)
-	left.add_child(toasts)
+	toast_area.add_child(toasts)
+	toasts.attach_to(toast_area)
 	var right := _ignore(VBoxContainer.new())
 	right.name = "RightColumn"
 	middle_row.add_child(right)
@@ -300,9 +305,9 @@ func set_active_tool(tool_id: String) -> void:
 	else:
 		var t := rules.get_type(tool_id)
 		if t.is_lift():
-			show_info(t.display_name, "%s\n\nCost: %s + %s per floor served (%s for %d floors)\nWidth: %d bays · %d to %d floors\nPlacement: %s\nDemolition refund: %d%%\n\nPress on the lowest or highest floor and drag to the other end, then release. A click builds %d floors upward. Extend or shorten it later from the inspector. Right click or Esc to cancel.\n\nLift cars run in a later stage: the car is shown parked at the lowest floor." % [
-				t.description, Money.format(t.cost), Money.format(t.cost_per_floor), Money.format(t.cost_for(t.min_height)), t.min_height,
-				t.width_bays, t.min_height, t.max_height, t.floor_rule_text(), rules.refund_percent, t.min_height], false)
+			show_info(t.display_name, "%s\n\nCost: %s + %s per floor\n%d bays · %d to %d floors · %s\n\nPress on one end floor, drag to the other, release (a click builds %d floors). Esc cancels.\nThe car stays parked until lift service arrives (later stage)." % [
+				t.description, Money.format(t.cost), Money.format(t.cost_per_floor), t.width_bays, t.min_height, t.max_height,
+				t.floor_rule_text(), t.min_height], false)
 		elif t.is_stairs():
 			show_info(t.display_name, "%s\n\nCost: %s\nWidth: %d bays · links a floor with the one above\nPlacement: %s (lower floor)\nDemolition refund: %s\n\nLeft click on the lower floor to build · Right click or Esc to cancel." % [
 				t.description, Money.format(t.cost), t.width_bays, t.floor_rule_text(), Money.format(rules.refund_for(t.id))], false)
