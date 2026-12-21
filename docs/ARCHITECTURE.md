@@ -11,6 +11,11 @@ src/core/                deterministic simulation — no nodes, rendering, input
   construction_history.gd exact undo/redo (session only)
   action_result.gd       success/failure result with stable codes and player-facing text
   json_int.gd, money.gd  strict JSON integers; integer currency formatting
+  sim/                   people and lifts (0.2.0 S3; docs/SIMULATION.md)
+    transport_network.gd walkable floor segments, stair/lift landings, cached route search
+    person.gd, lift_car.gd plain data + collective-control lift logic
+    tower_sim.gd         ticks people and cars; schedules; keeps up with tower changes; snapshot
+    sim_restore.gd       strict validation when loading a saved simulation
 src/persistence/         files only — no rendering or input
   save_codec.gd          versioned, checksummed JSON save format; validation; migration hook
   save_store.gd          slot files, atomic replace, verified temp file, protected backup
@@ -67,10 +72,18 @@ anchored by the ground. Anything may rest on a shaft top. A shaft costs `cost + 
 height`; extending charges `cost_per_floor` per added floor and shortening refunds the refund
 percentage of it per removed floor; a floor can't be removed while something rests on or hangs
 from it. Saves restore structures in `TowerState.support_depth` order, so every structure's
-support is restored before it whatever the file order. Lift cars, routing and passengers arrive
-in slices S3/S4.
+support is restored before it whatever the file order.
+
+## People and lifts (0.2.0 slice S3)
+
+`TowerSim` owns the people and lift cars of one `TowerState` and advances them one tick at a time,
+deterministically (integer hashes instead of a random generator; id order wherever order could
+matter). It watches `TowerState.layout_revision` and re-syncs routes, cars and occupants after any
+change. It is headless in S3: the game does not run or draw it until slice S4. Save schema 3
+stores `TowerSim.snapshot()` and `SimRestore` validates it on load. Details: docs/SIMULATION.md.
 
 ## Deliberately deferred
 
-Tenants, income, people, elevators/stairs, time simulation and audio are not implemented and nothing in the
-UI implies that they work. The budget panel states that income is planned for v0.2.0.
+(Section written for v0.1.0; 0.2.0 slices since add the clock, stairs, lifts and the headless people
+simulation above.) Tenants, income and audio are not implemented and nothing in the UI implies that they
+work. The budget panel states that income is planned for v0.2.0.

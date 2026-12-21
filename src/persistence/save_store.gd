@@ -38,6 +38,8 @@ class LoadResult:
 	var ok: bool = false
 	var error: String = ""
 	var state: TowerState = null
+	## The saved people and lift simulation, or null (start it afresh).
+	var sim: TowerSim = null
 	var from_backup: bool = false
 	var saved_at_unix: int = 0
 
@@ -74,7 +76,8 @@ func is_valid_slot(slot: int) -> bool:
 	return slot >= 1 and slot <= SLOT_COUNT
 
 
-func save_slot(slot: int, state: TowerState) -> WriteResult:
+## `sim`: the people and lift simulation to store with the tower (optional).
+func save_slot(slot: int, state: TowerState, sim: TowerSim = null) -> WriteResult:
 	var out := WriteResult.new()
 	out.path = slot_path(slot)
 	if not is_valid_slot(slot):
@@ -84,7 +87,7 @@ func save_slot(slot: int, state: TowerState) -> WriteResult:
 	if err != OK and not DirAccess.dir_exists_absolute(base_dir):
 		out.error = "Could not create the save folder (%s)." % error_string(err)
 		return out
-	var text := SaveCodec.encode(state)
+	var text := SaveCodec.encode(state, -1, sim)
 	var tmp := temp_path(slot)
 
 	# Step 1: write the temporary file.
@@ -162,6 +165,7 @@ func load_slot(slot: int, use_backup: bool = false) -> LoadResult:
 		return out
 	out.ok = true
 	out.state = result.state
+	out.sim = result.sim
 	out.saved_at_unix = result.saved_at_unix
 	return out
 

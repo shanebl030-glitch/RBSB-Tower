@@ -34,6 +34,9 @@ var max_height: int = 1
 ## Lifts: extra construction cost and upkeep for each storey the shaft spans.
 var cost_per_floor: int = 0
 var upkeep_per_floor: int = 0
+## Lift shafts only: people one car carries, and seconds the car takes per floor.
+var car_capacity: int = 0
+var seconds_per_floor: int = 0
 
 
 func _init(p_id: String, p_name: String, p_category: String, p_width: int, p_cost: int,

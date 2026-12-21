@@ -1,0 +1,42 @@
+## One person in the simulation (see docs/SIMULATION.md). Plain data; TowerSim moves them.
+class_name Person
+extends RefCounted
+
+enum Kind { WORKER, RESIDENT, VISITOR }
+enum State { AWAY, WALKING, WAITING, RIDING, ON_STAIRS, IN_ROOM }
+
+var id: int
+var kind: Kind
+## The room they work in, live in or visit.
+var room_id: int
+var state: State = State.AWAY
+var floor: int = 0
+var x: int = 0
+## Current route and the leg being followed.
+var legs: Array[TransportNetwork.Leg] = []
+var leg_index: int = 0
+## True while heading out to the street; false while heading to their room.
+var leaving: bool = false
+## ON_STAIRS: ticks left on the flight. IN_ROOM/AWAY: the tick they next set off (-1 = none).
+var timer: int = 0
+var next_tick: int = -1
+## WAITING: the tick they started waiting (for wait statistics).
+var wait_since: int = 0
+
+
+func _init(p_id: int, p_kind: Kind, p_room: int) -> void:
+	id = p_id
+	kind = p_kind
+	room_id = p_room
+
+
+func current_leg() -> TransportNetwork.Leg:
+	return legs[leg_index] if leg_index < legs.size() else null
+
+
+## Direction a waiting or riding person travels: +1 up, -1 down.
+func lift_direction() -> int:
+	var leg := current_leg()
+	if leg == null:
+		return 0
+	return signi(leg.to_floor - leg.floor)

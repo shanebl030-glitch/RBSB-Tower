@@ -35,6 +35,21 @@ released, and these entries describe work in progress.
 - Not yet: lift cars do not move and nobody uses stairs or lifts (slices S3/S4). The car is drawn
   parked at the lowest floor and labelled as such in the inspector.
 
+### Added (slice S3: people, routes and lifts — simulation only, not yet drawn)
+- A deterministic people simulation (docs/SIMULATION.md): office staff arrive in the morning and go
+  home in the evening, residents go out and come back (and sometimes stay in), café visitors come
+  and go through the day. Everyone walks along built floors and takes the quickest route by stairs
+  and lifts; rooms nobody can reach are recorded.
+- Lift cars with collective control: a car carries up to 16 people, stops for riders' floors and
+  for people waiting to travel its way, turns when nothing lies ahead, and holds its doors for late
+  arrivals only for a bounded time. Resizing or removing a shaft in use puts riders down safely and
+  everyone re-plans.
+- Save schema 3: an optional, fully validated record of every person, route, queue and lift car, so
+  a game saved mid-journey continues exactly. Schema 2 saves upgrade unchanged.
+- Not yet: the game does not run or show the people (slice S4 draws people, cars, doors and queues;
+  slice S5 adds occupancy and the daily economy). Saves written by this build therefore contain no
+  people yet.
+
 ### Fixed
 - `--fullscreen` on the command line was overridden by the saved window setting at startup; it now
   wins for that session and is not saved unless a setting is changed.

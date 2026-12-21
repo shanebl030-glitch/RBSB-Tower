@@ -23,10 +23,14 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
 
 ## Format and safety
 
-- UTF-8 JSON with `format`, `schema_version` (currently **2**), `game_version`, `saved_at_unix`, the
+- UTF-8 JSON with `format`, `schema_version` (currently **3**), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the
-  plot, the game clock, and lifetime operating income/expenses to the ledger).
+  plot, the game clock, and lifetime operating income/expenses to the ledger). **3** = adds an optional
+  `sim` block inside `state` (covered by the checksum): every person, their route and position, the lift
+  queues and each car's position, direction and doors (see docs/SIMULATION.md). A save without it starts
+  the people afresh. *In this development build the game itself does not run the people yet (slice S4),
+  so the saves it writes have no `sim` block; the format and its validation are complete and tested.*
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).
@@ -43,6 +47,12 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   and expenses = 0; the plot's basement count. The upgraded game is written as schema 2 only when you next
   save; the original file stays untouched until then, and the previous save is kept as `.bak` as usual.
   A real save written by v0.1.0 (`tests/fixtures/save_schema1_v0.1.0.json`) is part of the test suite.
+  **2 → 3** verifies the schema-2 checksum and changes nothing else (a schema-2 file that claims to contain
+  a `sim` block is refused).
+- **The people and lifts are validated as strictly as the rooms:** each person must belong to an existing
+  room that fits who they are, each room must have exactly its number of residents or staff, every route
+  must be a connected chain over stairs and lifts that exist, every queue and passenger list must agree with
+  the people's own states, and lift cars must match the shafts. Anything inconsistent rejects the file.
 - v0.1.0 cannot open schema-2 saves (it refuses them with a "newer version" message), so keep a copy of the
   `saves` folder if you may want to go back to v0.1.0.
 - Undo/redo history is session-only and is not saved.

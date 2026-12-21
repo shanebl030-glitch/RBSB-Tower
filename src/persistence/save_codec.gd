@@ -11,7 +11,8 @@
 ##              "clock_seconds": int,
 ##              "plot": {"width_bays": int, "floors": int, "basement_floors": int},
 ##              "rooms": [ {"id": int, "type": String, "bay": int, "floor": int,
-##                          "height": int (only for stairs/lift shafts; lowest storey in "floor")} ] },
+##                          "height": int (only for stairs/lift shafts; lowest storey in "floor")} ],
+##              "sim": { TowerSim.snapshot(): people, routes, queues and lift cars } (optional) },
 ##   "checksum": "<sha256 of the canonical state JSON>"
 ## }
 ##
@@ -20,14 +21,15 @@
 ## the checksum detects truncation or tampering. A failed decode returns no state at all.
 ##
 ## Schema history: 1 = v0.1.0 (construction only). 2 = v0.2.0 (adds basements, the game clock
-## and the operating income/expense ledger). Older saves are upgraded one version at a time;
+## and the operating income/expense ledger). 3 = adds the optional people and lift simulation
+## ("sim", validated by SimRestore; absent = the simulation starts afresh). Older saves are upgraded one version at a time;
 ## each step first verifies the old file's own checksum, so a damaged old save is never
 ## "repaired" into a valid-looking new one.
 class_name SaveCodec
 extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
-const SCHEMA_VERSION := 2
+const SCHEMA_VERSION := 3
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -36,19 +38,24 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2}
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3}
 
 
 class DecodeResult:
 	var ok: bool = false
 	var error: String = ""
 	var state: TowerState = null
+	## The restored simulation, or null when the save holds none (start it afresh).
+	var sim: TowerSim = null
 	var saved_at_unix: int = 0
 	var game_version: String = ""
 
 
-static func encode(state: TowerState, saved_at_unix: int = -1) -> String:
+static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = null) -> String:
 	var state_dict := state_to_dict(state)
+	if sim != null:
+		assert(sim.state == state, "The simulation belongs to a different tower.")
+		state_dict["sim"] = sim.snapshot()
 	var doc := {
 		"format": FORMAT_ID,
 		"schema_version": SCHEMA_VERSION,
@@ -157,8 +164,17 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 	var state: TowerState = built
 	# Re-derive the canonical state from validated data and compare checksums. This detects
 	# truncation, manual edits and silent corruption of any stored field.
-	if checksum(state_to_dict(state)) != String(doc["checksum"]):
+	var canonical := state_to_dict(state)
+	var raw_sim: Variant = (doc["state"] as Dictionary).get("sim", null)
+	if raw_sim != null:
+		canonical["sim"] = raw_sim # covered by the checksum exactly as stored
+	if checksum(canonical) != String(doc["checksum"]):
 		return _fail(out, "The save file failed its integrity check (it was modified or corrupted).")
+	if raw_sim != null:
+		var restored: Variant = TowerSim.from_snapshot(state, _normalize_numbers(raw_sim))
+		if restored is String:
+			return _fail(out, "The save file's people and lifts are invalid: %s" % restored)
+		out.sim = restored
 	out.ok = true
 	out.state = state
 	return out
@@ -206,6 +222,19 @@ static func _migrate_1_to_2(doc: Dictionary, rules: GameRules) -> Variant:
 	st["plot"]["basement_floors"] = rules.basement_floors
 	upgraded["checksum"] = checksum(st)
 	return upgraded
+
+
+## Schema 2 -> 3: verify the v2 checksum. Nothing else changes: a save without "sim" starts the
+## people and lift simulation afresh, which is all a v2 tower ever had.
+static func _migrate_2_to_3(doc: Dictionary, _rules: GameRules) -> Variant:
+	var old_state: Variant = doc.get("state", null)
+	if typeof(old_state) != TYPE_DICTIONARY or typeof(doc.get("checksum", null)) != TYPE_STRING:
+		return "The save file has no game state."
+	if checksum(old_state) != String(doc["checksum"]):
+		return "The save file failed its integrity check (it was modified or corrupted)."
+	if (old_state as Dictionary).has("sim"):
+		return "The save file has an invalid structure for its format version."
+	return doc.duplicate(true)
 
 
 ## Returns a TowerState, or a String error message.
@@ -294,4 +323,5 @@ static func _fail(out: DecodeResult, message: String) -> DecodeResult:
 	out.ok = false
 	out.error = message
 	out.state = null
+	out.sim = null
 	return out

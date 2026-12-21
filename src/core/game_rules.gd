@@ -96,6 +96,8 @@ func _parse_room(entry: Dictionary) -> void:
 	var max_h := 1
 	var per_floor := 0
 	var upkeep_floor := 0
+	var car_capacity := 0
+	var seconds_per_floor := 0
 	var rent := 0
 	var upkeep := 0
 	var occupants := 0
@@ -121,6 +123,8 @@ func _parse_room(entry: Dictionary) -> void:
 				max_h = _read_int(entry, "max_height", 2, MAX_FLOORS + MAX_BASEMENT_FLOORS)
 				per_floor = _read_int(entry, "cost_per_floor", 0, MAX_MONEY)
 				upkeep_floor = _read_int(entry, "upkeep_per_floor", 0, MAX_MONEY)
+				car_capacity = _read_int(entry, "car_capacity", 1, 100)
+				seconds_per_floor = _read_int(entry, "seconds_per_floor", 1, 60)
 				if max_h < min_h:
 					errors.append("Room '%s': max_height is below min_height." % id)
 		if kind != RoomType.KIND_ROOM and max_floor - min_floor + 1 < min_h:
@@ -148,6 +152,8 @@ func _parse_room(entry: Dictionary) -> void:
 	t.max_height = max_h
 	t.cost_per_floor = per_floor
 	t.upkeep_per_floor = upkeep_floor
+	t.car_capacity = car_capacity
+	t.seconds_per_floor = seconds_per_floor
 	_types[id] = t
 	_type_order.append(id)
 

@@ -37,6 +37,9 @@ var total_expenses: int = 0
 var clock := SimClock.new()
 ## Increments on every mutation; used to track unsaved changes.
 var revision: int = 0
+## Bumped whenever a structure is added, removed or resized (not for money changes), so the
+## people simulation knows when to rebuild its routes. Not saved.
+var layout_revision: int = 0
 
 var _rooms: Dictionary[int, RoomInstance] = {}
 var _cells: Dictionary[Vector2i, int] = {} # (bay, floor) -> room id
@@ -527,6 +530,7 @@ func ledger_balanced() -> bool:
 # --- internals ------------------------------------------------------------------------------
 
 func _insert(room: RoomInstance) -> void:
+	layout_revision += 1
 	_rooms[room.id] = room
 	for b in range(room.bay, room.end_bay()):
 		_cells[Vector2i(b, room.floor_index)] = room.id
@@ -536,6 +540,7 @@ func _insert(room: RoomInstance) -> void:
 
 
 func _erase(room: RoomInstance) -> void:
+	layout_revision += 1
 	_rooms.erase(room.id)
 	for c: Vector2i in _cells_of(room):
 		_cells.erase(c)

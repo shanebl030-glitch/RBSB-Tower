@@ -1,0 +1,278 @@
+## S3: routing, lift dispatch and people (headless, deterministic).
+extends TestCase
+
+var rules: GameRules
+var state: TowerState
+
+const X := TransportNetwork.X_UNITS_PER_BAY
+
+
+func before_each() -> void:
+	rules = shipped_rules()
+	rules.starting_balance = GameRules.MAX_MONEY / 10 # room to build large test towers
+	state = TowerState.new(rules)
+
+
+func _b(type_id: String, bay: int, floor_index: int, height: int = 0) -> RoomInstance:
+	var r := state.build(type_id, bay, floor_index, height)
+	check(r.is_ok(), "build %s at %d/%d: %s" % [type_id, bay, floor_index, r.message])
+	return r.room
+
+
+## Lobbies at bays 0-5 and 9-32 with a lift at bays 6-8 spanning floors 0..top; on every floor a
+## café (0-5) and two offices (9-16, 17-24), so each floor is one walkable run 0..24.
+func _office_tower(floors: int) -> RoomInstance:
+	for b in [0, 9, 15, 21, 27]:
+		_b("lobby", b, 0)
+	var lift := _b("lift", 6, 0, floors + 1)
+	for f in range(1, floors + 1):
+		_b("office", 9, f)
+		_b("office", 17, f)
+		_b("cafe", 0, f) # supports the floor left of the shaft (the shaft only holds itself)
+	return lift
+
+
+func _pts(arr: Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	out.assign(arr)
+	return out
+
+
+# --- network ----------------------------------------------------------------------------------
+
+func test_walk_on_one_floor_and_gaps_split_floors() -> void:
+	_b("lobby", 0, 0)
+	_b("lobby", 10, 0) # gap at bays 6-9
+	var net := TransportNetwork.new(state)
+	var r := net.find_route(_pts([Vector2i(0, 5)]), _pts([Vector2i(0, 55)]))
+	check(r != null and r.legs.size() == 1 and r.legs[0].kind == TransportNetwork.LegKind.WALK, "same lobby: one walk")
+	check_eq(r.cost, TransportNetwork.walk_ticks(5, 55), "walk cost")
+	check(net.find_route(_pts([Vector2i(0, 5)]), _pts([Vector2i(0, 125)])) == null, "a gap in the floor blocks walking")
+	check(not net.is_walkable(0, 75), "the gap is not walkable")
+
+
+func test_stairs_for_one_floor_lift_for_many() -> void:
+	_office_tower(6)
+	_b("stairs", 25, 1) # floors 1-2 on the office at 17-24? bays 25-26 rest on the lobby
+	var net := TransportNetwork.new(state)
+	var lobby := _pts([Vector2i(0, 15)])
+	var far := net.find_route(lobby, _pts([Vector2i(6, 130)]))
+	check(far != null, "floor 6 reachable")
+	var kinds: Array = far.legs.map(func(l: TransportNetwork.Leg) -> int: return l.kind)
+	check(kinds.has(TransportNetwork.LegKind.LIFT) and not kinds.has(TransportNetwork.LegKind.STAIRS), "six floors: lift (%s)" % [kinds])
+	var lift_leg: TransportNetwork.Leg = far.legs.filter(func(l: TransportNetwork.Leg) -> bool: return l.kind == TransportNetwork.LegKind.LIFT)[0]
+	check_eq([lift_leg.floor, lift_leg.to_floor], [0, 6], "one ride from G to 6")
+	# From floor 1 to floor 2 near the stairs, the stairs win.
+	var near := net.find_route(_pts([Vector2i(1, 255)]), _pts([Vector2i(2, 265)]))
+	check(near != null, "floor 1 to 2 reachable")
+	var nk: Array = near.legs.map(func(l: TransportNetwork.Leg) -> int: return l.kind)
+	check(nk.has(TransportNetwork.LegKind.STAIRS), "one floor next to the stairs: stairs (%s)" % [nk])
+
+
+func test_basements_reached_through_a_shaft_crossing_the_ground() -> void:
+	_b("lobby", 0, 0)
+	var lift := _b("lift", 6, -2, 3) # B2..G
+	_b("lobby", 9, 0)
+	_b("cafe", 0, -1) # hangs from the lobby
+	_b("cafe", 9, -1)
+	var net := TransportNetwork.new(state)
+	var r := net.find_route(net.lobby_points, _pts([Vector2i(-1, 125)]))
+	check(r != null and r.legs.any(func(l: TransportNetwork.Leg) -> bool: return l.kind == TransportNetwork.LegKind.LIFT and l.link_id == lift.id),
+			"B1 café reached by lift")
+
+
+func test_unreachable_floor_has_no_route_and_routes_are_deterministic() -> void:
+	_office_tower(3)
+	var net := TransportNetwork.new(state)
+	check(net.find_route(net.lobby_points, _pts([Vector2i(5, 100)])) == null, "unbuilt floor unreachable")
+	var a := net.find_route(net.lobby_points, _pts([Vector2i(3, 200)]))
+	var b := TransportNetwork.new(state).find_route(net.lobby_points, _pts([Vector2i(3, 200)]))
+	check(a != null and b != null and a.legs.size() == b.legs.size(), "same routes from rebuilt networks")
+	for i in mini(a.legs.size(), b.legs.size()):
+		check(a.legs[i].equals(b.legs[i]), "leg %d identical" % i)
+
+
+# --- lift car ---------------------------------------------------------------------------------
+
+func _rider(id: int, from: int, to: int, lift_id: int) -> Person:
+	var p := Person.new(id, Person.Kind.VISITOR, 0)
+	p.floor = from
+	p.state = Person.State.WAITING
+	p.legs = [TransportNetwork.Leg.new(TransportNetwork.LegKind.LIFT, from, to, 0, lift_id)]
+	return p
+
+
+func _run_car(car: LiftCar, people: Dictionary, ticks: int, log: Array) -> void:
+	for t in ticks:
+		var arrived: Array[Person] = []
+		car.tick(people, t, arrived)
+		for p: Person in arrived:
+			log.append([t, p.id, car.floor_index()])
+			people.erase(p.id)
+
+
+func test_car_answers_a_call_and_delivers() -> void:
+	var car := LiftCar.new(1, 0, 10, 16, 2)
+	var people := {}
+	var p := _rider(1, 5, 9, 1)
+	people[1] = p
+	car.add_waiting(p)
+	var log: Array = []
+	_run_car(car, people, 200, log)
+	check_eq(log.size(), 1, "delivered")
+	if log.size() == 1:
+		check_eq(log[0][2], 9, "at floor 9")
+		# 5 floors up (10 s), doors (2+3+1+2), 4 floors (8 s), doors open (2): about 28 s.
+		check(log[0][0] < 40, "promptly (%d s)" % log[0][0])
+	check(car.dir == 0 and car.door == LiftCar.Door.CLOSED and car.waiting.is_empty(), "idle afterwards")
+
+
+func test_car_capacity_leaves_people_and_comes_back() -> void:
+	var car := LiftCar.new(1, 0, 10, 16, 2)
+	var people := {}
+	for i in 20:
+		var p := _rider(i + 1, 0, 8, 1)
+		people[p.id] = p
+		car.add_waiting(p)
+	var log: Array = []
+	_run_car(car, people, 60, log)
+	check_eq(log.size(), 16, "first trip carries exactly the capacity")
+	_run_car(car, people, 200, log)
+	check_eq(log.size(), 20, "the car returns for the other four")
+	check(people.is_empty(), "nobody left behind")
+
+
+func test_collective_control_picks_up_same_direction_only() -> void:
+	var car := LiftCar.new(1, 0, 10, 16, 2)
+	var people := {}
+	var a := _rider(1, 0, 10, 1)
+	var up := _rider(2, 4, 8, 1)
+	var down := _rider(3, 5, 1, 1)
+	for p: Person in [a, up, down]:
+		people[p.id] = p
+		car.add_waiting(p)
+	var log: Array = []
+	_run_car(car, people, 400, log)
+	var order: Array = log.map(func(e: Array) -> int: return e[1])
+	check_eq(order, [2, 1, 3], "on the way up: drop 2 at 8 and 1 at 10; then down for 3")
+	check(people.is_empty(), "all delivered")
+
+
+# --- whole simulation -------------------------------------------------------------------------
+
+func test_a_working_day_brings_everyone_in_and_home() -> void:
+	_office_tower(8)
+	var sim := TowerSim.new(state)
+	var workers := sim.people.size()
+	check_eq(workers, 16 * 6, "six workers per office (2 offices x 8 floors)")
+	# 07:00 -> 10:00: everyone arrives.
+	var problems := PackedStringArray()
+	for i in 3 * 3600:
+		sim.tick()
+		if i % 300 == 0:
+			problems.append_array(sim.verify())
+	check(problems.is_empty(), "consistent through the morning: %s" % [problems.slice(0, 3)])
+	check_eq(sim.count_in_state(Person.State.IN_ROOM), workers, "all workers at their desks by 10:00")
+	check(sim.waits_counted >= workers, "they rode the lift (%d rides)" % sim.waits_counted)
+	check(sim.max_wait < 900, "nobody waited 15 minutes (max %d s, average %.0f s)" % [sim.max_wait, sim.average_wait()])
+	# -> 20:00: everyone has left.
+	sim.run(10 * 3600)
+	problems = sim.verify()
+	check(problems.is_empty(), "consistent at night: %s" % [problems.slice(0, 3)])
+	check_eq(sim.count_in_state(Person.State.AWAY), workers, "all workers gone home by 20:00")
+	check(sim.unreachable_rooms.is_empty(), "no unreachable rooms")
+	check(sim.trips_completed >= workers * 2, "every worker made both trips, plus café visitors (%d trips)" % sim.trips_completed)
+
+
+func test_residents_and_cafe_visitors() -> void:
+	for b in [0, 6, 12]:
+		_b("lobby", b, 0)
+	_b("stairs", 18, 0) # floors G-1 at bays 18-19
+	_b("apartment", 0, 1) # bays 0-11
+	_b("cafe", 12, 1) # bays 12-17: floor 1 is one run 0..19 with the stairs
+	var sim := TowerSim.new(state)
+	check_eq(sim.count_in_state(Person.State.IN_ROOM), 3, "residents start at home")
+	var seen_visitors := 0
+	var peak := 0
+	for i in 24 * 3600:
+		sim.tick()
+		var v := 0
+		for p: Person in sim.people.values():
+			if p.kind == Person.Kind.VISITOR:
+				v += 1
+		peak = maxi(peak, v)
+		if i % 600 == 0:
+			var problems := sim.verify()
+			if not problems.is_empty():
+				fail("inconsistent at tick %d: %s" % [i, problems[0]])
+				return
+	check(peak > 0, "café visitors came (peak %d at once)" % peak)
+	for p: Person in sim.people.values():
+		check(p.kind != Person.Kind.VISITOR, "visitors all left by the next morning")
+	check(sim.trips_completed >= 2 * 40, "visitors made their trips (%d trips)" % sim.trips_completed)
+
+
+func test_unreachable_office_is_reported_and_its_workers_stay_away() -> void:
+	_b("lobby", 0, 0)
+	_b("lobby", 6, 0)
+	_b("office", 4, 1) # bays 4-11; no stairs or lift
+	var sim := TowerSim.new(state)
+	sim.run(4 * 3600)
+	check_eq(sim.count_in_state(Person.State.AWAY), 6, "nobody got in")
+	check(sim.unreachable_rooms.size() == 1, "the office is reported unreachable")
+	# Adding stairs fixes it the same day.
+	_b("lift", 12, 0, 2) # bays 12-14, floors G-1, next to the office
+	sim.run(2 * 3600)
+	check_eq(sim.count_in_state(Person.State.IN_ROOM), 6, "they arrive once a lift exists")
+	check(sim.unreachable_rooms.is_empty(), "no longer reported")
+
+
+func test_simulation_is_deterministic() -> void:
+	_office_tower(6)
+	var a := TowerSim.new(state)
+	a.run(2 * 3600 + 17)
+	var snap_a := JSON.stringify(a.snapshot())
+	var state2 := TowerState.new(rules)
+	for r: RoomInstance in _sorted_rooms(state):
+		check(state2.build(r.type_id, r.bay, r.floor_index, r.height).is_ok(), "rebuild")
+	var b := TowerSim.new(state2)
+	b.run(2 * 3600 + 17)
+	check_eq(JSON.stringify(b.snapshot()), snap_a, "identical towers give identical simulations")
+	check(a.count_in_state(Person.State.RIDING) + a.count_in_state(Person.State.WAITING) + a.count_in_state(Person.State.IN_ROOM) > 0, "the snapshot is not trivially empty")
+
+
+func _sorted_rooms(s: TowerState) -> Array[RoomInstance]:
+	var rooms := s.rooms()
+	rooms.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool: return a.id < b.id)
+	return rooms
+
+
+func test_demolishing_and_resizing_a_busy_lift_keeps_everyone_consistent() -> void:
+	var lift := _office_tower(8)
+	var sim := TowerSim.new(state)
+	# Run into the morning rush until the car has passengers on board.
+	var car: LiftCar = sim.cars[lift.id]
+	var guard := 0
+	while car.passengers.is_empty() and guard < 3 * 3600:
+		sim.tick()
+		guard += 1
+	check(not car.passengers.is_empty(), "people are riding the lift (after %d s)" % guard)
+	# Shorten the top: people bound for floor 8 must get off and re-plan, without breaking anything.
+	check(state.resize(lift.id, 0, 8).is_ok(), "shorten while in use (offices on 8 rest on cafés, not the shaft)")
+	for i in 600:
+		sim.tick()
+		var problems := sim.verify()
+		if not problems.is_empty():
+			fail("after shortening, tick %d: %s" % [i, problems[0]])
+			return
+	# Demolish the shaft entirely (allowed: nothing rests on it). Riders are put down and re-plan.
+	check(state.demolish(lift.id).is_ok(), "demolish while in use")
+	for i in 1200:
+		sim.tick()
+		var problems := sim.verify()
+		if not problems.is_empty():
+			fail("after demolition, tick %d: %s" % [i, problems[0]])
+			return
+	check_eq(sim.cars.size(), 0, "the car is gone")
+	check(sim.count_in_state(Person.State.RIDING) == 0 and sim.count_in_state(Person.State.WAITING) == 0, "nobody waits for a lift that doesn't exist")
+	check(not sim.unreachable_rooms.is_empty(), "upper offices are now reported unreachable")
