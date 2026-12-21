@@ -240,6 +240,7 @@ class HelpDialog extends ModalDialog:
 				["Home", "Reset the view to the plot"],
 				["Q", "Select tool"],
 				["1 – 4", "Room tools"],
+				["5 / 6", "Stairs / lift shaft (drag over the floors to serve)"],
 				["X or Delete", "Demolish tool"],
 				["Ctrl+Z / Ctrl+Y", "Undo / redo"],
 				["Ctrl+S / Ctrl+O", "Save / load"],

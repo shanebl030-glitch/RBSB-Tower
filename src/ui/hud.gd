@@ -10,9 +10,14 @@ signal save_pressed
 signal menu_pressed
 signal budget_toggled
 signal demolish_selected_pressed
+## Inspector lift buttons: resize the selected shaft to span new_bottom over new_height storeys.
+signal lift_resize_pressed(room_id: int, new_bottom: int, new_height: int)
 
 const TOOL_SELECT := "select"
 const TOOL_DEMOLISH := "demolish"
+## Tool buttons size to their text, never narrower than this. All tools must fit one row in the
+## 1024-pixel minimum layout width (checked by test_tool_bar_fits_the_minimum_window).
+const TOOL_MIN_WIDTH := 92.0
 
 var rules: GameRules
 var toasts: ToastStack
@@ -33,6 +38,9 @@ var _dirty_label: Label
 var _info_title: Label
 var _info_body: Label
 var _info_demolish: Button
+var _lift_row: GridContainer
+## Inspector lift buttons by action: "extend_up", "extend_down", "shorten_top", "shorten_bottom".
+var lift_buttons: Dictionary[String, Button] = {}
 var _tip: PanelContainer
 var _tip_label: Label
 var _coords: Label
@@ -156,17 +164,20 @@ func _build_tool_bar(parent: Control) -> void:
 	build_bar.name = "BuildBar"
 	parent.add_child(build_bar)
 	var row := _ignore(HBoxContainer.new())
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 4)
 	build_bar.add_child(row)
 	_add_tool(row, TOOL_SELECT, "Select", "Inspect", "Q", "select")
 	row.add_child(VSeparator.new())
 	var key := 1
 	for id: String in rules.type_ids():
 		var t := rules.get_type(id)
-		_add_tool(row, id, t.display_name, Money.format(t.cost), str(key), id)
+		var price := Money.format(t.cost_for(t.default_height()))
+		if t.is_lift():
+			price += "+" # base price for the shortest shaft; each extra floor costs more
+		_add_tool(row, id, t.display_name, price, str(key), id)
 		key += 1
 	row.add_child(VSeparator.new())
-	_add_tool(row, TOOL_DEMOLISH, "Demolish", "%d%% refund" % rules.refund_percent, "X", "demolish")
+	_add_tool(row, TOOL_DEMOLISH, "Demolish", "Remove", "X", "demolish")
 
 
 func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: String, key: String, icon: String) -> void:
@@ -175,13 +186,13 @@ func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: Str
 	b.toggle_mode = true
 	b.button_group = _group
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(112, 58)
+	b.custom_minimum_size = Vector2(TOOL_MIN_WIDTH, 56)
 	HoverTip.set_hint(b, "%s (%s)" % [title, key])
 	var content := _ignore(HBoxContainer.new())
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	content.offset_left = 8
-	content.offset_right = -6
-	content.add_theme_constant_override("separation", 6)
+	content.offset_left = 6
+	content.offset_right = -4
+	content.add_theme_constant_override("separation", 5)
 	content.add_child(ToolIcon.new(icon))
 	var text := VBoxContainer.new()
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -198,7 +209,7 @@ func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: Str
 	# Size the button to its content so labels are never clipped (re-evaluated whenever the
 	# content's minimum size changes, e.g. once fonts are resolved).
 	var fit := func() -> void:
-		b.custom_minimum_size.x = maxf(112.0, content.get_combined_minimum_size().x + 16.0)
+		b.custom_minimum_size.x = maxf(TOOL_MIN_WIDTH, content.get_combined_minimum_size().x + 10.0)
 	content.minimum_size_changed.connect(fit)
 	fit.call_deferred()
 	b.pressed.connect(func() -> void: tool_selected.emit(tool_id))
@@ -226,6 +237,21 @@ func _build_info_panel(parent: Control) -> void:
 	_info_demolish.name = "InfoDemolishButton"
 	_info_demolish.focus_mode = Control.FOCUS_NONE
 	_info_demolish.pressed.connect(func() -> void: demolish_selected_pressed.emit())
+	_lift_row = GridContainer.new()
+	_lift_row.name = "LiftResizeButtons"
+	_lift_row.columns = 2
+	_lift_row.add_theme_constant_override("h_separation", 6)
+	_lift_row.add_theme_constant_override("v_separation", 6)
+	_lift_row.visible = false
+	for spec: Array in [["extend_up", "Extend up"], ["extend_down", "Extend down"],
+			["shorten_top", "Shorten top"], ["shorten_bottom", "Shorten bottom"]]:
+		var b := UiTheme.button(spec[1])
+		b.name = "Lift_" + spec[0]
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_lift_row.add_child(b)
+		lift_buttons[spec[0]] = b
+	col.add_child(_lift_row)
 	col.add_child(_info_demolish)
 
 
@@ -273,28 +299,74 @@ func set_active_tool(tool_id: String) -> void:
 		show_info("Demolish", "Click a room to remove it. You receive a %d%% refund of its construction cost.\n\nRooms that support other rooms cannot be removed until those rooms are gone (the rooms above, or for a basement, the levels below it)." % rules.refund_percent, false)
 	else:
 		var t := rules.get_type(tool_id)
-		show_info(t.display_name, "%s\n\nCost: %s\nWidth: %d bays\nPlacement: %s\nDemolition refund: %s\n\nLeft click to build · Right click or Esc to cancel." % [
-			t.description, Money.format(t.cost), t.width_bays, t.floor_rule_text(), Money.format(rules.refund_for(t.id))], false)
+		if t.is_lift():
+			show_info(t.display_name, "%s\n\nCost: %s + %s per floor served (%s for %d floors)\nWidth: %d bays · %d to %d floors\nPlacement: %s\nDemolition refund: %d%%\n\nPress on the lowest or highest floor and drag to the other end, then release. A click builds %d floors upward. Extend or shorten it later from the inspector. Right click or Esc to cancel.\n\nLift cars run in a later stage: the car is shown parked at the lowest floor." % [
+				t.description, Money.format(t.cost), Money.format(t.cost_per_floor), Money.format(t.cost_for(t.min_height)), t.min_height,
+				t.width_bays, t.min_height, t.max_height, t.floor_rule_text(), rules.refund_percent, t.min_height], false)
+		elif t.is_stairs():
+			show_info(t.display_name, "%s\n\nCost: %s\nWidth: %d bays · links a floor with the one above\nPlacement: %s (lower floor)\nDemolition refund: %s\n\nLeft click on the lower floor to build · Right click or Esc to cancel." % [
+				t.description, Money.format(t.cost), t.width_bays, t.floor_rule_text(), Money.format(rules.refund_for(t.id))], false)
+		else:
+			show_info(t.display_name, "%s\n\nCost: %s\nWidth: %d bays\nPlacement: %s\nDemolition refund: %s\n\nLeft click to build · Right click or Esc to cancel." % [
+				t.description, Money.format(t.cost), t.width_bays, t.floor_rule_text(), Money.format(rules.refund_for(t.id))], false)
 
 
 func show_info(title: String, body: String, demolish_button: bool) -> void:
 	_info_title.text = title
 	_info_body.text = body
 	_info_demolish.visible = demolish_button
+	_lift_row.visible = false
 
 
 func show_room_info(state: TowerState, room: RoomInstance) -> void:
 	var t := rules.get_type(room.type_id)
-	var floor_name := _floor_title(room.floor_index)
+	var place := "%s, bays %d–%d" % [_floor_title(room.floor_index), room.bay, room.end_bay() - 1]
+	if room.height > 1:
+		place = "Floors %s–%s (%d floors), bays %d–%d" % [Floors.label(room.floor_index), Floors.label(room.top_floor()),
+				room.height, room.bay, room.end_bay() - 1]
 	var check := state.check_demolish(room.id)
-	var body := "%s · %s\n%s, bays %d–%d\n\nConstruction cost: %s\nRefund if demolished: %s" % [
-		t.category, t.description.get_slice(".", 0), floor_name, room.bay, room.end_bay() - 1,
-		Money.format(t.cost), Money.format(rules.refund_for(room.type_id))]
+	var body := "%s · %s\n%s\n\nConstruction cost: %s\nRefund if demolished: %s" % [
+		t.category, t.description.get_slice(".", 0), place,
+		Money.format(t.cost_for(room.height)), Money.format(rules.refund_for(room.type_id, room.height))]
 	if not check.is_ok():
 		body += "\n\n" + check.message
-	body += "\n\nTenants and income arrive in a later version."
+	if t.is_lift():
+		body += "\n\nThe car is shown parked; lift service and passengers arrive in a later stage."
+	elif t.is_stairs():
+		body += "\n\nPeople start using stairs in a later stage."
+	else:
+		body += "\n\nTenants and income arrive in a later version."
 	show_info(t.display_name, body, true)
 	_info_demolish.disabled = not check.is_ok()
+	_info_demolish.text = "Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower()
+	if t.is_lift():
+		_show_lift_buttons(state, room)
+
+
+## Lift inspector: each button is enabled only when the resize is allowed, and its hint shows
+## the exact cost or refund, or why it is refused.
+func _show_lift_buttons(state: TowerState, room: RoomInstance) -> void:
+	_lift_row.visible = true
+	var spans := {
+		"extend_up": Vector2i(room.floor_index, room.height + 1),
+		"extend_down": Vector2i(room.floor_index - 1, room.height + 1),
+		"shorten_top": Vector2i(room.floor_index, room.height - 1),
+		"shorten_bottom": Vector2i(room.floor_index + 1, room.height - 1),
+	}
+	for action: String in spans:
+		var span: Vector2i = spans[action]
+		var b := lift_buttons[action]
+		var check := state.check_resize(room.id, span.x, span.y)
+		b.disabled = not check.is_ok()
+		var range_text := "floors %s–%s" % [Floors.label(span.x), Floors.label(span.x + span.y - 1)]
+		if check.is_ok():
+			HoverTip.set_hint(b, "%s to %s: %s" % [b.text, range_text, Money.format(check.money_delta)])
+		else:
+			HoverTip.set_hint(b, check.message)
+		for c: Dictionary in b.pressed.get_connections():
+			b.pressed.disconnect(c["callable"])
+		var room_id := room.id
+		b.pressed.connect(func() -> void: lift_resize_pressed.emit(room_id, span.x, span.y))
 
 
 func show_cursor_tip(screen_pos: Vector2, text: String, ok: bool) -> void:

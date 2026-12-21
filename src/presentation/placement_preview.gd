@@ -21,15 +21,15 @@ func hide_preview() -> void:
 	queue_redraw()
 
 
-func show_build(type_id: String, bay: int, floor_index: int, width: int, valid: bool) -> void:
-	if _ghost == null or _ghost_type != type_id:
+func show_build(type_id: String, bay: int, floor_index: int, width: int, valid: bool, height: int = 1) -> void:
+	if _ghost == null or _ghost_type != type_id or _ghost.size.y != height * WorldGrid.FLOOR_H:
 		if _ghost != null:
 			_ghost.queue_free()
 		_ghost = RoomVisual.new()
 		add_child(_ghost)
-		_ghost.setup(type_id, 0, 0, width, 7)
+		_ghost.setup(type_id, 0, 0, width, 7, height)
 		_ghost_type = type_id
-	_rect = WorldGrid.room_rect(bay, floor_index, width)
+	_rect = WorldGrid.room_rect(bay, floor_index, width, height)
 	_ghost.position = _rect.position
 	_ghost.visible = true
 	_valid = valid

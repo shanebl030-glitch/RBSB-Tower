@@ -260,6 +260,7 @@ func _screenshots() -> void:
 	_move(Vector2(5, 5))
 	await _shot("05-detail-zoom")
 	await _basement_shot()
+	await _transport_shot()
 	game.camera.set_zoom_level(0.75)
 	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
 	await _frames(40)
@@ -322,6 +323,87 @@ func _basement_shot() -> void:
 	await _shot("05b-basements")
 	_key(KEY_ESCAPE)
 	await _frames(5)
+
+
+## A mouse event through the Input singleton, like hardware (keeps Input's button state true
+## during a drag, which the lift drag uses to detect releases it never received).
+func _hw_mouse(pos: Vector2, pressed: Variant = null) -> void:
+	var e: InputEventMouse
+	if pressed == null:
+		var m := InputEventMouseMotion.new()
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		e = m
+	else:
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = pressed
+		if pressed:
+			b.button_mask = MOUSE_BUTTON_MASK_LEFT
+		e = b
+	# Input takes window pixels; `pos` is in the stretched canvas (as _cell_screen returns).
+	var window_pos := get_viewport().get_final_transform() * pos
+	e.position = window_pos
+	e.global_position = window_pos
+	get_viewport().warp_mouse(pos)
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+## S2: stairs by click and a lift shaft by press-drag-release (real input), then the close-up
+## and the lift inspector. The car is drawn parked: it moves once the S3/S4 simulation exists.
+func _transport_shot() -> void:
+	game.build_at("lobby", 46, 0) # ground for the stairs (staging, like the sample tower)
+	game.camera.set_zoom_level(0.62)
+	game.camera.position = Vector2(46 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.2)
+	await _frames(40)
+	_press_button(game.hud.tool_buttons["stairs"])
+	for f: int in [1, 3]:
+		_click(_cell_screen(47, f))
+		await _frames(5)
+		var st := game.state.room_at(46, f)
+		_expect(st != null and st.type_id == "stairs" and st.floor_index == f and st.height == 2,
+				"Stairs click on floor %d built two-storey stairs" % f)
+	_press_button(game.hud.tool_buttons["lift"])
+	await _frames(2)
+	var before := game.state.room_count()
+	_hw_mouse(_cell_screen(53, -1))
+	_hw_mouse(_cell_screen(53, -1), true)
+	await _frames(3)
+	_hw_mouse(_cell_screen(53, 5))
+	await _frames(20)
+	_expect(game.is_dragging_lift(), "Lift drag in progress")
+	_expect(game.hud.cursor_tip_text().contains("(7 floors)"), "Drag tip shows 7 floors: %s" % game.hud.cursor_tip_text())
+	await _shot("12a-lift-drag-preview")
+	_hw_mouse(_cell_screen(53, 5), false)
+	await _frames(5)
+	var lift := game.state.room_at(53, 2)
+	_expect(game.state.room_count() == before + 1 and lift != null and lift.type_id == "lift"
+			and lift.floor_index == -1 and lift.height == 7, "Drag built a lift shaft over B1–5")
+	_move(Vector2(5, 5))
+	await _frames(30)
+	await _shot("12b-transport-overview")
+	game.camera.set_zoom_level(1.7)
+	game.camera.position = Vector2(50 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.0)
+	_key(KEY_ESCAPE)
+	await _frames(60)
+	await _shot("12c-transport-closeup")
+	if lift != null:
+		_key(KEY_Q)
+		_click(_cell_screen(53, 1))
+		await _frames(5)
+		_expect(game.selected_room_id == lift.id, "Lift selected for inspection")
+		var up: Button = game.hud.lift_buttons["extend_up"]
+		_expect(not up.disabled, "Extend up is available")
+		_press_button(up)
+		await _frames(5)
+		_expect(game.state.get_room(lift.id).height == 8, "Extend up added a floor")
+		_move(Vector2(5, 5))
+		await _frames(20)
+		await _shot("12d-lift-inspector")
+		_layout_check("lift-inspector")
+		_key(KEY_ESCAPE)
+		await _frames(5)
 
 
 ## Runtime window changes: resize to the minimum and a wide size, then toggle fullscreen.
@@ -448,6 +530,8 @@ func _soak() -> void:
 				_click(_cell_screen(r.bay + 0.5, r.floor_index))
 				if game.state.room_count() < before:
 					demolitions += 1
+		elif roll < 0.64 and _first_lift() != null:
+			await _soak_resize_lift(rng)
 		elif roll < 0.68 and not growing:
 			_key(KEY_Z, true)
 			undos += 1
@@ -521,7 +605,7 @@ func _soak() -> void:
 	_write_json("soak-report%s.json" % _suffix(), {
 		"minutes_requested": minutes, "target_rooms": soak_rooms, "max_rooms": max_rooms,
 		"starting_capital": game.rules.starting_balance, "actions": actions, "builds": builds, "demolitions": demolitions,
-		"undo_presses": undos, "saves_verified": saves, "loads_verified": loads, "final_rooms": game.state.room_count(),
+		"undo_presses": undos, "lift_resizes": _lift_resized, "lift_refused_presses": _lift_refused, "saves_verified": saves, "loads_verified": loads, "final_rooms": game.state.room_count(),
 		"rss_start_mb": rss_start, "rss_peak_mb": rss_peak, "rss_end_mb": _rss_mb(),
 		"timeline": timeline, "frame_ms": _stats(frame_samples),
 	})
@@ -559,6 +643,55 @@ func _soak_build_valid(rng: RandomNumberGenerator) -> bool:
 		_click(target)
 		return game.state.room_count() > before
 	return false
+
+
+var _lift_resized := 0
+var _lift_refused := 0
+
+
+func _first_lift() -> RoomInstance:
+	for r: RoomInstance in game.state.rooms():
+		if r.type_id == "lift":
+			return r
+	return null
+
+
+## Selects a lift shaft by real click and presses one of its inspector buttons. A disabled
+## button must change nothing; an enabled one must change the shaft's span by exactly one floor.
+func _soak_resize_lift(rng: RandomNumberGenerator) -> void:
+	var lifts: Array[RoomInstance] = []
+	for r: RoomInstance in game.state.rooms():
+		if r.type_id == "lift":
+			lifts.append(r)
+	var lift := lifts[rng.randi() % lifts.size()]
+	_key(KEY_Q)
+	game.camera.position = Vector2((lift.bay + 1.5) * WorldGrid.BAY_W, -(lift.floor_index + 0.5) * WorldGrid.FLOOR_H)
+	await _frames(1)
+	var target := _cell_screen(lift.bay + 1.5, lift.floor_index)
+	if _over_hud(target):
+		return
+	_click(target)
+	await _frames(1)
+	if game.selected_room_id != lift.id:
+		_failures.append("Soak: clicking a lift shaft did not select it")
+		return
+	var actions: Array = game.hud.lift_buttons.keys()
+	var b: Button = game.hud.lift_buttons[actions[rng.randi() % actions.size()]]
+	var before := lift.copy()
+	var snapshot := JSON.stringify(SaveCodec.state_to_dict(game.state))
+	# Read before pressing: a successful resize refreshes the inspector, which may then disable
+	# the same button (e.g. the shaft now touches a neighbour).
+	var was_disabled := b.disabled
+	_press_button(b)
+	await _frames(1)
+	var after := game.state.get_room(lift.id)
+	if was_disabled:
+		_lift_refused += 1
+		_expect(JSON.stringify(SaveCodec.state_to_dict(game.state)) == snapshot, "A disabled lift button changes nothing")
+	else:
+		_lift_resized += 1
+		_expect(after != null and absi(after.height - before.height) == 1, "A lift button changes the shaft by one floor")
+	_key(KEY_ESCAPE)
 
 
 ## Demolishes, by real click, a room the rules allow to be removed (nothing above it).

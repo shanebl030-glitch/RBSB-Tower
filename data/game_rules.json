@@ -69,6 +69,42 @@
 			"guests_per_day": 0,
 			"revenue_per_guest": 0,
 			"description": "Two-bedroom home for a household of three. Residents move in once it is reachable; rent is paid daily. Floor 1 and above."
+		},
+		{
+			"id": "stairs",
+			"name": "Stairs",
+			"category": "Transport",
+			"kind": "stairs",
+			"width_bays": 2,
+			"cost": 8000,
+			"min_floor": -3,
+			"max_floor": 29,
+			"rent_per_day": 0,
+			"upkeep_per_day": 40,
+			"occupants": 0,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "A flight of stairs joining two floors. Cheap and always available, but people only walk a few flights before they give up. Occupies two bays on both floors it joins."
+		},
+		{
+			"id": "lift",
+			"name": "Lift Shaft",
+			"category": "Transport",
+			"kind": "lift",
+			"width_bays": 3,
+			"cost": 40000,
+			"cost_per_floor": 12000,
+			"min_height": 2,
+			"max_height": 33,
+			"min_floor": -3,
+			"max_floor": 29,
+			"rent_per_day": 0,
+			"upkeep_per_day": 150,
+			"upkeep_per_floor": 30,
+			"occupants": 0,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "A lift shaft with one car serving every floor it spans. Drag up or down to choose its floors; extend or shorten it later from the inspector."
 		}
 	]
 }

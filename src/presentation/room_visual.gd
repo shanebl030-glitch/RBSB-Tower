@@ -8,10 +8,10 @@ var visual_seed: int = 0
 var _anim: RoomAnimLayer
 
 
-func setup(p_type_id: String, bay: int, floor_index: int, width: int, p_seed: int) -> void:
+func setup(p_type_id: String, bay: int, floor_index: int, width: int, p_seed: int, height: int = 1) -> void:
 	type_id = p_type_id
 	visual_seed = p_seed
-	var r := WorldGrid.room_rect(bay, floor_index, width)
+	var r := WorldGrid.room_rect(bay, floor_index, width, height)
 	position = r.position
 	size = r.size
 	_anim = RoomAnimLayer.new()

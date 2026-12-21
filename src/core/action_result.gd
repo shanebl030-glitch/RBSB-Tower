@@ -28,6 +28,10 @@ var message: String = ""
 var money_delta: int = 0
 ## Room created or removed, when applicable.
 var room: RoomInstance = null
+## Lift shaft resizes: ledger parts (for exact undo) and the shaft before the change.
+var spent: int = 0
+var refunded: int = 0
+var previous: RoomInstance = null
 
 
 static func success(p_message: String, p_delta: int = 0, p_room: RoomInstance = null) -> ActionResult:

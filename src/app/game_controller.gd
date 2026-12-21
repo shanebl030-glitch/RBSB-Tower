@@ -32,6 +32,10 @@ var saved_revision: int = 0
 var _right_down: bool = false
 var _right_press_pos: Vector2 = Vector2.ZERO
 var _right_dragged: bool = false
+## Lift shaft drag: the floor where the left button went down, or NO_DRAG.
+const NO_DRAG := -(1 << 30)
+var _lift_anchor_floor: int = NO_DRAG
+var _lift_anchor_bay: int = 0
 var _main_menu: Dialogs.MainMenu = null
 
 
@@ -146,6 +150,8 @@ func _connect_hud() -> void:
 	hud.demolish_selected_pressed.connect(func() -> void:
 		if selected_room_id != -1:
 			demolish_room(selected_room_id))
+	hud.lift_resize_pressed.connect(func(room_id: int, new_bottom: int, new_height: int) -> void:
+		resize_lift(room_id, new_bottom, new_height))
 
 
 # --- game lifecycle ---------------------------------------------------------------------------
@@ -237,10 +243,12 @@ func set_tool(tool_id: String) -> void:
 		hud.show_room_info(state, state.get_room(selected_room_id))
 	view.ground.building_mode = rules.has_type(tool_id)
 	view.preview.hide_preview()
+	_lift_anchor_floor = NO_DRAG
 
 
-func build_at(type_id: String, bay: int, floor_index: int) -> ActionResult:
-	var result := history.build(state, type_id, bay, floor_index)
+## Builds a room or transport. `height` 0 means the type's default (rooms 1, stairs 2, lift 2).
+func build_at(type_id: String, bay: int, floor_index: int, height: int = 0) -> ActionResult:
+	var result := history.build(state, type_id, bay, floor_index, height)
 	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
 	return result
 
@@ -249,6 +257,33 @@ func demolish_room(room_id: int) -> ActionResult:
 	var result := history.demolish(state, room_id)
 	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
 	return result
+
+
+## Extends or shortens a lift shaft to span `new_bottom` over `new_height` storeys (undoable).
+func resize_lift(room_id: int, new_bottom: int, new_height: int) -> ActionResult:
+	var result := history.resize(state, room_id, new_bottom, new_height)
+	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
+	if result.is_ok() and selected_room_id == room_id:
+		hud.show_room_info(state, state.get_room(room_id))
+	return result
+
+
+## The lift span chosen by dragging from `anchor_floor` to `current_floor`: Vector2i(bottom, height).
+## A click without dragging gives the shortest shaft, rising from the clicked floor.
+static func lift_span(anchor_floor: int, current_floor: int, min_height: int) -> Vector2i:
+	if anchor_floor == current_floor:
+		return Vector2i(anchor_floor, min_height)
+	var bottom := mini(anchor_floor, current_floor)
+	return Vector2i(bottom, absi(current_floor - anchor_floor) + 1)
+
+
+## Where the current build tool would place at a world position: Vector3i(bay, bottom floor, height).
+func _placement_at(t: RoomType, world_pos: Vector2) -> Vector3i:
+	var cell := WorldGrid.cell_at(world_pos)
+	if t.is_lift() and _lift_anchor_floor != NO_DRAG:
+		var span := lift_span(_lift_anchor_floor, cell.y, t.min_height)
+		return Vector3i(_lift_anchor_bay, span.x, span.y)
+	return Vector3i(WorldGrid.placement_bay(world_pos, t.width_bays), cell.y, t.default_height())
 
 
 func undo() -> void:
@@ -494,20 +529,55 @@ func _handle_mouse_button(mb: InputEventMouseButton) -> void:
 			_right_dragged = false
 		get_viewport().set_input_as_handled()
 		return
-	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+	if mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if not mb.pressed:
+		if _lift_anchor_floor != NO_DRAG:
+			get_viewport().set_input_as_handled()
+			if hud.is_pointer_over_ui(mb.position):
+				_lift_anchor_floor = NO_DRAG
+				hud.toast("Lift shaft placement cancelled.", ToastStack.Kind.INFO)
+			else:
+				finish_lift_drag(camera.screen_to_world(mb.position))
 		return
 	if hud.is_pointer_over_ui(mb.position):
 		return
 	get_viewport().set_input_as_handled()
-	click_world(camera.screen_to_world(mb.position))
+	var world_pos := camera.screen_to_world(mb.position)
+	if rules.has_type(current_tool) and rules.get_type(current_tool).is_lift():
+		begin_lift_drag(world_pos)
+	else:
+		click_world(world_pos)
+
+
+## Lift tool: the left button went down. The shaft's bay is fixed here; dragging up or down
+## chooses its floors, shown live in the placement preview; releasing builds it.
+func begin_lift_drag(world_pos: Vector2) -> void:
+	var t := rules.get_type(current_tool)
+	_lift_anchor_bay = WorldGrid.placement_bay(world_pos, t.width_bays)
+	_lift_anchor_floor = WorldGrid.cell_at(world_pos).y
+
+
+func finish_lift_drag(world_pos: Vector2) -> ActionResult:
+	if _lift_anchor_floor == NO_DRAG or not rules.has_type(current_tool):
+		_lift_anchor_floor = NO_DRAG
+		return null
+	var p := _placement_at(rules.get_type(current_tool), world_pos)
+	_lift_anchor_floor = NO_DRAG
+	return build_at(current_tool, p.x, p.y, p.z)
+
+
+func is_dragging_lift() -> bool:
+	return _lift_anchor_floor != NO_DRAG
 
 
 ## Performs the current tool's action at a world position (also used by automated tests).
+## With the lift tool this is a click without a drag: the shortest shaft from that floor up.
 func click_world(world_pos: Vector2) -> void:
 	var cell := WorldGrid.cell_at(world_pos)
 	if rules.has_type(current_tool):
-		var t := rules.get_type(current_tool)
-		build_at(current_tool, WorldGrid.placement_bay(world_pos, t.width_bays), cell.y)
+		var p := _placement_at(rules.get_type(current_tool), world_pos)
+		build_at(current_tool, p.x, p.y, p.z)
 	elif current_tool == Hud.TOOL_DEMOLISH:
 		var room := state.room_at(cell.x, cell.y)
 		if room == null:
@@ -534,7 +604,10 @@ func _handle_key(event: InputEvent) -> void:
 	elif event.is_action_pressed("load_game", false, true):
 		open_load_dialog()
 	elif event.is_action_pressed("cancel"):
-		if current_tool != Hud.TOOL_SELECT or selected_room_id != -1:
+		if _lift_anchor_floor != NO_DRAG:
+			_lift_anchor_floor = NO_DRAG
+			hud.toast("Lift shaft placement cancelled.", ToastStack.Kind.INFO)
+		elif current_tool != Hud.TOOL_SELECT or selected_room_id != -1:
 			selected_room_id = -1
 			set_tool(Hud.TOOL_SELECT)
 		else:
@@ -560,7 +633,7 @@ func _handle_key(event: InputEvent) -> void:
 	else:
 		handled = false
 		var ids := rules.type_ids()
-		for i in mini(ids.size(), 4):
+		for i in mini(ids.size(), InputSetup.TOOL_KEYS):
 			if event.is_action_pressed("tool_%d" % (i + 1)):
 				set_tool(ids[i])
 				handled = true
@@ -572,6 +645,10 @@ func _handle_key(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if mode != Mode.PLAYING:
 		return
+	# A release that never reached the game (over the HUD, focus lost, a dialog opened) must not
+	# leave a lift drag stuck to the pointer.
+	if _lift_anchor_floor != NO_DRAG and (has_modal() or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+		_lift_anchor_floor = NO_DRAG
 	_update_hover(get_viewport().get_mouse_position())
 
 
@@ -587,11 +664,18 @@ func _update_hover(screen_pos: Vector2) -> void:
 		return
 	if rules.has_type(current_tool):
 		var t := rules.get_type(current_tool)
-		var bay := WorldGrid.placement_bay(world_pos, t.width_bays)
-		var check := state.check_build(current_tool, bay, cell.y)
-		view.preview.show_build(current_tool, bay, cell.y, t.width_bays, check.is_ok())
+		var p := _placement_at(t, world_pos)
+		var check := state.check_build(current_tool, p.x, p.y, p.z)
+		view.preview.show_build(current_tool, p.x, p.y, t.width_bays, check.is_ok(), p.z)
+		var cost := t.cost_for(p.z)
+		var title := t.display_name
+		if t.is_transport():
+			title += "  %s–%s (%d floors)" % [Floors.label(p.y), Floors.label(p.y + p.z - 1), p.z]
+		var tip := "%s  %s\nBalance after: %s" % [title, Money.format(-cost), Money.format(state.balance - cost)]
+		if t.is_lift() and _lift_anchor_floor == NO_DRAG:
+			tip += "\nPress and drag up or down to choose the floors."
 		if check.is_ok():
-			hud.show_cursor_tip(screen_pos, "%s  %s\nBalance after: %s" % [t.display_name, Money.format(-t.cost), Money.format(state.balance - t.cost)], true)
+			hud.show_cursor_tip(screen_pos, tip, true)
 		else:
 			hud.show_cursor_tip(screen_pos, check.message, false)
 		return
@@ -600,7 +684,7 @@ func _update_hover(screen_pos: Vector2) -> void:
 		view.preview.hide_preview()
 		hud.hide_cursor_tip()
 		return
-	var rect := WorldGrid.room_rect(room.bay, room.floor_index, room.width)
+	var rect := WorldGrid.room_rect(room.bay, room.floor_index, room.width, room.height)
 	if current_tool == Hud.TOOL_DEMOLISH:
 		var check := state.check_demolish(room.id)
 		view.preview.show_target(rect, check.is_ok(), true)

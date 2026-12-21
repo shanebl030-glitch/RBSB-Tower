@@ -8,7 +8,7 @@
 class_name ConstructionHistory
 extends RefCounted
 
-enum Kind { BUILD, DEMOLISH }
+enum Kind { BUILD, DEMOLISH, RESIZE }
 
 const MAX_ENTRIES := 200
 
@@ -16,6 +16,10 @@ class Entry:
 	var kind: Kind
 	var room: RoomInstance
 	var amount: int
+	## RESIZE only: the shaft before the change, and the exact ledger parts it booked.
+	var before: RoomInstance = null
+	var spent: int = 0
+	var refunded: int = 0
 
 	func _init(p_kind: Kind, p_room: RoomInstance, p_amount: int) -> void:
 		kind = p_kind
@@ -48,8 +52,8 @@ func redo_count() -> int:
 
 
 ## Builds through the history so the action can be undone.
-func build(state: TowerState, type_id: String, bay: int, floor_index: int) -> ActionResult:
-	var result := state.build(type_id, bay, floor_index)
+func build(state: TowerState, type_id: String, bay: int, floor_index: int, height: int = 0) -> ActionResult:
+	var result := state.build(type_id, bay, floor_index, height)
 	if result.is_ok():
 		_push(Entry.new(Kind.BUILD, result.room.copy(), -result.money_delta))
 	return result
@@ -62,15 +66,30 @@ func demolish(state: TowerState, room_id: int) -> ActionResult:
 	return result
 
 
+## Extends or shortens a lift shaft through the history (undo restores size and money exactly).
+func resize(state: TowerState, room_id: int, new_bottom: int, new_height: int) -> ActionResult:
+	var result := state.resize(room_id, new_bottom, new_height)
+	if result.is_ok():
+		var e := Entry.new(Kind.RESIZE, result.room.copy(), result.money_delta)
+		e.before = result.previous.copy()
+		e.spent = result.spent
+		e.refunded = result.refunded
+		_push(e)
+	return result
+
+
 func undo(state: TowerState) -> ActionResult:
 	if _undo.is_empty():
 		return ActionResult.failure(ActionResult.Code.NOTHING_TO_UNDO, "Nothing to undo.")
 	var entry: Entry = _undo.back()
 	var result: ActionResult
-	if entry.kind == Kind.BUILD:
-		result = state.revert_build(entry.room, entry.amount)
-	else:
-		result = state.revert_demolish(entry.room, entry.amount)
+	match entry.kind:
+		Kind.BUILD:
+			result = state.revert_build(entry.room, entry.amount)
+		Kind.DEMOLISH:
+			result = state.revert_demolish(entry.room, entry.amount)
+		_:
+			result = state.apply_resize(entry.room, entry.before, -entry.spent, -entry.refunded)
 	if result.is_ok():
 		_undo.pop_back()
 		_redo.append(entry)
@@ -82,13 +101,16 @@ func redo(state: TowerState) -> ActionResult:
 		return ActionResult.failure(ActionResult.Code.NOTHING_TO_REDO, "Nothing to redo.")
 	var entry: Entry = _redo.back()
 	var result: ActionResult
-	if entry.kind == Kind.BUILD:
-		result = state.reapply_build(entry.room, entry.amount)
-	else:
-		var current := state.get_room(entry.room.id)
-		if current == null or not current.equals(entry.room):
-			return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: the room no longer matches.")
-		result = state.demolish(entry.room.id)
+	match entry.kind:
+		Kind.BUILD:
+			result = state.reapply_build(entry.room, entry.amount)
+		Kind.DEMOLISH:
+			var current := state.get_room(entry.room.id)
+			if current == null or not current.equals(entry.room):
+				return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: the room no longer matches.")
+			result = state.demolish(entry.room.id)
+		_:
+			result = state.apply_resize(entry.before, entry.room, entry.spent, entry.refunded)
 	if result.is_ok():
 		_redo.pop_back()
 		_undo.append(entry)

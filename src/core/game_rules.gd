@@ -91,6 +91,11 @@ func _parse_room(entry: Dictionary) -> void:
 	var cost := _read_int(entry, "cost", 1, MAX_MONEY)
 	var min_floor := _read_int(entry, "min_floor", -MAX_BASEMENT_FLOORS, MAX_FLOORS - 1)
 	var max_floor := _read_int(entry, "max_floor", -MAX_BASEMENT_FLOORS, MAX_FLOORS - 1)
+	var kind := RoomType.KIND_ROOM
+	var min_h := 1
+	var max_h := 1
+	var per_floor := 0
+	var upkeep_floor := 0
 	var rent := 0
 	var upkeep := 0
 	var occupants := 0
@@ -102,6 +107,24 @@ func _parse_room(entry: Dictionary) -> void:
 		occupants = _read_int(entry, "occupants", 0, 100)
 		capacity = _read_int(entry, "guests_per_day", 0, 10000)
 		per_guest = _read_int(entry, "revenue_per_guest", 0, 1_000_000)
+		# Optional structure fields (absent = an ordinary one-storey room).
+		if entry.has("kind"):
+			kind = _read_string(entry, "kind")
+			if not RoomType.KINDS.has(kind):
+				errors.append("Room '%s': kind must be one of %s." % [id, RoomType.KINDS])
+		match kind:
+			RoomType.KIND_STAIRS:
+				min_h = 2
+				max_h = 2
+			RoomType.KIND_LIFT:
+				min_h = _read_int(entry, "min_height", 2, MAX_FLOORS + MAX_BASEMENT_FLOORS)
+				max_h = _read_int(entry, "max_height", 2, MAX_FLOORS + MAX_BASEMENT_FLOORS)
+				per_floor = _read_int(entry, "cost_per_floor", 0, MAX_MONEY)
+				upkeep_floor = _read_int(entry, "upkeep_per_floor", 0, MAX_MONEY)
+				if max_h < min_h:
+					errors.append("Room '%s': max_height is below min_height." % id)
+		if kind != RoomType.KIND_ROOM and max_floor - min_floor + 1 < min_h:
+			errors.append("Room '%s': its floor range is too small for its height." % id)
 	if not id.is_empty() and not id.is_valid_ascii_identifier():
 		errors.append("Room id '%s' must be a lowercase identifier." % id)
 	if _types.has(id):
@@ -120,6 +143,11 @@ func _parse_room(entry: Dictionary) -> void:
 	t.occupants = occupants
 	t.capacity = capacity
 	t.revenue_per_guest = per_guest
+	t.kind = kind
+	t.min_height = min_h
+	t.max_height = max_h
+	t.cost_per_floor = per_floor
+	t.upkeep_per_floor = upkeep_floor
 	_types[id] = t
 	_type_order.append(id)
 
@@ -149,12 +177,21 @@ func type_ids() -> Array[String]:
 	return _type_order.duplicate()
 
 
-## Deterministic demolition refund for a room of the given type.
-func refund_for(type_id: String) -> int:
+## Deterministic demolition refund for a structure of the given type and height
+## (height <= 0 means the type's default height).
+func refund_for(type_id: String, height: int = 0) -> int:
 	var t := get_type(type_id)
 	if t == null:
 		return 0
-	return (t.cost * refund_percent) / 100
+	return (t.cost_for(height if height > 0 else t.default_height()) * refund_percent) / 100
+
+
+## Refund for removing `floors` storeys from a lift shaft (shortening it).
+func shorten_refund_for(type_id: String, floors: int) -> int:
+	var t := get_type(type_id)
+	if t == null or floors <= 0:
+		return 0
+	return (t.cost_per_floor * floors * refund_percent) / 100
 
 
 # --- strict readers -------------------------------------------------------------------------

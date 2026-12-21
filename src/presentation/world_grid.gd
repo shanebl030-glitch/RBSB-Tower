@@ -8,8 +8,9 @@ const FLOOR_H := 96.0
 const SLAB := 8.0 # floor slab thickness drawn at the bottom of each storey
 
 
-static func room_rect(bay: int, floor_index: int, width: int) -> Rect2:
-	return Rect2(bay * BAY_W, -(floor_index + 1) * FLOOR_H, width * BAY_W, FLOOR_H)
+## World rectangle of a structure whose lowest storey is `floor_index`, spanning `height` storeys.
+static func room_rect(bay: int, floor_index: int, width: int, height: int = 1) -> Rect2:
+	return Rect2(bay * BAY_W, -(floor_index + height) * FLOOR_H, width * BAY_W, height * FLOOR_H)
 
 
 static func bay_x(bay: int) -> float:

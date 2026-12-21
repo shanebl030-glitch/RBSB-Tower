@@ -474,3 +474,145 @@ func test_engine_fullscreen_start_is_detected() -> void:
 	check(not GameController.started_fullscreen(DisplayServer.WINDOW_MODE_MAXIMIZED), "maximized")
 	check_eq(int(ProjectSettings.get_setting("display/window/size/mode", 0)), DisplayServer.WINDOW_MODE_WINDOWED,
 			"project starts windowed, so a fullscreen start can only come from the command line")
+
+
+# --- S2: stairs and lift shafts ----------------------------------------------------------------
+
+## Sends a mouse event through the Input singleton, as real hardware does (this also updates
+## Input.is_mouse_button_pressed, which the lift drag relies on to detect lost releases).
+func _hw_mouse(pos: Vector2, pressed: Variant = null) -> void:
+	var e: InputEventMouse
+	if pressed == null:
+		e = InputEventMouseMotion.new()
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			(e as InputEventMouseMotion).button_mask = MOUSE_BUTTON_MASK_LEFT
+	else:
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = pressed
+		if pressed:
+			b.button_mask = MOUSE_BUTTON_MASK_LEFT
+		e = b
+	e.position = pos
+	e.global_position = pos
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func test_build_stairs_and_drag_a_lift_shaft() -> void:
+	await _start()
+	_key(KEY_1)
+	_click(_cell_screen(23, 0)) # lobby, bays 20-25
+	_key(KEY_5)
+	check_eq(game.current_tool, "stairs", "key 5 selects Stairs")
+	_click(_cell_screen(20.5, 1))
+	await wait_frames(2)
+	var stairs := game.state.room_at(20, 1)
+	check(stairs != null and stairs.type_id == "stairs" and stairs.height == 2, "click builds two-storey stairs")
+	check(stairs != null and game.state.room_at(stairs.bay, 2) == stairs if stairs != null else false, "stairs reach the floor above")
+	_key(KEY_6)
+	check_eq(game.current_tool, "lift", "key 6 selects Lift Shaft")
+	var lift_t := game.rules.get_type("lift")
+	var before := game.state.balance
+	_hw_mouse(_cell_screen(24, 1))
+	_hw_mouse(_cell_screen(24, 1), true)
+	await wait_frames(2)
+	check(game.is_dragging_lift(), "pressing starts a lift drag")
+	check_eq(game.state.room_count(), 2, "nothing built on press")
+	_hw_mouse(_cell_screen(24, 4))
+	await wait_frames(2)
+	check(game.view.preview.visible, "the dragged span is previewed")
+	check(game.hud.cursor_tip_text().contains("(4 floors)"), "tip shows the span: %s" % game.hud.cursor_tip_text())
+	check(game.hud.cursor_tip_text().contains(Money.format(-lift_t.cost_for(4))), "tip shows the exact cost")
+	_hw_mouse(_cell_screen(24, 4), false)
+	await wait_frames(2)
+	check(not game.is_dragging_lift(), "release ends the drag")
+	var lift := game.state.room_at(24, 1)
+	check(lift != null and lift.type_id == "lift", "release builds the shaft")
+	if lift == null:
+		return
+	check_eq([lift.bay, lift.floor_index, lift.height], [23, 1, 4], "shaft centred on the pointer, floors 1-4")
+	check_eq(game.state.balance, before - lift_t.cost_for(4), "charged for four floors")
+	check(game.view.has_visual(lift.id), "shaft is rendered")
+
+	# Inspect it and extend it from the inspector, then undo.
+	_key(KEY_Q)
+	_click(_cell_screen(24, 3))
+	await wait_frames(2)
+	check_eq(game.selected_room_id, lift.id, "shaft selected")
+	var up := game.hud.lift_buttons["extend_up"]
+	var down_short := game.hud.lift_buttons["shorten_bottom"]
+	check(up.is_visible_in_tree() and not up.disabled, "Extend up available")
+	check(down_short.disabled, "Shorten bottom refused: the shaft would float")
+	check(not HoverTip.hint_of(down_short).is_empty(), "refused button explains why: %s" % HoverTip.hint_of(down_short))
+	var unchanged := JSON.stringify(SaveCodec.state_to_dict(game.state))
+	_press(down_short)
+	await wait_frames(2)
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), unchanged, "pressing a disabled lift button changes nothing")
+	var b2 := game.state.balance
+	_press(up)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift.id).height, 5, "extended to five floors")
+	check_eq(game.state.balance, b2 - lift_t.cost_per_floor, "charged one floor")
+	_key(KEY_Z, true)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift.id).height, 4, "undo restores four floors")
+	check_eq(game.state.balance, b2, "undo restores the money exactly")
+	check(game.state.verify_integrity().is_empty(), "integrity")
+
+
+func test_lift_drag_released_over_the_hud_builds_nothing() -> void:
+	await _start()
+	_key(KEY_1)
+	_click(_cell_screen(23, 0))
+	_key(KEY_6)
+	await wait_frames(1)
+	var before := JSON.stringify(SaveCodec.state_to_dict(game.state))
+	_hw_mouse(_cell_screen(24, 1))
+	_hw_mouse(_cell_screen(24, 1), true)
+	await wait_frames(2)
+	check(game.is_dragging_lift(), "drag started")
+	var over_bar := game.hud.build_bar.get_global_rect().get_center()
+	_hw_mouse(over_bar)
+	_hw_mouse(over_bar, false)
+	await wait_frames(3)
+	check(not game.is_dragging_lift(), "releasing over the HUD ends the drag")
+	check_eq(game.hud.toasts.latest_text(), "Lift shaft placement cancelled.", "player told it was cancelled")
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), before, "nothing built")
+	# A dialog opening mid-drag swallows the release: the drag must not stay stuck to the pointer.
+	_hw_mouse(_cell_screen(24, 1))
+	_hw_mouse(_cell_screen(24, 1), true)
+	await wait_frames(2)
+	game.open_pause_menu()
+	await wait_frames(2)
+	check(not game.is_dragging_lift(), "a dialog ends the drag")
+	game.close_all_modals()
+	await wait_frames(2)
+	_hw_mouse(_cell_screen(24, 4), false)
+	await wait_frames(2)
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), before, "nothing built after the dialog")
+	# Esc during a drag cancels it without leaving the tool.
+	_hw_mouse(_cell_screen(24, 1))
+	_hw_mouse(_cell_screen(24, 1), true)
+	await wait_frames(2)
+	_key(KEY_ESCAPE)
+	await wait_frames(1)
+	check(not game.is_dragging_lift(), "Esc cancels the drag")
+	check_eq(game.current_tool, "lift", "the lift tool stays selected")
+	_hw_mouse(_cell_screen(24, 1), false)
+	await wait_frames(2)
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), before, "nothing built after Esc")
+
+
+func test_tool_bar_fits_the_minimum_window() -> void:
+	await _start()
+	await wait_frames(3)
+	var vp := tree.root.get_visible_rect()
+	var bar := game.hud.build_bar.get_global_rect()
+	check(vp.size.x <= 1100.0, "test runs at the minimum layout width (%s)" % vp.size)
+	check(bar.position.x >= 0.0 and bar.end.x <= vp.size.x, "tool bar %s inside the %s window" % [bar, vp.size])
+	for id: String in game.hud.tool_buttons:
+		var r := game.hud.tool_buttons[id].get_global_rect()
+		check(vp.encloses(r), "tool %s fully visible (%s)" % [id, r])
+	var top := game.hud.top_bar.get_global_rect()
+	check(top.end.x <= vp.size.x + 0.5, "top bar inside the window (%s)" % top)

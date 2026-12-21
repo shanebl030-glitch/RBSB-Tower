@@ -63,14 +63,14 @@ func has_visual(room_id: int) -> bool:
 
 
 static func seed_for(r: RoomInstance) -> int:
-	return hash([r.type_id, r.id, r.bay, r.floor_index])
+	return hash([r.type_id, r.id, r.bay, r.floor_index]) if r.height == 1 else hash([r.type_id, r.id, r.bay, r.floor_index, r.height])
 
 
 func _add_visual(r: RoomInstance, animate: bool) -> void:
 	var v := RoomVisual.new()
 	v.name = "Room%d" % r.id
 	rooms_root.add_child(v)
-	v.setup(r.type_id, r.bay, r.floor_index, r.width, seed_for(r))
+	v.setup(r.type_id, r.bay, r.floor_index, r.width, seed_for(r), r.height)
 	_visuals[r.id] = v
 	if animate and effects_enabled:
 		v.play_build_effect()

@@ -7,10 +7,12 @@
 ##   * the room type exists;
 ##   * the room lies fully inside the plot (0 <= bay, bay + width <= plot width, floor in range,
 ##     where basements are negative floors);
-##   * the room type allows that floor;
-##   * it does not overlap any existing room;
-##   * above ground, every bay beneath it is occupied (no overhangs or floating rooms);
-##     in a basement, every bay above it is occupied (basements are dug under built space);
+##   * the room type allows that floor (multi-storey stairs and lift shafts: every storey);
+##   * it does not overlap any existing room on any storey it spans;
+##   * a structure entirely above ground rests on built space: every bay beneath its lowest
+##     storey is occupied (no overhangs or floating rooms); one entirely underground hangs from
+##     built space: every bay above its highest storey is occupied (basements are dug under
+##     built space); one that spans the ground floor is anchored by the ground;
 ##   * the balance covers its cost (the balance can never become negative).
 ## Demolition is refused while any room depends on the room being removed.
 ##
@@ -84,7 +86,7 @@ func is_occupied(bay: int, floor_index: int) -> bool:
 func highest_floor() -> int:
 	var top := -1
 	for r: RoomInstance in _rooms.values():
-		top = maxi(top, r.floor_index)
+		top = maxi(top, r.top_floor())
 	return top
 
 
@@ -102,6 +104,30 @@ static func support_floor(floor_index: int) -> int:
 	return floor_index - 1 if floor_index > 0 else floor_index + 1
 
 
+## The storey whose cells must be built for a structure spanning bottom..top to be supported,
+## or null-equivalent `NO_SUPPORT_NEEDED` when it spans (and is anchored by) the ground floor.
+const NO_SUPPORT_NEEDED := 1 << 30
+static func support_floor_for_span(bottom: int, top: int) -> int:
+	# (see support_depth for the load order this implies)
+	if bottom > 0:
+		return bottom - 1
+	if top < 0:
+		return top + 1
+	return NO_SUPPORT_NEEDED
+
+
+## Load-order key: 0 for structures anchored by the ground (spanning floor 0), otherwise how
+## far the support storey is from the ground plus one. Anything a structure rests on or hangs
+## from always has a strictly smaller key, so restoring in ascending key order always finds
+## the support already in place.
+static func support_depth(bottom: int, top: int) -> int:
+	if bottom > 0:
+		return bottom
+	if top < 0:
+		return -top
+	return 0
+
+
 func count_by_type() -> Dictionary[String, int]:
 	var counts: Dictionary[String, int] = {}
 	for id: String in rules.type_ids():
@@ -111,40 +137,58 @@ func count_by_type() -> Dictionary[String, int]:
 	return counts
 
 
-## Rooms that depend on the given room: rooms resting on it (above ground) and basement rooms
-## hanging under it.
+## Structures that depend on the given one: anything resting on it (above ground) or hanging
+## under it (basements). A structure depends on `room` when any cell of its support storey
+## belongs to `room`.
 func rooms_supported_by(room: RoomInstance) -> Array[RoomInstance]:
+	return _dependents_on_cells(room, _cells_of(room))
+
+
+## Structures (other than `room`) whose support storey uses any of the given cells.
+func _dependents_on_cells(room: RoomInstance, cells: Array[Vector2i]) -> Array[RoomInstance]:
 	var result: Array[RoomInstance] = []
 	var seen: Dictionary[int, bool] = {}
-	var dependent_floors: Array[int] = []
-	if room.floor_index >= 0:
-		dependent_floors.append(room.floor_index + 1)
-	if room.floor_index <= 0:
-		dependent_floors.append(room.floor_index - 1)
-	for f: int in dependent_floors:
-		for b in range(room.bay, room.end_bay()):
-			var other := room_at(b, f)
-			if other != null and not seen.has(other.id):
-				seen[other.id] = true
-				result.append(other)
+	# Candidates: whatever occupies the storey just above or below each cell.
+	for c: Vector2i in cells:
+		for f: int in [c.y + 1, c.y - 1]:
+			var other := room_at(c.x, f)
+			if other == null or other.id == room.id or seen.has(other.id):
+				continue
+			var sf := support_floor_for_span(other.floor_index, other.top_floor())
+			if sf != c.y or c.x < other.bay or c.x >= other.end_bay():
+				continue
+			seen[other.id] = true
+			result.append(other)
 	return result
+
+
+func _cells_of(room: RoomInstance) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for f in range(room.floor_index, room.top_floor() + 1):
+		for b in range(room.bay, room.end_bay()):
+			cells.append(Vector2i(b, f))
+	return cells
 
 
 # --- validation -----------------------------------------------------------------------------
 
-## Checks whether a room of `type_id` can be built at (bay, floor). Never mutates state.
-func check_build(type_id: String, bay: int, floor_index: int) -> ActionResult:
-	var geometry := _check_geometry(type_id, bay, floor_index)
+## Checks whether a structure of `type_id` can be built with its lowest storey at (bay, floor),
+## spanning `height` storeys (0 = the type's default). Never mutates state.
+func check_build(type_id: String, bay: int, floor_index: int, height: int = 0) -> ActionResult:
+	var t := rules.get_type(type_id)
+	if t != null and height <= 0:
+		height = t.default_height()
+	var geometry := _check_geometry(type_id, bay, floor_index, height)
 	if not geometry.is_ok():
 		return geometry
-	var t := rules.get_type(type_id)
-	if balance < t.cost:
+	var cost := t.cost_for(height)
+	if balance < cost:
 		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS,
-				"Not enough money: %s needs %s, you have %s." % [t.display_name, Money.format(t.cost), Money.format(balance)])
-	var limit := _account_limit(-t.cost, t.cost, 0)
+				"Not enough money: %s needs %s, you have %s." % [t.display_name, Money.format(cost), Money.format(balance)])
+	var limit := _account_limit(-cost, cost, 0)
 	if not limit.is_ok():
 		return limit
-	return ActionResult.success("%s: %s" % [t.display_name, Money.format(t.cost)], -t.cost)
+	return ActionResult.success("%s: %s" % [t.display_name, Money.format(cost)], -cost)
 
 
 ## Storage-limit policy: every money value (balance and each lifetime total) must stay within
@@ -160,24 +204,30 @@ func _account_limit(balance_delta: int, spent_delta: int, refunded_delta: int) -
 	return ActionResult.success("")
 
 
-func _check_geometry(type_id: String, bay: int, floor_index: int, ignore_id: int = -1) -> ActionResult:
+func _check_geometry(type_id: String, bay: int, floor_index: int, height: int = 1, ignore_id: int = -1) -> ActionResult:
 	var t := rules.get_type(type_id)
 	if t == null:
 		return ActionResult.failure(ActionResult.Code.UNKNOWN_TYPE, "Unknown room type '%s'." % type_id)
-	if bay < 0 or bay + t.width_bays > rules.plot_width or not rules.has_floor(floor_index):
+	var top := floor_index + height - 1
+	if bay < 0 or bay + t.width_bays > rules.plot_width or not rules.has_floor(floor_index) or not rules.has_floor(top):
 		return ActionResult.failure(ActionResult.Code.OUT_OF_BOUNDS, "%s does not fit inside the plot here." % t.display_name)
-	if not t.allows_floor(floor_index):
+	if not t.allows_height(height):
+		return ActionResult.failure(ActionResult.Code.OUT_OF_BOUNDS,
+				"%s must span %d to %d floors." % [t.display_name, t.min_height, t.max_height])
+	if not t.allows_span(floor_index, height):
 		return ActionResult.failure(ActionResult.Code.FLOOR_NOT_ALLOWED,
 				"%s: %s." % [t.display_name, t.floor_rule_text()])
-	for b in range(bay, bay + t.width_bays):
-		var occupant_id: int = _cells.get(Vector2i(b, floor_index), -1)
-		if occupant_id != -1 and occupant_id != ignore_id:
-			return ActionResult.failure(ActionResult.Code.OVERLAP,
-					"Space is occupied by %s." % rules.get_type(_rooms[occupant_id].type_id).display_name)
-	if floor_index != 0:
-		var support := support_floor(floor_index)
+	for f in range(floor_index, top + 1):
 		for b in range(bay, bay + t.width_bays):
-			if not _cells.has(Vector2i(b, support)):
+			var occupant_id: int = _cells.get(Vector2i(b, f), -1)
+			if occupant_id != -1 and occupant_id != ignore_id:
+				return ActionResult.failure(ActionResult.Code.OVERLAP,
+						"Space is occupied by %s." % rules.get_type(_rooms[occupant_id].type_id).display_name)
+	var support := support_floor_for_span(floor_index, top)
+	if support != NO_SUPPORT_NEEDED:
+		for b in range(bay, bay + t.width_bays):
+			var holder: int = _cells.get(Vector2i(b, support), -1)
+			if holder == -1 or holder == ignore_id:
 				return ActionResult.failure(ActionResult.Code.UNSUPPORTED,
 						("Unsupported: every bay below %s must already be built." if floor_index > 0
 						else "A basement room must be dug under built space: every bay above %s must be built.") % t.display_name)
@@ -194,7 +244,7 @@ func check_demolish(room_id: int) -> ActionResult:
 		return ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE,
 				"Cannot demolish: %d room(s) above or below depend on this %s. Remove those first." % [
 					above.size(), rules.get_type(room.type_id).display_name])
-	var refund := rules.refund_for(room.type_id)
+	var refund := rules.refund_for(room.type_id, room.height)
 	var limit := _account_limit(refund, 0, refund)
 	if not limit.is_ok():
 		return limit
@@ -203,19 +253,22 @@ func check_demolish(room_id: int) -> ActionResult:
 
 # --- mutations ------------------------------------------------------------------------------
 
-func build(type_id: String, bay: int, floor_index: int) -> ActionResult:
-	var check := check_build(type_id, bay, floor_index)
+func build(type_id: String, bay: int, floor_index: int, height: int = 0) -> ActionResult:
+	var check := check_build(type_id, bay, floor_index, height)
 	if not check.is_ok():
 		return check
 	var t := rules.get_type(type_id)
-	var room := RoomInstance.new(_next_id, type_id, bay, floor_index, t.width_bays)
+	if height <= 0:
+		height = t.default_height()
+	var cost := t.cost_for(height)
+	var room := RoomInstance.new(_next_id, type_id, bay, floor_index, t.width_bays, height)
 	_next_id += 1
 	_insert(room)
-	balance -= t.cost
-	total_spent += t.cost
+	balance -= cost
+	total_spent += cost
 	_after_mutation(true)
 	room_added.emit(room)
-	return ActionResult.success("Built %s for %s." % [t.display_name, Money.format(t.cost)], -t.cost, room.copy())
+	return ActionResult.success("Built %s for %s." % [t.display_name, Money.format(cost)], -cost, room.copy())
 
 
 func demolish(room_id: int) -> ActionResult:
@@ -223,7 +276,7 @@ func demolish(room_id: int) -> ActionResult:
 	if not check.is_ok():
 		return check
 	var room := get_room(room_id)
-	var refund := rules.refund_for(room.type_id)
+	var refund := rules.refund_for(room.type_id, room.height)
 	_erase(room)
 	balance += refund
 	total_refunded += refund
@@ -259,7 +312,7 @@ func revert_demolish(room: RoomInstance, refund: int) -> ActionResult:
 	var t := rules.get_type(room.type_id)
 	if t == null or t.width_bays != room.width:
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: room definition changed.")
-	var geometry := _check_geometry(room.type_id, room.bay, room.floor_index)
+	var geometry := _check_geometry(room.type_id, room.bay, room.floor_index, room.height)
 	if not geometry.is_ok():
 		return geometry
 	if balance < refund or total_refunded < refund:
@@ -279,9 +332,9 @@ func reapply_build(room: RoomInstance, cost: int) -> ActionResult:
 	if _rooms.has(room.id):
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: room id already in use.")
 	var t := rules.get_type(room.type_id)
-	if t == null or t.width_bays != room.width or t.cost != cost:
+	if t == null or t.width_bays != room.width or t.cost_for(room.height) != cost:
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: room definition changed.")
-	var check := check_build(room.type_id, room.bay, room.floor_index)
+	var check := check_build(room.type_id, room.bay, room.floor_index, room.height)
 	if not check.is_ok():
 		return check
 	var restored := room.copy()
@@ -292,6 +345,123 @@ func reapply_build(room: RoomInstance, cost: int) -> ActionResult:
 	_after_mutation(true)
 	room_added.emit(restored)
 	return ActionResult.success("Redid construction of %s (%s)." % [t.display_name, Money.format(cost)], -cost, room.copy())
+
+
+# --- lift shafts: extend and shorten ----------------------------------------------------------
+
+## Checks resizing a lift shaft to span new_bottom..new_bottom + new_height - 1. Extending
+## costs cost_per_floor per added storey; shortening refunds the refund percentage of
+## cost_per_floor per removed storey. The shaft keeps its id and bays. Never mutates state.
+func check_resize(room_id: int, new_bottom: int, new_height: int) -> ActionResult:
+	var room := get_room(room_id)
+	if room == null:
+		return ActionResult.failure(ActionResult.Code.NOT_FOUND, "There is no lift shaft there.")
+	var t := rules.get_type(room.type_id)
+	if not t.is_lift():
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Only lift shafts can be extended or shortened.")
+	if new_bottom == room.floor_index and new_height == room.height:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "The lift shaft already has that size.")
+	var new_top := new_bottom + new_height - 1
+	# The new span must contain at least one storey of the old one (resizing, not moving).
+	if new_top < room.floor_index or new_bottom > room.top_floor():
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "A lift shaft can only be extended or shortened, not moved.")
+	var geometry := _check_geometry(room.type_id, room.bay, new_bottom, new_height, room.id)
+	if not geometry.is_ok():
+		return geometry
+	# Storeys being removed must not hold anything up.
+	var removed: Array[Vector2i] = []
+	for f in range(room.floor_index, room.top_floor() + 1):
+		if f < new_bottom or f > new_top:
+			for b in range(room.bay, room.end_bay()):
+				removed.append(Vector2i(b, f))
+	var dependents := _dependents_on_cells(room, removed)
+	if not dependents.is_empty():
+		return ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE,
+				"Cannot shorten: %d room(s) rest on or hang from the floors being removed." % dependents.size())
+	var added := _count_added(room, new_bottom, new_top)
+	var removed_floors := _count_removed(room, new_bottom, new_top)
+	var spend := t.cost_per_floor * added
+	var refund := rules.shorten_refund_for(room.type_id, removed_floors)
+	if balance < spend:
+		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS,
+				"Not enough money: extending needs %s, you have %s." % [Money.format(spend), Money.format(balance)])
+	var limit := _account_limit(refund - spend, spend, refund)
+	if not limit.is_ok():
+		return limit
+	return ActionResult.success("%s: %s" % [t.display_name, Money.format(refund - spend)], refund - spend)
+
+
+func _count_added(room: RoomInstance, new_bottom: int, new_top: int) -> int:
+	return maxi(room.floor_index - new_bottom, 0) + maxi(new_top - room.top_floor(), 0)
+
+
+func _count_removed(room: RoomInstance, new_bottom: int, new_top: int) -> int:
+	return maxi(new_bottom - room.floor_index, 0) + maxi(room.top_floor() - new_top, 0)
+
+
+## Resizes a lift shaft (see check_resize). The result's `room` is the shaft after resizing and
+## `money_delta` the net money change; `spent` and `refunded` record the ledger parts for undo.
+func resize(room_id: int, new_bottom: int, new_height: int) -> ActionResult:
+	var check := check_resize(room_id, new_bottom, new_height)
+	if not check.is_ok():
+		return check
+	var room := get_room(room_id)
+	var t := rules.get_type(room.type_id)
+	var new_top := new_bottom + new_height - 1
+	var spend := t.cost_per_floor * _count_added(room, new_bottom, new_top)
+	var refund := rules.shorten_refund_for(room.type_id, _count_removed(room, new_bottom, new_top))
+	var before := room.copy()
+	var after := RoomInstance.new(room.id, room.type_id, room.bay, new_bottom, room.width, new_height)
+	_replace(before, after)
+	balance += refund - spend
+	total_spent += spend
+	total_refunded += refund
+	_after_mutation(true)
+	var verb := "Extended" if new_height > before.height else "Shortened"
+	var res := ActionResult.success("%s %s to floors %s–%s (%s)." % [verb, t.display_name,
+			Floors.label(new_bottom), Floors.label(new_top), Money.format(refund - spend)], refund - spend, after.copy())
+	res.spent = spend
+	res.refunded = refund
+	res.previous = before
+	return res
+
+
+## Undo/redo of a resize: puts the shaft back to `target` and reverses (or re-applies) the
+## exact ledger amounts. `spent_delta`/`refunded_delta` are added to the totals (negative to
+## reverse). Fully validated; nothing changes on failure.
+func apply_resize(current: RoomInstance, target: RoomInstance, spent_delta: int, refunded_delta: int) -> ActionResult:
+	var existing := get_room(current.id)
+	if existing == null or not existing.equals(current):
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot change the lift shaft: it no longer matches.")
+	var t := rules.get_type(current.type_id)
+	if t == null or t.width_bays != target.width or target.id != current.id:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot change the lift shaft: its definition changed.")
+	var geometry := _check_geometry(target.type_id, target.bay, target.floor_index, target.height, current.id)
+	if not geometry.is_ok():
+		return geometry
+	var removed: Array[Vector2i] = []
+	for c: Vector2i in _cells_of(current):
+		if not target.spans_floor(c.y):
+			removed.append(c)
+	if not _dependents_on_cells(current, removed).is_empty():
+		return ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE, "Cannot change the lift shaft: rooms depend on those floors.")
+	var delta := refunded_delta - spent_delta
+	if total_spent + spent_delta < 0 or total_refunded + refunded_delta < 0:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot change the lift shaft: ledger record mismatch.")
+	if balance + delta < 0:
+		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS, "Not enough money to change the lift shaft back.")
+	var limit := _account_limit(delta, spent_delta, refunded_delta)
+	if not limit.is_ok():
+		return limit
+	_replace(existing, target.copy())
+	balance += delta
+	total_spent += spent_delta
+	total_refunded += refunded_delta
+	_after_mutation(true)
+	var res := ActionResult.success("%s now spans floors %s–%s." % [t.display_name, Floors.label(target.floor_index),
+			Floors.label(target.top_floor())], delta, target.copy())
+	res.previous = current.copy()
+	return res
 
 
 # --- restoration (used by the save codec) ---------------------------------------------------
@@ -306,7 +476,9 @@ func restore_room(room: RoomInstance) -> ActionResult:
 		return ActionResult.failure(ActionResult.Code.UNKNOWN_TYPE, "Unknown room type '%s'." % room.type_id)
 	if room.width != t.width_bays:
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Room %d has the wrong width." % room.id)
-	var geometry := _check_geometry(room.type_id, room.bay, room.floor_index)
+	if not t.allows_height(room.height):
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Room %d has an invalid height." % room.id)
+	var geometry := _check_geometry(room.type_id, room.bay, room.floor_index, room.height)
 	if not geometry.is_ok():
 		return geometry
 	_insert(room.copy())
@@ -358,12 +530,24 @@ func _insert(room: RoomInstance) -> void:
 	_rooms[room.id] = room
 	for b in range(room.bay, room.end_bay()):
 		_cells[Vector2i(b, room.floor_index)] = room.id
+	for f in range(room.floor_index + 1, room.top_floor() + 1):
+		for b in range(room.bay, room.end_bay()):
+			_cells[Vector2i(b, f)] = room.id
 
 
 func _erase(room: RoomInstance) -> void:
 	_rooms.erase(room.id)
-	for b in range(room.bay, room.end_bay()):
-		_cells.erase(Vector2i(b, room.floor_index))
+	for c: Vector2i in _cells_of(room):
+		_cells.erase(c)
+
+
+## Swaps a structure for a resized copy with the same id (emits removed + added so views redraw).
+func _replace(old_room: RoomInstance, new_room: RoomInstance) -> void:
+	var current: RoomInstance = _rooms[old_room.id]
+	_erase(current)
+	room_removed.emit(current)
+	_insert(new_room)
+	room_added.emit(new_room)
 
 
 func _after_mutation(money: bool) -> void:
@@ -380,15 +564,21 @@ func verify_integrity() -> PackedStringArray:
 		problems.append("Negative balance.")
 	var cell_count := 0
 	for r: RoomInstance in _rooms.values():
-		cell_count += r.width
-		for b in range(r.bay, r.end_bay()):
-			if _cells.get(Vector2i(b, r.floor_index), -1) != r.id:
+		cell_count += r.width * r.height
+		for c: Vector2i in _cells_of(r):
+			if _cells.get(c, -1) != r.id:
 				problems.append("Cell map mismatch for room %d." % r.id)
-			if r.floor_index != 0 and not _cells.has(Vector2i(b, support_floor(r.floor_index))):
-				problems.append("Room %d is unsupported." % r.id)
+		var sf := support_floor_for_span(r.floor_index, r.top_floor())
+		if sf != NO_SUPPORT_NEEDED:
+			for b in range(r.bay, r.end_bay()):
+				if not _cells.has(Vector2i(b, sf)):
+					problems.append("Room %d is unsupported." % r.id)
+		var t := rules.get_type(r.type_id)
+		if t == null or not t.allows_height(r.height):
+			problems.append("Room %d has an invalid type or height." % r.id)
 		if r.id >= _next_id:
 			problems.append("Room id %d is not below next id." % r.id)
-		if r.bay < 0 or r.end_bay() > rules.plot_width or not rules.has_floor(r.floor_index):
+		if r.bay < 0 or r.end_bay() > rules.plot_width or not rules.has_floor(r.floor_index) or not rules.has_floor(r.top_floor()):
 			problems.append("Room %d is out of bounds." % r.id)
 	if cell_count != _cells.size():
 		problems.append("Cell count mismatch (overlap or stale cells).")

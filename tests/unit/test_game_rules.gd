@@ -13,7 +13,7 @@ func _valid_dict() -> Dictionary:
 
 func test_shipped_rules_are_valid_and_complete() -> void:
 	var rules := shipped_rules()
-	check_eq(rules.type_ids(), ["lobby", "cafe", "office", "apartment"] as Array[String], "catalogue order")
+	check_eq(rules.type_ids(), ["lobby", "cafe", "office", "apartment", "stairs", "lift"] as Array[String], "catalogue order")
 	check(rules.type_ids().size() >= 3, "at least three room categories")
 	check_eq(rules.get_type("lobby").max_floor, 0, "lobby is ground floor only")
 	check_eq(rules.get_type("office").min_floor, 1, "offices start at floor 1")

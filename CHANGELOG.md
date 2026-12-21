@@ -19,6 +19,22 @@ released, and these entries describe work in progress.
 - Save schema 2 with migration from schema 1 (v0.1.0 saves load unchanged; see docs/SAVES.md).
 - Floor names: G, 1, 2 … and B1, B2 … in the status line, room info and placement rules.
 
+### Added (slice S2: stairs and lift shafts)
+- Stairs (2 bays, link a floor with the one above) and lift shafts (3 bays, 2 to 33 floors). A
+  shaft costs a base price plus a price per floor served; key 5 / 6 or the tool bar.
+- Lift placement by press-drag-release over the floors to serve, with a live preview and exact
+  cost; a click builds the shortest shaft. Releasing over the HUD or pressing Esc cancels.
+- Lift inspector: Extend up/down and Shorten top/bottom, charging or refunding exactly one floor.
+  Each button explains when it is unavailable (for example, a room rests on that floor).
+  Undo/redo restores size and money exactly.
+- Multi-storey support rules: anything may rest on a shaft or stairwell top; a structure crossing
+  the ground is anchored by it; structures can't be removed or shortened from under others.
+- Detailed original artwork for both: concrete shaft, guide rails, counterweight, machine room,
+  ropes, landing doors, a lit car; stairs with block walls, flights, handrails and exit signs.
+- Saves store a structure's height (one-storey rooms are unchanged, so existing saves still load).
+- Not yet: lift cars do not move and nobody uses stairs or lifts (slices S3/S4). The car is drawn
+  parked at the lowest floor and labelled as such in the inspector.
+
 ### Fixed
 - `--fullscreen` on the command line was overridden by the saved window setting at startup; it now
   wins for that session and is not saved unless a setting is changed.

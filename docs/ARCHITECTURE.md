@@ -58,6 +58,18 @@ the floor (Lobby: ground only; Office and Apartment: floor 1+; Café: any); it o
 beneath it is occupied (floors above ground); and the balance covers the cost. Demolition is refused while any
 room rests on the room. Refund = 50% of cost, rounded down.
 
+## Multi-storey structures (0.2.0 slice S2)
+
+Stairs and lift shafts are rooms with a `height` (stairs 2, lifts 2–33) that occupy every cell of
+their span. Support depends on the span: entirely above ground it rests on the storey below its
+bottom; entirely underground it hangs from the storey above its top; crossing floor 0 it is
+anchored by the ground. Anything may rest on a shaft top. A shaft costs `cost + cost_per_floor ×
+height`; extending charges `cost_per_floor` per added floor and shortening refunds the refund
+percentage of it per removed floor; a floor can't be removed while something rests on or hangs
+from it. Saves restore structures in `TowerState.support_depth` order, so every structure's
+support is restored before it whatever the file order. Lift cars, routing and passengers arrive
+in slices S3/S4.
+
 ## Deliberately deferred
 
 Tenants, income, people, elevators/stairs, time simulation and audio are not implemented and nothing in the

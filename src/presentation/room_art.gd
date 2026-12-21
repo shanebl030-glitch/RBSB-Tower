@@ -21,6 +21,14 @@ const ACCENTS: Array[Color] = [Color("e8a33d"), Color("3cb4a4"), Color("d9654f")
 
 
 static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomNumberGenerator) -> void:
+	# Transport structures span several storeys and have their own artwork (no glass shell).
+	match type_id:
+		"lift":
+			TransportArt.draw_lift(ci, size, rng)
+			return
+		"stairs":
+			TransportArt.draw_stairs(ci, size, rng)
+			return
 	match type_id:
 		"lobby":
 			_lobby(ci, size, rng)

@@ -1,6 +1,13 @@
 ## Immutable definition of a buildable room category, loaded from data/game_rules.json.
+## A type is an ordinary room (one storey), stairs (a fixed flight joining two storeys) or a
+## lift shaft (any height within min_height..max_height; cost and upkeep grow per storey).
 class_name RoomType
 extends RefCounted
+
+const KIND_ROOM := "room"
+const KIND_STAIRS := "stairs"
+const KIND_LIFT := "lift"
+const KINDS: Array[String] = [KIND_ROOM, KIND_STAIRS, KIND_LIFT]
 
 var id: String
 var display_name: String
@@ -19,6 +26,14 @@ var occupants: int = 0
 ## Café: guests served per day at most, and money taken per guest.
 var capacity: int = 0
 var revenue_per_guest: int = 0
+## "room", "stairs" or "lift".
+var kind: String = KIND_ROOM
+## Storeys spanned: rooms 1, stairs 2; lifts any value in min_height..max_height.
+var min_height: int = 1
+var max_height: int = 1
+## Lifts: extra construction cost and upkeep for each storey the shaft spans.
+var cost_per_floor: int = 0
+var upkeep_per_floor: int = 0
 
 
 func _init(p_id: String, p_name: String, p_category: String, p_width: int, p_cost: int,
@@ -35,6 +50,42 @@ func _init(p_id: String, p_name: String, p_category: String, p_width: int, p_cos
 
 func allows_floor(floor_index: int) -> bool:
 	return floor_index >= min_floor and floor_index <= max_floor
+
+
+func is_transport() -> bool:
+	return kind != KIND_ROOM
+
+
+func is_lift() -> bool:
+	return kind == KIND_LIFT
+
+
+func is_stairs() -> bool:
+	return kind == KIND_STAIRS
+
+
+## Height used when the player places this type with a single click.
+func default_height() -> int:
+	return min_height
+
+
+func allows_height(height: int) -> bool:
+	return height >= min_height and height <= max_height
+
+
+## True when every storey from bottom to bottom + height - 1 is allowed for this type.
+func allows_span(bottom_floor: int, height: int) -> bool:
+	return allows_height(height) and bottom_floor >= min_floor and bottom_floor + height - 1 <= max_floor
+
+
+## Construction cost for a structure of this type spanning `height` storeys.
+func cost_for(height: int) -> int:
+	return cost + cost_per_floor * height
+
+
+## Daily running cost for a structure spanning `height` storeys.
+func upkeep_for(height: int) -> int:
+	return upkeep_per_day + upkeep_per_floor * height
 
 
 ## Human readable floor rule, e.g. "Ground floor only", "Floors 1–29" or "Floors B3–29".

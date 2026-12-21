@@ -10,7 +10,8 @@
 ##              "total_income": int, "total_expenses": int, "next_room_id": int,
 ##              "clock_seconds": int,
 ##              "plot": {"width_bays": int, "floors": int, "basement_floors": int},
-##              "rooms": [ {"id": int, "type": String, "bay": int, "floor": int} ... ] },
+##              "rooms": [ {"id": int, "type": String, "bay": int, "floor": int,
+##                          "height": int (only for stairs/lift shafts; lowest storey in "floor")} ] },
 ##   "checksum": "<sha256 of the canonical state JSON>"
 ## }
 ##
@@ -62,7 +63,10 @@ static func encode(state: TowerState, saved_at_unix: int = -1) -> String:
 static func state_to_dict(state: TowerState) -> Dictionary:
 	var room_list: Array = [] # Untyped on purpose: mirrors what the JSON parser produces.
 	for r: RoomInstance in state.rooms():
-		room_list.append({"id": r.id, "type": r.type_id, "bay": r.bay, "floor": r.floor_index})
+		var entry := {"id": r.id, "type": r.type_id, "bay": r.bay, "floor": r.floor_index}
+		if r.height != 1:
+			entry["height"] = r.height # stairs and lift shafts; omitted for one-storey rooms
+		room_list.append(entry)
 	return {
 		"balance": state.balance,
 		"total_spent": state.total_spent,
@@ -249,6 +253,7 @@ static func _build_state(data: Dictionary, rules: GameRules) -> Variant:
 		var rid := JsonInt.to_int(raw.get("id", null))
 		var bay := JsonInt.to_int(raw.get("bay", null))
 		var fl := JsonInt.to_int(raw.get("floor", null))
+		var ht := JsonInt.to_int(raw.get("height", 1))
 		var type_v: Variant = raw.get("type", null)
 		if not (rid.ok and bay.ok and fl.ok) or typeof(type_v) != TYPE_STRING:
 			return "The save file has a room with invalid fields."
@@ -257,13 +262,16 @@ static func _build_state(data: Dictionary, rules: GameRules) -> Variant:
 			return "The save file contains an unknown room type '%s'." % String(type_v).left(40)
 		if rid.value >= next_id.value:
 			return "The save file has a room id beyond its counter."
-		parsed.append(RoomInstance.new(rid.value, type_v, bay.value, fl.value, t.width_bays))
-	# Restore outward from the ground floor (G, then 1 and B1, then 2 and B2, ...) so that
-	# support can be verified floor by floor: above ground a room rests on the floor below,
-	# underground it hangs from the floor above.
+		if not ht.ok or not t.allows_height(ht.value):
+			return "The save file has a room with an invalid height."
+		parsed.append(RoomInstance.new(rid.value, type_v, bay.value, fl.value, t.width_bays, ht.value))
+	# Restore in order of support depth (see TowerState.support_depth): structures anchored by
+	# the ground first, then outward, so each structure's support is always restored before it.
+	# Above ground a structure rests on the storey below its lowest floor; underground it hangs
+	# from the storey above its highest floor.
 	parsed.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool:
-		var da := absi(a.floor_index)
-		var db := absi(b.floor_index)
+		var da := TowerState.support_depth(a.floor_index, a.top_floor())
+		var db := TowerState.support_depth(b.floor_index, b.top_floor())
 		if da != db:
 			return da < db
 		if a.floor_index != b.floor_index:

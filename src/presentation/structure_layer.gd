@@ -23,25 +23,31 @@ func _paint(ci: Object) -> void:
 		return
 	var bw := WorldGrid.BAY_W
 	for r: RoomInstance in state.rooms():
-		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
-		# Exposed roof segments.
+		var top := r.top_floor()
+		var rect := WorldGrid.room_rect(r.bay, top, r.width)
+		# Exposed roof segments above the highest storey.
 		var b := r.bay
 		while b < r.end_bay():
-			if state.is_occupied(b, r.floor_index + 1):
+			if state.is_occupied(b, top + 1):
 				b += 1
 				continue
 			var start := b
-			while b < r.end_bay() and not state.is_occupied(b, r.floor_index + 1):
+			while b < r.end_bay() and not state.is_occupied(b, top + 1):
 				b += 1
 			var seg := Rect2(start * bw, rect.position.y - 7, (b - start) * bw, 7)
 			Paint.vgrad(ci, seg, Color("8b939d"), Color("5d646d"))
 			ci.draw_line(seg.position, Vector2(seg.end.x, seg.position.y), Color("c3cad2"), 1.0)
 			_rooftop_details(ci, seg, r)
-		# Exposed sides become solid facade columns.
-		if not state.is_occupied(r.bay - 1, r.floor_index):
-			_column(ci, Rect2(rect.position.x - 3, rect.position.y - (0.0 if state.is_occupied(r.bay, r.floor_index + 1) else 7.0), 4, rect.size.y + (0.0 if state.is_occupied(r.bay, r.floor_index + 1) else 7.0)))
-		if not state.is_occupied(r.end_bay(), r.floor_index):
-			_column(ci, Rect2(rect.end.x - 1, rect.position.y - (0.0 if state.is_occupied(r.end_bay() - 1, r.floor_index + 1) else 7.0), 4, rect.size.y + (0.0 if state.is_occupied(r.end_bay() - 1, r.floor_index + 1) else 7.0)))
+		# Exposed sides become solid facade columns, storey by storey (multi-storey stairs and
+		# lift shafts can have neighbours on some storeys and not others).
+		for f in range(r.floor_index, top + 1):
+			var sr := WorldGrid.room_rect(r.bay, f, r.width)
+			var cap_l := 7.0 if f == top and not state.is_occupied(r.bay, top + 1) else 0.0
+			var cap_r := 7.0 if f == top and not state.is_occupied(r.end_bay() - 1, top + 1) else 0.0
+			if not state.is_occupied(r.bay - 1, f):
+				_column(ci, Rect2(sr.position.x - 3, sr.position.y - cap_l, 4, sr.size.y + cap_l))
+			if not state.is_occupied(r.end_bay(), f):
+				_column(ci, Rect2(sr.end.x - 1, sr.position.y - cap_r, 4, sr.size.y + cap_r))
 
 
 func _column(ci: Object, r: Rect2) -> void:
