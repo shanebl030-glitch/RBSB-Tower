@@ -46,9 +46,26 @@ released, and these entries describe work in progress.
   everyone re-plans.
 - Save schema 3: an optional, fully validated record of every person, route, queue and lift car, so
   a game saved mid-journey continues exactly. Schema 2 saves upgrade unchanged.
-- Not yet: the game does not run or show the people (slice S4 draws people, cars, doors and queues;
-  slice S5 adds occupancy and the daily economy). Saves written by this build therefore contain no
-  people yet.
+- Slice S4 (below) runs and draws the simulation; slice S5 adds occupancy and the daily economy.
+
+### Added (slice S4: the tower comes alive — gameplay in progress, prototype art)
+- The game clock runs while playing: a time panel with pause, 1×, 3× and 10× (Space pauses and
+  resumes; [ and ] or , and . change speed). Time stands still while any dialog is open, and a
+  loaded game starts paused. (Brought forward from slice S5.)
+- People, lift queues, stair climbers and lift cars are drawn from the simulation every frame,
+  smoothed between ticks: cars move between floors, doors open and close, floor indicators and
+  call lamps follow the car and the waiting people.
+- The lift inspector shows the car's floor, direction, doors, riders and queue live; rooms show
+  who is in.
+- Saves now include the people and lifts (schema 3 `sim` block): a game saved mid-journey
+  continues exactly, including after a restart.
+- Pace retune so movement reads at 1×: slower walking, stairs and lift travel, and realistic door
+  timings (docs/SIMULATION.md).
+- **Art status:** the drawing of people, cars, rooms and sky is a prototype and is *not* visually
+  approved. A CGI-style art direction is being agreed on PR #3 before any art is rolled out.
+
+### Changed
+- Room catalogue descriptions no longer mention behaviour that is not implemented.
 
 ### Fixed
 - `--fullscreen` on the command line was overridden by the saved window setting at startup; it now

@@ -29,8 +29,8 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   plot, the game clock, and lifetime operating income/expenses to the ledger). **3** = adds an optional
   `sim` block inside `state` (covered by the checksum): every person, their route and position, the lift
   queues and each car's position, direction and doors (see docs/SIMULATION.md). A save without it starts
-  the people afresh. *In this development build the game itself does not run the people yet (slice S4),
-  so the saves it writes have no `sim` block; the format and its validation are complete and tested.*
+  the people afresh. Since slice S4 the game writes the `sim` block on every save, and a loaded game starts paused.
+  Trip and wait statistics are not saved yet (planned with persistent history in slice S5).
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).
