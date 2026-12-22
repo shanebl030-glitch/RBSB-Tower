@@ -34,8 +34,9 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
 - A room no lobby can reach is **unreachable**: its people stay away and the room is reported.
 
 ## Lift cars (`LiftCar`): collective control
-- One car per shaft. Doors: opening (9 s), open for at least 15 s plus 3 s per person getting
-  on or off, closing (9 s); held open for latecomers at most 90 s.
+- One car per shaft. Doors: opening (9 s), open while people cross one at a time (4 s each),
+  then a 15 s dwell, then closing (9 s). Latecomers are admitted only while the doors have been
+  open less than 90 s.
 - Calls are not stored separately:
   - hall calls come from the people waiting on each floor (and the direction they want);
   - car calls come from the destinations of the passengers on board.
@@ -46,8 +47,21 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
   - nothing lies further ahead and someone is waiting there.
 - **Reversing and idling:** with nothing ahead, the car reverses if calls lie behind, and
   otherwise goes idle.
-- **Doors open:** everyone for that floor leaves, then waiting people going the car's way
-  board in arrival order, up to the capacity. Each transfer adds 3 s of door time.
+- **Doors open (P2): one person through the doors at a time.** When the doors finish opening the
+  car fixes a **batch**:
+  1. everyone for that floor, in the order they boarded; then
+  2. the **stop direction**, decided once (the car's direction, or the first waiting person's
+     when nothing lies ahead); then
+  3. the people waiting there for that direction, in arrival order, up to the room left.
+  One person crosses every 4 s, the whole batch off before on. Each crossing is a real event at
+  its own tick: getting off records the ride and starts the walk from the lift's centre;
+  getting on records the wait. The doors cannot start closing while the batch has anyone left.
+  After the batch, latecomers going the stop direction board one at a time while there is room
+  and the doors have been open less than 90 s. So a stop is open at most
+  90 + 33 × 4 + 15 s whatever arrives, and people going the other way wait for the car's return.
+  People leaving one after another walk off 4 x-units (12.8 px) apart.
+- **Slots:** each rider takes the lowest free place in the car (16 places) and keeps it until
+  getting off; nobody moves when someone leaves. Slots only steady the picture.
 - Anyone left behind because the car is full keeps their call, so the car returns for them.
 
 ## People (`Person`)
@@ -110,7 +124,8 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
   `book` below): the person counter, every
   person `[id, kind, room, state, floor, x, leaving, leg_index, timer, next_tick, wait_since, legs,
   boarded_at, trip_since]` (the last two from schema 5; -1 = not applicable or unknown)
-  and every car `[lift_id, pos, dir, door, timer, held, passengers, [[floor, queue]]]`, in id order.
+  and every car `[lift_id, pos, dir, door, timer, held, passengers, [[floor, queue]], step,
+  crossing, stop_dir, batch, slots]` (the last five from schema 6), in id order.
   Taking a snapshot first applies any pending tower change (the sync the next tick would run), so a
   game saved straight after building includes the new room's people.
 - `SimRestore` rebuilds it with strict validation (types, ranges, rooms, occupant counts, connected

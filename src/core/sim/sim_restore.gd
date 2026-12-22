@@ -70,6 +70,13 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 		var in_lift := seen_in_lifts.has(p.id)
 		if (p.state in [Person.State.WAITING, Person.State.RIDING]) != in_lift:
 			return "Person %d's state does not match the lift queues." % p.id
+	# P2 transfer state, checked once the queues and passengers are known to agree with people.
+	for lid: int in expected:
+		var car: LiftCar = sim.cars[lid]
+		car.rebuild_cache(sim.people)
+		var problem := car.transfer_problem(sim.people)
+		if problem != "":
+			return "Lift car %d %s." % [lid, problem]
 
 	sim._rebuild_after_restore()
 	var problems := sim.verify()
@@ -381,7 +388,7 @@ static func _check_chain(sim: TowerSim, p: Person) -> Variant:
 
 
 static func _car(sim: TowerSim, raw: Variant, lift_id: int, seen: Dictionary[int, bool]) -> Variant:
-	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 8:
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 13:
 		return "The simulation has an invalid lift car entry."
 	var a: Array = raw
 	var car: LiftCar = sim.cars[lift_id]
@@ -390,10 +397,11 @@ static func _car(sim: TowerSim, raw: Variant, lift_id: int, seen: Dictionary[int
 	var pos := _int_at(a, 1, 0, span)
 	var dir := _int_at(a, 2, -1, 1)
 	var door := _int_at(a, 3, 0, LiftCar.Door.size() - 1)
-	# Longest door wait: the dwell plus everyone getting off and a full car getting on.
-	var max_timer := LiftCar.DWELL_TICKS + (car.capacity * 2 + 2) * LiftCar.TRANSFER_TICKS
+	# The door timer counts the opening/closing or the dwell (P2: transfers are timed by `step`).
+	var max_timer := maxi(LiftCar.DWELL_TICKS, LiftCar.DOOR_TICKS)
 	var timer := _int_at(a, 4, 0, max_timer)
-	var held := _int_at(a, 5, 0, LiftCar.MAX_HOLD_TICKS + max_timer)
+	# Longest stop (P2-DESIGN 7.1): the hold limit, a full batch plus one late arrival, the dwell.
+	var held := _int_at(a, 5, 0, LiftCar.MAX_HOLD_TICKS + (2 * car.capacity + 1) * LiftCar.TRANSFER_TICKS + LiftCar.DWELL_TICKS)
 	if not lid.ok or lid.value != lift_id:
 		return "The simulation's lift cars do not match the lift shafts."
 	if not (pos.ok and dir.ok and door.ok and timer.ok and held.ok):
@@ -440,4 +448,26 @@ static func _car(sim: TowerSim, raw: Variant, lift_id: int, seen: Dictionary[int
 			seen[p.id] = true
 			q.append(p.id)
 		car.waiting[wf.value] = q
+
+	# P2 transfer state: step, crossing, stop direction, committed batch, slots.
+	var step := _int_at(a, 8, 0, LiftCar.TRANSFER_TICKS)
+	var crossing := _int_at(a, 9, 0, MAX_PERSON_ID)
+	var stop_dir := _int_at(a, 10, -1, 1)
+	if not (step.ok and crossing.ok and stop_dir.ok) or typeof(a[11]) != TYPE_ARRAY or typeof(a[12]) != TYPE_ARRAY \
+			or (a[11] as Array).size() > 2 * car.capacity or (a[12] as Array).size() != car.capacity:
+		return "Lift car %d has an invalid transfer state." % lift_id
+	car.step = step.value
+	car.crossing = crossing.value
+	car.stop_dir = stop_dir.value
+	car.batch.clear()
+	for v: Variant in a[11]:
+		var pid := JsonInt.to_int(v)
+		if not pid.ok or pid.value < 1 or pid.value > MAX_PERSON_ID:
+			return "Lift car %d has an invalid transfer state." % lift_id
+		car.batch.append(pid.value)
+	for i in car.capacity:
+		var pid := JsonInt.to_int(a[12][i])
+		if not pid.ok or pid.value < 0 or pid.value > MAX_PERSON_ID:
+			return "Lift car %d has an invalid transfer state." % lift_id
+		car.slots[i] = pid.value
 	return true

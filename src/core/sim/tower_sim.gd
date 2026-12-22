@@ -44,6 +44,9 @@ class Tenancy:
 	## Let: the tick since which the unit could not be reached (-1 = reachable).
 	var cut_off_since: int = -1
 
+## Instrumentation only (never saved, no effect on play): one person crossed a lift car's doors.
+signal transferred(person_id: int, car_id: int, floor: int, boarded: bool, tick: int)
+
 var state: TowerState
 var rules: GameRules
 var network: TransportNetwork
@@ -160,10 +163,14 @@ func tick() -> void:
 		var before := arrived.size()
 		var boarded_before := boarded.size()
 		cars[lid].tick(people, t, arrived, boarded)
+		var f := cars[lid].floor_index()
 		for i in range(before, arrived.size()):
-			_alight(arrived[i], cars[lid])
+			var p := arrived[i]
+			_alight(p, cars[lid])
+			transferred.emit(p.id, lid, f, false, t)
 		for i in range(boarded_before, boarded.size()):
 			_board(boarded[i])
+			transferred.emit(boarded[i].id, lid, f, true, t)
 
 
 func run(ticks: int) -> void:
@@ -513,6 +520,11 @@ func _resize_car(car: LiftCar, r: RoomInstance) -> void:
 	else:
 		car.pos = (f - car.bottom) * car.steps_per_floor
 		car.door = LiftCar.Door.CLOSED
+		# The stop is over: nobody is mid-transfer any more (P2-DESIGN 7.2).
+		car.batch.clear()
+		car.crossing = 0
+		car.step = 0
+		car.stop_dir = 0
 	for pid: int in car.passengers:
 		var p: Person = people[pid]
 		var leg := p.current_leg()
@@ -530,6 +542,19 @@ func _resize_car(car: LiftCar, r: RoomInstance) -> void:
 		if not car.serves(wf):
 			car.waiting.erase(wf)
 	car.rebuild_cache(people)
+	# Car still stopped at a served floor: drop batch entries that are no longer valid (a rider
+	# whose destination changed, a queued person no longer here); the rest continue.
+	if not car.batch.is_empty():
+		var here := car.floor_index()
+		var q: Array = car.waiting.get(here, [])
+		var kept: Array[int] = []
+		for pid: int in car.batch:
+			if car.passengers.has(pid):
+				if car.people_dest_cache.get(pid, LiftCar.NO_FLOOR) == here:
+					kept.append(pid)
+			elif q.has(pid):
+				kept.append(pid)
+		car.batch = kept
 
 
 func _remove_car(car: LiftCar) -> void:
@@ -815,7 +840,8 @@ func snapshot() -> Dictionary:
 		floors.sort()
 		for f: int in floors:
 			w.append([f, c.waiting[f].duplicate()])
-		cs.append([c.lift_id, c.pos, c.dir, int(c.door), c.timer, c.held, c.passengers.duplicate(), w])
+		cs.append([c.lift_id, c.pos, c.dir, int(c.door), c.timer, c.held, c.passengers.duplicate(), w,
+			c.step, c.crossing, c.stop_dir, c.batch.duplicate(), c.slots.duplicate()])
 	var ts: Array = []
 	var tids: Array[int] = []
 	tids.assign(tenancy.keys())
@@ -865,6 +891,9 @@ func verify() -> PackedStringArray:
 			out.append("Car %d is outside its shaft." % lid)
 		if car.passengers.size() > car.capacity:
 			out.append("Car %d is over capacity." % lid)
+		var tp := car.transfer_problem(people)
+		if tp != "":
+			out.append("Car %d %s." % [lid, tp])
 		for pid: int in car.passengers:
 			placed[pid] = placed.get(pid, 0) + 1
 			var p: Person = people.get(pid)

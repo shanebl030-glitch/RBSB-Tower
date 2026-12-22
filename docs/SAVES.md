@@ -23,7 +23,7 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
 
 ## Format and safety
 
-- UTF-8 JSON with `format`, `schema_version` (currently **5**), `game_version`, `saved_at_unix`, the
+- UTF-8 JSON with `format`, `schema_version` (currently **6**), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the
   plot, the game clock, and lifetime operating income/expenses to the ledger). **3** = adds an optional
@@ -37,6 +37,9 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   counted at boarding (schema 4 waits included the ride), ride and whole-trip times, re-planned and
   abandoned trips, and a `wait_basis` for each day: *measured*, *legacy* (closed before schema 5) or
   *partial* (the day an older save was upgraded).
+  **6** (P2) = each lift car also records its transfer state: the `step` of the person crossing its
+  doors, who is `crossing`, the stop direction, the committed batch still to get off and on, and
+  each rider's slot in the car.
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).
@@ -62,7 +65,12 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
     the new figures as -1 (not recorded);
   - today's ride-inclusive wait figures are dropped and today is marked *partial*; its trip and
     move-in counts are kept.
-  Schema 3 saves pass through 3 → 4 → 5.
+  **5 → 6** verifies the schema-5 checksum, then gives every car the transfer state. Schema 5 moved
+  everyone at a stop in one tick, so nobody was ever mid-transfer: step 0, nobody crossing, an empty
+  batch, slots filled in passenger order. A car with its doors open carries on in its dwell,
+  admitting late arrivals until the hold limit, as before (its old timer, which included the transfer
+  time, is limited to the dwell).
+  Schema 3 saves pass through 3 → 4 → 5 → 6.
 - **The people and lifts are validated as strictly as the rooms:** each person must belong to an existing
   room that fits who they are, each room must have exactly its number of residents or staff, every route
   must be a connected chain over stairs and lifts that exist, every queue and passenger list must agree with

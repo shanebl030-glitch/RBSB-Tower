@@ -136,8 +136,9 @@ func test_car_capacity_leaves_people_and_comes_back() -> void:
 		people[p.id] = p
 		car.add_waiting(p)
 	var log: Array = []
-	# Board 16 (dwell + 16 transfers), close, 8 floors, open: the first 16 are delivered.
-	var first := LiftCar.DOOR_TICKS * 3 + LiftCar.DWELL_TICKS + 16 * LiftCar.TRANSFER_TICKS + 8 * 2 + 5
+	# Board 16 (16 transfers + dwell), close, 8 floors, open, 16 get off one at a time (P2):
+	# the first 16 are delivered.
+	var first := LiftCar.DOOR_TICKS * 3 + LiftCar.DWELL_TICKS + 32 * LiftCar.TRANSFER_TICKS + 8 * 2 + 5
 	_run_car(car, people, first, log)
 	check_eq(log.size(), 16, "first trip carries exactly the capacity")
 	_run_car(car, people, 600, log)

@@ -1,6 +1,7 @@
 # P2 design: truthful lift boarding, alighting and rider counts
 
-Status: **draft, revised after James's review (7938678641)**. Nothing here is implemented yet.
+Status: **cleared by James (7940961896); being implemented.** The simulation and schema 6 (sections 2,
+7.1–7.4) are implemented; drawing (section 3, 7.2 painters) is next.
 Section 7 is now the deciding text wherever it is more specific than sections 2–3.
 Written on top of P1 (commit 1cc7c74). Art stays provisional; P2 is about the simulation being shown
 truthfully, not about the final look.

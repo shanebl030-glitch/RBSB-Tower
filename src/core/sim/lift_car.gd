@@ -7,9 +7,11 @@ extends RefCounted
 enum Door { CLOSED, OPENING, OPEN, CLOSING }
 
 const DOOR_TICKS := 9
-## Minimum time the doors stay open, plus one tick per person getting on or off.
+## Doors stay open this long after the last person has crossed (P2: transfers come first).
 const DWELL_TICKS := 15
-const TRANSFER_TICKS := 3
+## Ticks one person takes to cross the doors. People cross one at a time (P2), so two people
+## leaving one after another are this many x-units apart (12.8 px at 1 unit per tick).
+const TRANSFER_TICKS := 4
 ## Doors never stay open longer than this for late arrivals (they wait for the next stop).
 const MAX_HOLD_TICKS := 90
 ## "No request anywhere", from _nearest_request. Outside every possible floor index (basements
@@ -34,6 +36,20 @@ var waiting: Dictionary[int, Array] = {}
 ## Destination floor of each passenger (kept in step with `passengers`).
 var people_dest_cache: Dictionary[int, int] = {}
 
+# --- P2: one person through the doors at a time (all saved; see docs/P2-DESIGN.md section 7) ---
+## Ticks left of the current transfer (0 = nobody crossing). Only above 0 while the doors are open.
+var step: int = 0
+## The person crossing the doors now (0 = nobody): just got off (now walking) or just got on.
+var crossing: int = 0
+## Direction decided once when the doors finish opening; 0 whenever the doors are not open.
+var stop_dir: int = 0
+## Committed batch, fixed when the doors finish opening: exits (in boarding order), then
+## boarders (in queue order) up to the room left. Served front first.
+var batch: Array[int] = []
+## One entry per place in the car: a passenger id or 0. Boarders take the lowest free slot and
+## nobody moves when someone leaves (stable drawing; no effect on behaviour).
+var slots: Array[int] = []
+
 
 func _init(p_lift_id: int, p_bottom: int, p_top: int, p_capacity: int, p_steps: int) -> void:
 	lift_id = p_lift_id
@@ -41,6 +57,8 @@ func _init(p_lift_id: int, p_bottom: int, p_top: int, p_capacity: int, p_steps: 
 	top = p_top
 	capacity = p_capacity
 	steps_per_floor = p_steps
+	slots.resize(capacity)
+	slots.fill(0)
 
 
 func at_floor() -> bool:
@@ -82,8 +100,15 @@ func rebuild_cache(people: Dictionary) -> void:
 
 
 func remove_person(person_id: int) -> void:
+	# Someone who just got off keeps "crossing" until their transfer ends, even if they re-plan
+	# (the next person still waits their turn); a boarder taken out of the car stops crossing.
+	if crossing == person_id and passengers.has(person_id):
+		crossing = 0
+		step = 0
 	passengers.erase(person_id)
 	people_dest_cache.erase(person_id)
+	_free_slot(person_id)
+	batch.erase(person_id)
 	for f: int in waiting.keys():
 		waiting[f].erase(person_id)
 		if waiting[f].is_empty():
@@ -101,20 +126,24 @@ func tick(people: Dictionary, now: int, arrived: Array[Person], boarded: Array[P
 			if timer <= 0:
 				door = Door.OPEN
 				held = 0
-				timer = DWELL_TICKS + _transfer(people, now, arrived, boarded) * TRANSFER_TICKS
+				timer = DWELL_TICKS
+				_commit_batch(people)
+				_serve(people, now, arrived, boarded)
 		Door.OPEN:
-			timer -= 1
 			held += 1
-			if timer <= 0:
-				# Late arrivals going our way board while there is room (bounded hold time).
-				var more := 0
-				if held < MAX_HOLD_TICKS:
-					more = _transfer(people, now, arrived, boarded)
-				if more > 0:
-					timer = more * TRANSFER_TICKS
-				else:
+			var was_crossing := step > 0
+			if was_crossing:
+				step -= 1
+				if step == 0:
+					crossing = 0
+			# The next person starts as the previous one finishes; the dwell counts only full
+			# ticks with nobody crossing.
+			if step == 0 and not _serve(people, now, arrived, boarded) and not was_crossing:
+				timer -= 1
+				if timer <= 0:
 					door = Door.CLOSING
 					timer = DOOR_TICKS
+					stop_dir = 0
 		Door.CLOSING:
 			timer -= 1
 			if timer <= 0:
@@ -225,40 +254,144 @@ func _nearest_request(people: Dictionary, f: int) -> int:
 	return best
 
 
-## Doors open at floor_index(): everyone for this floor gets off, then people going our way
-## get on in arrival order while there is room. Returns the number of transfers.
-func _transfer(people: Dictionary, now: int, arrived: Array[Person], boarded: Array[Person]) -> int:
+## Fixes the stop's batch when the doors finish opening (P2-DESIGN 7.1): everyone for this
+## floor (boarding order), then the stop direction (decided once), then queue members going
+## that way, in queue order, up to the room left once the exits are off.
+func _commit_batch(people: Dictionary) -> void:
 	var f := floor_index()
-	var moved := 0
-	for pid: int in passengers.duplicate():
-		var p: Person = people[pid]
-		if p.current_leg().to_floor == f:
-			passengers.erase(pid)
-			people_dest_cache.erase(pid)
-			arrived.append(p)
-			moved += 1
+	batch.clear()
+	var staying := 0
+	for pid: int in passengers:
+		if people_dest_cache.get(pid, f) == f:
+			batch.append(pid)
+		else:
+			staying += 1
 	# With nothing left ahead, take people the other way instead of leaving them behind.
-	if passengers.is_empty() and not _requests_beyond(f, dir):
+	if staying == 0 and not _requests_beyond(f, dir):
 		var d := _first_waiting_direction(people, f)
 		if d != 0:
 			dir = d
-	var q: Array = waiting.get(f, [])
-	var kept: Array = []
-	for pid: int in q:
-		var p: Person = people[pid]
-		if passengers.size() < capacity and (p.lift_direction() == dir or dir == 0):
-			if dir == 0:
-				dir = p.lift_direction()
-			passengers.append(pid)
-			people_dest_cache[pid] = p.current_leg().to_floor
-			p.state = Person.State.RIDING
-			p.boarded_at = now
-			boarded.append(p)
-			moved += 1
-		else:
-			kept.append(pid)
-	if kept.is_empty():
-		waiting.erase(f)
+	if dir == 0:
+		dir = _first_waiting_direction(people, f)
+	stop_dir = dir if dir != 0 else 1
+	var room := capacity - staying
+	for pid: int in waiting.get(f, []):
+		if room <= 0:
+			break
+		if (people[pid] as Person).lift_direction() == stop_dir:
+			batch.append(pid)
+			room -= 1
+
+
+## Starts the next transfer, if any: the batch front, or (batch done) one late arrival going the
+## stop direction while there is room and the hold limit allows. Returns true if someone moved.
+func _serve(people: Dictionary, now: int, arrived: Array[Person], boarded: Array[Person]) -> bool:
+	var f := floor_index()
+	var pid := 0
+	if not batch.is_empty():
+		pid = batch.pop_front()
+	elif held < MAX_HOLD_TICKS and passengers.size() < capacity:
+		for qid: int in waiting.get(f, []):
+			if (people[qid] as Person).lift_direction() == stop_dir:
+				pid = qid
+				break
+	if pid == 0:
+		return false
+	if passengers.has(pid):
+		passengers.erase(pid)
+		people_dest_cache.erase(pid)
+		_free_slot(pid)
+		arrived.append(people[pid])
 	else:
-		waiting[f] = kept
-	return moved
+		var p: Person = people[pid]
+		var q: Array = waiting.get(f, [])
+		q.erase(pid)
+		if q.is_empty():
+			waiting.erase(f)
+		passengers.append(pid)
+		people_dest_cache[pid] = p.current_leg().to_floor
+		slots[slots.find(0)] = pid
+		p.state = Person.State.RIDING
+		p.boarded_at = now
+		boarded.append(p)
+	crossing = pid
+	step = TRANSFER_TICKS
+	timer = DWELL_TICKS # the dwell runs after the last transfer
+	return true
+
+
+func _free_slot(pid: int) -> void:
+	var i := slots.find(pid)
+	if i >= 0:
+		slots[i] = 0
+
+
+## Fills empty slots with passengers missing from them, in passenger order (used for saves
+## made before slots existed).
+func assign_missing_slots() -> void:
+	for pid: int in passengers:
+		if not slots.has(pid):
+			slots[slots.find(0)] = pid
+
+
+## Checks the P2 transfer state against the rest of the car (P2-DESIGN 7.3). Returns "" when
+## consistent, else a description of the first problem. Used by TowerSim.verify() and loading.
+func transfer_problem(people: Dictionary) -> String:
+	if slots.size() != capacity:
+		return "has %d slots for a capacity of %d" % [slots.size(), capacity]
+	var in_slots: Dictionary[int, bool] = {}
+	for v: int in slots:
+		if v != 0:
+			if in_slots.has(v) or not passengers.has(v):
+				return "has an invalid slot entry"
+			in_slots[v] = true
+	if in_slots.size() != passengers.size():
+		return "has a passenger without a slot"
+	if step < 0 or step > TRANSFER_TICKS:
+		return "has an invalid transfer step"
+	if (step > 0) != (crossing != 0):
+		return "has a transfer step without a person crossing"
+	if step > 0 and door != Door.OPEN:
+		return "has someone crossing closed doors"
+	if stop_dir < -1 or stop_dir > 1 or (stop_dir != 0) != (door == Door.OPEN):
+		return "has an invalid stop direction"
+	if door == Door.OPEN and dir != 0 and dir != stop_dir:
+		return "has a stop direction that differs from its direction"
+	if crossing != 0 and not passengers.has(crossing):
+		# Just got off: must be neither aboard nor queued for this car.
+		for wf: int in waiting:
+			if waiting[wf].has(crossing):
+				return "has someone crossing who is queued"
+	if batch.is_empty():
+		return ""
+	if door != Door.OPEN or not at_floor():
+		return "has a batch with the doors not open"
+	var f := floor_index()
+	var seen: Dictionary[int, bool] = {}
+	var exits_done := false
+	var last_exit := -1
+	var boarders := 0
+	var q: Array = waiting.get(f, [])
+	var last_q := -1
+	for pid: int in batch:
+		if seen.has(pid) or pid == crossing:
+			return "has a duplicated batch entry"
+		seen[pid] = true
+		if passengers.has(pid):
+			var at := passengers.find(pid)
+			if exits_done or people_dest_cache.get(pid, NO_FLOOR) != f or at < last_exit:
+				return "has an invalid exit in its batch"
+			last_exit = at
+		else:
+			exits_done = true
+			var qi := q.find(pid)
+			var p: Person = people.get(pid)
+			if qi < 0 or qi < last_q or p == null or p.lift_direction() != stop_dir:
+				return "has an invalid boarder in its batch"
+			last_q = qi
+			boarders += 1
+	var staying := passengers.size() - (seen.size() - boarders)
+	if staying + boarders > capacity:
+		return "has more boarders in its batch than room"
+	return ""
+

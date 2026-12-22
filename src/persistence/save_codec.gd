@@ -31,7 +31,7 @@ class_name SaveCodec
 extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
-const SCHEMA_VERSION := 5
+const SCHEMA_VERSION := 6
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -40,7 +40,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5}
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6}
 
 
 class DecodeResult:
@@ -317,6 +317,58 @@ static func _migrate_4_to_5(doc: Dictionary, _rules: GameRules) -> Variant:
 		for k: String in DayBook.LEGACY_UNKNOWN_KEYS:
 			report[k] = -1
 		report["wait_basis"] = DayBook.WAIT_LEGACY
+	upgraded["checksum"] = checksum(st)
+	return upgraded
+
+
+## Schema 5 -> 6 (P2): verify the v5 checksum, then give every lift car the transfer state.
+## Schema 5 moved everyone at a stop in one tick, so no car was ever mid-transfer: step 0,
+## nobody crossing, an empty batch. A car with open doors carries on as a stop whose batch is
+## finished (in its dwell, admitting late arrivals until the hold limit, as before); its old
+## timer also counted the transfers, so it is limited to the dwell. Slots are filled in
+## passenger order. Room types are looked up to size the slots; nothing else is invented.
+static func _migrate_5_to_6(doc: Dictionary, rules: GameRules) -> Variant:
+	var old_state: Variant = doc.get("state", null)
+	if typeof(old_state) != TYPE_DICTIONARY or typeof(doc.get("checksum", null)) != TYPE_STRING:
+		return "The save file has no game state."
+	if checksum(old_state) != String(doc["checksum"]):
+		return "The save file failed its integrity check (it was modified or corrupted)."
+	var upgraded: Dictionary = doc.duplicate(true)
+	var st: Dictionary = upgraded["state"]
+	var sim: Variant = st.get("sim", null)
+	if sim == null:
+		return upgraded
+	var bad := "The save file has an invalid structure for its format version."
+	if typeof(sim) != TYPE_DICTIONARY or typeof((sim as Dictionary).get("cars", null)) != TYPE_ARRAY \
+			or typeof(st.get("rooms", null)) != TYPE_ARRAY:
+		return bad
+	var capacity_of: Dictionary[int, int] = {}
+	for room: Variant in st["rooms"]:
+		if typeof(room) != TYPE_DICTIONARY:
+			return bad
+		var rid := JsonInt.to_int((room as Dictionary).get("id", null))
+		var type_id: Variant = (room as Dictionary).get("type", null)
+		if rid.ok and typeof(type_id) == TYPE_STRING and rules.has_type(type_id):
+			capacity_of[rid.value] = rules.get_type(type_id).car_capacity
+	for car: Variant in sim["cars"]:
+		if typeof(car) != TYPE_ARRAY or (car as Array).size() != 8 or typeof(car[6]) != TYPE_ARRAY:
+			return bad
+		var a: Array = car
+		var lid := JsonInt.to_int(a[0])
+		var dir := JsonInt.to_int(a[2])
+		var door := JsonInt.to_int(a[3])
+		var timer := JsonInt.to_int(a[4])
+		if not (lid.ok and dir.ok and door.ok and timer.ok) or capacity_of.get(lid.value, 0) < 1 \
+				or (a[6] as Array).size() > capacity_of[lid.value]:
+			return bad
+		var open := door.value == int(LiftCar.Door.OPEN)
+		if open:
+			a[4] = clampi(timer.value, 1, LiftCar.DWELL_TICKS)
+		var stop_dir := (dir.value if dir.value != 0 else 1) if open else 0
+		var slots: Array = (a[6] as Array).duplicate()
+		while slots.size() < capacity_of[lid.value]:
+			slots.append(0)
+		a.append_array([0, 0, stop_dir, [], slots])
 	upgraded["checksum"] = checksum(st)
 	return upgraded
 

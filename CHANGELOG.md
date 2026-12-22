@@ -7,6 +7,31 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Changed (P2, part 1: one person through the lift doors at a time)
+- People get on and off a lift car **one at a time**, every 4 s (was all at once). Each car fixes a
+  batch when its doors open: everyone getting off first, in boarding order, then the people waiting
+  for the stop's direction, in arrival order, up to the room left. Latecomers board only after the
+  batch, while there is room and the doors have been open under 90 s, so no stop stays open longer
+  than 90 + 33 × 4 + 15 s.
+- People leaving one stop now walk away at least 4 x-units apart. Before, several often overlapped
+  as one figure.
+- Each wait and ride is timed to that person's own crossing tick.
+- Riders keep a stable slot in the car, for drawing (next part).
+- R2 tower, day 1 (fresh, no staging), before (4827bc4) → after:
+  - trips 07–10: 48 → 48; trips 16–19: 147 → 146 (−0.7 %);
+  - average wait 50 → 57 s, ride 73 → 78 s, trip 224 → 237 s;
+  - closest same-direction walkers from one stop: 0 → 4 x-units.
+- Save **schema 6**: each car's transfer state (step, crossing, stop direction, batch, slots) is
+  saved and strictly validated. Schema 5 saves upgrade with nobody mid-transfer.
+- `TowerSim.transferred` signal (instrumentation only, never saved).
+- Tests:
+  - `tests/unit/test_lift_transfers.gd` (13 tests): one at a time, off before on, capacity,
+    mixed destinations, late arrivals, the hold limit, adversarial arrivals with first-come-first-
+    served fairness, slots, crossing/step rules, all-day walking gaps, shaft edits mid-transfer,
+    the midnight boarding;
+  - in `test_sim_save.gd`: saves on every tick of a whole stop, 13 transfer-state tamper cases,
+    and the schema 5 upgrade in every door state.
+
 ### Added (asset licensing gate, owner follow-up on PR #3)
 - `data/asset_inventory.json`: every media file in the repository, with its SHA-256, origin, author,
   source, licence, edits and owner QA status. It also lists the engine components (Godot, MIT; Open

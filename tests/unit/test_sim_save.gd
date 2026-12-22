@@ -399,6 +399,13 @@ func test_schema_3_save_with_people_upgrades_with_every_unit_let() -> void:
 func _strip_schema_5_person_fields(doc: Dictionary) -> void:
 	for person: Array in doc["state"]["sim"]["people"]:
 		person.resize(12)
+	_strip_schema_6_car_fields(doc)
+
+
+## Cars as schema 5 and earlier wrote them: 8 fields, no transfer state.
+func _strip_schema_6_car_fields(doc: Dictionary) -> void:
+	for car: Array in doc["state"]["sim"]["cars"]:
+		car.resize(8)
 
 
 func _old_person_fields(people: Array) -> Array:
@@ -654,3 +661,146 @@ func test_riders_put_down_early_by_a_shortened_shaft_never_count_as_arrived() ->
 	var problems := sim.verify()
 	check(problems.is_empty(), "consistent: %s" % (problems[0] if not problems.is_empty() else ""))
 	check(not sim.unreachable_rooms.is_empty(), "the top floor's offices are reported unreachable")
+
+
+# --- P2: transfer state (schema 6) -------------------------------------------------------------
+
+## True when some car is mid-transfer at a stop with more of its batch still to come.
+func _mid_transfer(s: TowerSim) -> bool:
+	for car: LiftCar in s.cars.values():
+		if car.step > 0 and car.batch.size() >= 2 and car.passengers.size() >= 2:
+			return true
+	return false
+
+
+## P2-DESIGN 4.8: save and load on every tick of a whole stop where riders get off and people get
+## on, from the doors opening until they have closed again; every reload restores exactly and
+## matches the uninterrupted game ten minutes later.
+func test_saves_on_every_tick_of_a_whole_p2_stop_carry_on_identically() -> void:
+	_busy_tower()
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var busy_stop := func(s: TowerSim) -> bool:
+		for car: LiftCar in s.cars.values():
+			if car.door != LiftCar.Door.OPENING or car.timer != 1:
+				continue
+			var off := 0
+			for pid: int in car.passengers:
+				if s.people[pid].current_leg().to_floor == car.floor_index():
+					off += 1
+			if off >= 2 and car.waiting.get(car.floor_index(), []).size() >= 2:
+				return true
+		return false
+	if not _run_until(sim, busy_stop, "a car about to open with 2+ getting off and 2+ waiting"):
+		return
+	var car: LiftCar = null
+	for c: LiftCar in sim.cars.values():
+		if c.door == LiftCar.Door.OPENING:
+			car = c
+	var ticks := 0
+	var saw_step := false
+	var on := 0
+	var off := 0
+	while ticks < 400:
+		var before := [sim.book.waits, sim.book.rides]
+		var text := SaveCodec.encode(state, 1, sim)
+		var result := SaveCodec.decode(text, rules)
+		if not result.ok:
+			fail("tick %d: did not load: %s" % [ticks, result.error])
+			return
+		if _snap(result.sim) != _snap(sim):
+			fail("tick %d: did not restore exactly" % ticks)
+			return
+		var ref: TowerSim = SaveCodec.decode(text, rules).sim
+		result.sim.run(600)
+		ref.run(600)
+		if _snap(result.sim) != _snap(ref):
+			fail("tick %d: a reload diverged from the uninterrupted game" % ticks)
+			return
+		saw_step = saw_step or car.step > 0
+		sim.tick()
+		on += sim.book.waits - int(before[0])
+		off += sim.book.rides - int(before[1])
+		ticks += 1
+		if car.door == LiftCar.Door.CLOSED:
+			break
+	check(saw_step, "saves were made mid-transfer")
+	check(on >= 2 and off >= 2, "the stop saw boardings (%d) and exits (%d)" % [on, off])
+	check(car.door == LiftCar.Door.CLOSED, "covered the whole stop (%d ticks)" % ticks)
+
+
+func test_tampered_transfer_state_is_rejected() -> void:
+	var text := _saved_rush(_mid_transfer)
+	var with_car := func(change: Callable) -> Callable:
+		return func(st: Dictionary) -> void:
+			for c: Array in st["sim"]["cars"]:
+				if int(c[8]) > 0 and (c[11] as Array).size() >= 2:
+					change.call(c)
+					return
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[8] = LiftCar.TRANSFER_TICKS + 1)),
+		"a transfer step beyond the transfer time", "transfer")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[9] = 0)),
+		"a transfer step with nobody crossing", "crossing")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[10] = 0)),
+		"open doors without a stop direction", "stop direction")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[10] = -int(c[10]))),
+		"a stop direction against the car's direction", "stop direction")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: (c[11] as Array).append(c[11][0]))),
+		"a duplicated batch entry", "batch")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: (c[11] as Array).append(c[9]))),
+		"the crossing person queued again in the batch", "batch")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: (c[11] as Array).append(999_999))),
+		"a stranger in the batch", "batch")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: (c[11] as Array).reverse())),
+		"a batch out of order (boarders before exits, or queue order broken)")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: (c[12] as Array).pop_back())),
+		"too few slots", "transfer state")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void:
+		var slots: Array = c[12]
+		var i := slots.find(c[6][0])
+		slots[i] = 0)), "a passenger without a slot", "slot")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void:
+		var slots: Array = c[12]
+		slots[slots.find(0)] = c[6][0])), "a passenger in two slots", "slot")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void:
+		var slots: Array = c[12]
+		slots[slots.find(0)] = 999_999)), "a stranger in a slot", "slot")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void:
+		c[3] = LiftCar.Door.CLOSING
+		c[4] = 1)), "someone crossing closing doors")
+
+
+## P2-DESIGN 7.3: a schema-5 car in each door state upgrades to schema 6 (no one mid-transfer,
+## slots in passenger order, an open car in its dwell), passes verify(), and runs on with
+## everybody delivered.
+func test_schema_5_cars_upgrade_in_every_door_state() -> void:
+	var seen: Dictionary[int, bool] = {}
+	for door: int in LiftCar.Door.values():
+		var in_state := func(s: TowerSim) -> bool:
+			for car: LiftCar in s.cars.values():
+				if int(car.door) == door and (not car.passengers.is_empty() or door == LiftCar.Door.CLOSED):
+					return true
+			return false
+		var doc: Dictionary = JSON.parse_string(_saved_rush(in_state))
+		doc["schema_version"] = 5
+		_strip_schema_6_car_fields(doc)
+		doc["checksum"] = SaveCodec.checksum(doc["state"])
+		var result := SaveCodec.decode(JSON.stringify(doc), rules)
+		var name: String = LiftCar.Door.keys()[door]
+		check(result.ok, "%s: a schema-5 save loads: %s" % [name, result.error])
+		if not result.ok:
+			continue
+		var sim := result.sim
+		for c: LiftCar in sim.cars.values():
+			if int(c.door) == door:
+				seen[door] = true
+				check(c.step == 0 and c.crossing == 0 and c.batch.is_empty(), "%s: nobody mid-transfer" % name)
+				check_eq(c.slots.slice(0, c.passengers.size()), c.passengers, "%s: slots in passenger order" % name)
+				check((c.stop_dir != 0) == (c.door == LiftCar.Door.OPEN), "%s: stop direction only with open doors" % name)
+				check(c.timer <= maxi(LiftCar.DWELL_TICKS, LiftCar.DOOR_TICKS), "%s: timer within the dwell" % name)
+		check(sim.verify().is_empty(), "%s: consistent after upgrading: %s" % [name, sim.verify()])
+		for i in 1800:
+			sim.tick()
+		check(sim.verify().is_empty(), "%s: consistent half an hour on: %s" % [name, sim.verify()])
+		check_eq(SaveCodec.decode(SaveCodec.encode(result.state, 1, sim), rules).ok, true, "%s: saves again as schema 6" % name)
+	check_eq(seen.size(), LiftCar.Door.size(), "a car was upgraded in every door state")
