@@ -7,6 +7,29 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Changed (P2, part 2: drawing the lift truthfully)
+- **Every rider is drawn** (was at most 8 of 16), each in a stable slot in three staggered depth
+  rows (6 front, 5 middle, 5 back), so heads stay visible and nobody jumps when someone leaves.
+- **Exactly one painter per person:**
+  - queue: a back lane, slightly raised and shaded, so people walking out pass in front;
+  - a boarder crossing the doors: moves from the head of the queue to their slot over their 4 s;
+  - riders: drawn by the car;
+  - walkers and climbers: the front lane.
+  Someone getting off is a walker from the moment they cross.
+- **Zoomed out** (riders drawn as simple shapes): an exact "×N" count on each car with riders.
+- **Diagnostic overlay** (QA/review aid, labelled on screen, off by default; F3 or `--qa-overlay`):
+  - per car: id, floor, direction, doors, aboard/capacity, getting off, waiting here and per floor;
+  - per person at close zoom: an id > destination tag.
+- New QA scenario `--qa=p2-lift`. It builds a tower from an empty plot with the mouse (no staging),
+  finds the first natural stop where 2+ get off and 2+ get on, films it, logs every door crossing
+  to `p2-transfers.jsonl`, and takes stills of that stop.
+- Tests:
+  - `test_lift_drawing_layout.gd`: 16 slots inside the car, distinct, 6/5/5;
+  - `test_lift_drawing.gd`: through a rush, no one drawn twice, nobody drawn who isn't travelling,
+    and every rider drawn (the car's own count is checked, so a drawing cap would fail);
+  - the zoomed-out badge is exact, with none on an empty car;
+  - pan, zoom and the overlay leave the simulation identical.
+
 ### Changed (P2, part 1: one person through the lift doors at a time)
 - People get on and off a lift car **one at a time**, every 4 s (was all at once). Each car fixes a
   batch when its doors open: everyone getting off first, in boarding order, then the people waiting

@@ -1,7 +1,11 @@
 # P2 design: truthful lift boarding, alighting and rider counts
 
-Status: **cleared by James (7940961896); being implemented.** The simulation and schema 6 (sections 2,
-7.1–7.4) are implemented; drawing (section 3, 7.2 painters) is next.
+Status: **cleared by James (7940961896); implemented, awaiting independent review.** Simulation and
+schema 6 (sections 2, 7.1–7.4) and drawing (section 3, 7.2 painters) are in. One deviation, found while
+capturing evidence:
+- **The count badge (3.2):** the camera's minimum zoom (25 %) and the minimum window (1024×720) mean
+  people are never hidden in play, so a badge shown only "below FAR_ZOOM" would never appear.
+- It is shown instead whenever riders are drawn as simple shapes (below DETAIL_ZOOM), alongside them.
 Section 7 is now the deciding text wherever it is more specific than sections 2–3.
 Written on top of P1 (commit 1cc7c74). Art stays provisional; P2 is about the simulation being shown
 truthfully, not about the final look.

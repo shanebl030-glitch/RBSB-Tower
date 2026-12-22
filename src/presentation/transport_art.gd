@@ -65,6 +65,28 @@ static func draw_lift(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> voi
 
 
 ## Car body inside storey k (fractional while moving): centred, standing on the storey's floor.
+## The car's interior rectangle in the shaft's local coordinates (k = storeys below the top).
+static func car_rect(s: Vector2, k: float) -> Rect2:
+	return _car_rect(s, k)
+
+
+## Rider slots (P2): one place per person, in three staggered depth rows so every head stays
+## visible: slots 0-5 front, 6-10 middle, 11-15 back. Returns Vector3(foot x, foot y, row) in the
+## car's coordinates (the same space as `car`).
+const RIDER_ROWS: Array[int] = [6, 5, 5]
+
+
+static func rider_slot_foot(car: Rect2, slot: int) -> Vector3:
+	var inner := car.size.x - 14.0
+	var x0 := car.position.x + 7.0
+	var floor_y := car.end.y - 3.0
+	if slot < 6:
+		return Vector3(x0 + inner * slot / 5.0, floor_y, 0)
+	if slot < 11:
+		return Vector3(x0 + inner * (slot - 6 + 0.5) / 5.0, floor_y - 2.5, 1)
+	return Vector3(x0 + inner * (0.05 + (slot - 11) * 0.225), floor_y - 5.0, 2)
+
+
 static func _car_rect(s: Vector2, k: float) -> Rect2:
 	var floor_y := (k + 1) * H - SLAB
 	var w := minf(s.x - 30.0, 62.0)
@@ -114,7 +136,9 @@ static func call_panel_rect(s: Vector2, k: int) -> Rect2:
 ## `car_k` is the car's position in storeys from the top (fractional while moving), `open` the
 ## door opening 0..1, `riders` the looks of the people aboard (PeopleArt), `detail` false for a
 ## simplified far-zoom drawing.
-static func draw_car_dynamic(ci: Object, s: Vector2, car_k: float, open: float, riders: Array, detail: bool) -> void:
+## `riders`: [slot, PeopleArt.Look] for every rider to draw (P2: all of them, in their slots).
+## Returns how many riders were drawn.
+static func draw_car_dynamic(ci: Object, s: Vector2, car_k: float, open: float, riders: Array, detail: bool) -> int:
 	var car := _car_rect(s, car_k)
 	var sheave := Vector2(s.x * 0.5, CEIL + 8)
 	# Hoist ropes from the sheave to the crosshead, and the counterweight, which moves the other way.
@@ -135,15 +159,16 @@ static func draw_car_dynamic(ci: Object, s: Vector2, car_k: float, open: float, 
 		ci.draw_line(mirror.position + Vector2(4, 26), mirror.position + Vector2(18, 4), Color(1, 1, 1, 0.25), 2.0)
 		ci.draw_rect(Rect2(car.position.x + 4, car.position.y + 44, car.size.x - 8, 2), Color("b48a4e"))
 	ci.draw_rect(Rect2(car.position.x + 6, car.position.y + 1, car.size.x - 12, 2), Color("fff6dd"))
-	# Passengers, standing on the car floor (two staggered rows when it is busy).
-	var floor_y := car.end.y - 3
-	var shown := mini(riders.size(), 8)
-	for i in shown:
-		var back := i >= 4
-		var slot := i % 4
-		var x := car.position.x + 10 + slot * (car.size.x - 20) / 3.0 + (5.0 if back else 0.0)
-		PeopleArt.draw_person(ci, Vector2(x, floor_y - (2.0 if back else 0.0)), 1.0 if slot % 2 == 0 else -1.0,
-				riders[i], 0.0, false, detail, 0.82 if back else 1.0)
+	# Passengers in their slots: back row first, so the front row stands in front.
+	var drawn := 0
+	for row in [2, 1, 0]:
+		for entry: Array in riders:
+			var f := rider_slot_foot(car, entry[0])
+			if int(f.z) != row:
+				continue
+			var facing := 1.0 if int(entry[0]) % 2 == 0 else -1.0
+			PeopleArt.draw_person(ci, Vector2(f.x, f.y), facing, entry[1], 0.0, false, detail, [1.0, 0.9, 0.8][row])
+			drawn += 1
 	ci.draw_rect(Rect2(car.position.x, car.end.y - 3, car.size.x, 3), Color("6d5a44"))
 	# Doors: two glass-panelled leaves that slide apart from the middle.
 	var half := car.size.x * 0.5
@@ -164,6 +189,7 @@ static func draw_car_dynamic(ci: Object, s: Vector2, car_k: float, open: float, 
 		# Light spilling onto the landing in front of the open car.
 		Paint.glow(ci, Vector2(car.get_center().x, car.end.y + 1), Vector2(car.size.x * 0.6 * open, 3),
 				Color(1.0, 0.9, 0.7, 0.25), 16)
+	return drawn
 
 
 ## Lit floor indicator (current floor and direction) and call lamps on storey k.

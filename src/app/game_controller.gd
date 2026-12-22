@@ -723,6 +723,8 @@ func _handle_key(event: InputEvent) -> void:
 		set_tool(Hud.TOOL_DEMOLISH)
 	elif event.is_action_pressed("open_finances"):
 		open_finances()
+	elif event.is_action_pressed("toggle_diagnostics"):
+		view.sim_layer.diagnostics = not view.sim_layer.diagnostics
 	elif event.is_action_pressed("toggle_grid"):
 		settings.show_grid = not settings.show_grid
 		_apply_settings()

@@ -1,10 +1,11 @@
 ## Automated QA scenarios that run inside the real game build. Activated only by command-line
 ## user arguments (after `--`), never during normal play:
-##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup
+##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup | p2-lift
 ##   --qa-out=<absolute folder>      where reports and screenshots are written
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
 ##                                   (hints = hover-hint matrix: each HUD hint x each follow-up action)
+##   --qa-overlay                    show the labelled diagnostic overlay (lifts and travellers)
 ##   --qa-tag=<text>                 label added to output file names (e.g. the resolution)
 ##   --qa-soak-rooms=<n>             soak: grow and keep a tower of about n rooms using valid,
 ##                                   real-input placements (0 = fully random actions)
@@ -25,6 +26,8 @@ static var current_step: String = "startup"
 var scenario: String = ""
 var out_dir: String = ""
 var tag: String = ""
+## --qa-overlay: the diagnostic overlay is shown for the whole run.
+var overlay: bool = false
 var minutes: float = 30.0
 var seconds: float = 60.0
 var hide_layers: PackedStringArray = PackedStringArray()
@@ -65,10 +68,14 @@ func _ready() -> void:
 			hide_layers = a.trim_prefix("--qa-hide=").split(",", false)
 		elif a.begins_with("--qa-tag="):
 			tag = a.trim_prefix("--qa-tag=")
+		elif a == "--qa-overlay":
+			overlay = true
 	if out_dir.is_empty():
 		out_dir = OS.get_user_data_dir().path_join("qa_out")
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	OS.add_logger(_capture)
+	if overlay:
+		game.view.sim_layer.diagnostics = true
 	_run.call_deferred()
 
 
@@ -91,6 +98,8 @@ func _run() -> void:
 			await _people_movie()
 		"b1-pickup":
 			await _b1_pickup()
+		"p2-lift":
+			await _p2_lift()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -1217,3 +1226,144 @@ class QaErrorLog extends Logger:
 		_e.clear()
 		_m.unlock()
 		return c
+
+
+# --- P2 evidence --------------------------------------------------------------------------------
+
+## Builds one room with the real mouse flow: its tool button, then a click centred on the room.
+func _mouse_build(type_id: String, bay: int, floor_index: int) -> bool:
+	var t := game.rules.get_type(type_id)
+	_press_button(game.hud.tool_buttons[type_id])
+	await _frames(2)
+	_click(_cell_screen(bay + t.width_bays / 2.0, floor_index))
+	await _frames(3)
+	var r := game.state.room_at(bay, floor_index)
+	return r != null and r.type_id == type_id and r.bay == bay and r.floor_index == floor_index
+
+
+## P2-DESIGN 7.5 evidence (run with --write-movie for a clip): a tower built from an empty plot
+## with the mouse through the normal build tools, no stage_full_occupancy. Tenants move in on their
+## own; the run looks ahead (on a copy) for the first natural stop where 2+ get off and 2+ get
+## on, then films the lift close-up at 1x around it, logs every door crossing of the filmed
+## window to p2-transfers.jsonl, and takes stills with and without the diagnostic overlay plus a
+## far-zoom badge still. Writes p2-lift.json (frame numbers, so the clip can be cut exactly).
+func _p2_lift() -> void:
+	await _start_new_game()
+	game.set_speed(SimClock.Speed.PAUSED)
+	_frame_world(27, 3.0, 0.55)
+	await _frames(20)
+	var plan: Array[Array] = [["lobby", 16, 0], ["lobby", 22, 0], ["lobby", 31, 0], ["lobby", 37, 0], ["cafe", 10, 0]]
+	for f in range(1, 7):
+		plan.append(["office", 20, f])
+		plan.append(["apartment", 31, f])
+	var built := 0
+	for p: Array in plan:
+		if await _mouse_build(p[0], p[1], p[2]):
+			built += 1
+		else:
+			_failures.append("Mouse build failed: %s at bay %d floor %d" % p)
+	# The shaft: press on the ground floor, drag up to floor 6, release (bays 28-30).
+	_press_button(game.hud.tool_buttons["lift"])
+	await _frames(2)
+	_hw_mouse(_cell_screen(29.5, 0))
+	_hw_mouse(_cell_screen(29.5, 0), true)
+	await _frames(3)
+	_hw_mouse(_cell_screen(29.5, 6))
+	await _frames(10)
+	_hw_mouse(_cell_screen(29.5, 6), false)
+	await _frames(5)
+	var lift := game.state.room_at(28, 3)
+	_expect(lift != null and lift.type_id == "lift" and lift.floor_index == 0 and lift.height == 7, "Mouse drag built the lift G-6")
+	_expect(built == plan.size(), "Every room built by mouse (%d of %d)" % [built, plan.size()])
+	_key(KEY_ESCAPE)
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	if lift == null:
+		return
+	# Tenants move in by themselves; run into day 3 so offices and flats are let.
+	game.run_ticks(maxi(game.sim.day_start(3) + 7 * 3600 + 1800 - game.state.clock.seconds, 0))
+	var lets := game.sim.units_let()
+	# Look ahead on a copy for the first natural busy stop (deterministic: the game repeats it).
+	var copy := SaveCodec.decode(SaveCodec.encode(game.state, 1, game.sim), game.rules)
+	var stop_at := -1
+	var stop_floor := 0
+	if copy.ok:
+		var ccar: LiftCar = copy.sim.cars[lift.id]
+		for i in 3 * 86400:
+			copy.sim.tick()
+			if ccar.door == LiftCar.Door.OPENING and ccar.timer == 1:
+				var off := 0
+				for pid: int in ccar.passengers:
+					if copy.sim.people[pid].current_leg().to_floor == ccar.floor_index():
+						off += 1
+				if off >= 2 and ccar.waiting.get(ccar.floor_index(), []).size() >= 2:
+					stop_at = copy.sim.now() + 1
+					stop_floor = ccar.floor_index()
+					break
+	_expect(stop_at > 0, "A natural stop with 2+ getting off and 2+ getting on occurred (units let: %d)" % lets)
+	if stop_at < 0:
+		return
+	game.run_ticks(stop_at - 45 - game.state.clock.seconds)
+	# Saved here so the stills can be taken at the very same stop after filming it.
+	_expect(game.save_to_slot(3), "Saved before the stop")
+	var log: Array[String] = []
+	var car: LiftCar = game.sim.cars[lift.id]
+	var on_transfer := func(pid: int, car_id: int, fl: int, boarded: bool, t: int) -> void:
+		var p: Person = game.sim.people.get(pid)
+		var dest := p.current_leg().to_floor if p != null and p.current_leg() != null else -99
+		log.append(JSON.stringify({"tick": t, "clock": "%02d:%02d:%02d" % [(t / 3600) % 24, (t / 60) % 60, t % 60],
+			"person": pid, "car": car_id, "floor": fl, "event": "on" if boarded else "off", "dest_after": dest,
+			"aboard_after": car.passengers.size(), "capacity": car.capacity, "waiting_here_after": car.waiting.get(fl, []).size()}))
+	game.sim.transferred.connect(on_transfer)
+	_frame_world(29.5, stop_floor + 0.55, 2.3)
+	_move(Vector2(5, 5))
+	var clip_start_frame := Engine.get_frames_drawn()
+	var clip_start_tick := game.state.clock.seconds
+	game.set_speed(SimClock.Speed.NORMAL)
+	var film := seconds if seconds > 0.0 else 8.0
+	await _frames(int(film * 30))
+	game.set_speed(SimClock.Speed.PAUSED)
+	var clip_end_frame := Engine.get_frames_drawn()
+	var clip_end_tick := game.state.clock.seconds
+	game.sim.transferred.disconnect(on_transfer)
+	# Stills of the same stop: reload the save made before it, then pause at its moments.
+	_expect(game.load_from_slot(3), "Reloaded the save made before the stop")
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	car = game.sim.cars[lift.id]
+	_frame_world(29.5, stop_floor + 0.55, 2.3)
+	_move(Vector2(5, 5))
+	var shots := [[stop_at + 2, "p2-stop-1-first-exit"], [stop_at + 6, "p2-stop-2-second-exit"],
+		[stop_at + 10, "p2-stop-3-first-boarding"]]
+	for sh: Array in shots:
+		game.run_ticks(maxi(int(sh[0]) - game.state.clock.seconds, 0))
+		game.view.sim_layer.alpha = 0.5
+		await _frames(5)
+		await _shot(sh[1])
+	game.view.sim_layer.diagnostics = true
+	await _frames(3)
+	await _shot("p2-stop-3-first-boarding-overlay")
+	game.view.sim_layer.diagnostics = false
+	_frame_block()
+	await _frames(5)
+	await _shot("p2-block")
+	# Far zoom on the same stop once the boarders are aboard: the exact "×N" count on the car.
+	game.run_ticks(maxi(stop_at + 20 - game.state.clock.seconds, 0))
+	game.camera.set_zoom_level(0.01) # the camera's minimum, as far out as the player can go
+	game.camera.position = Vector2(29 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.0)
+	await _frames(40)
+	var badge := game.view.sim_layer.badge_total
+	await _shot("p2-zoomed-out-badge")
+	_expect(car.passengers.size() >= 1, "Riders aboard for the far-zoom still (%d)" % car.passengers.size())
+	_expect(badge == car.passengers.size(), "Far-zoom badge shows %d, car carries %d" % [badge, car.passengers.size()])
+	var f := FileAccess.open(out_dir.path_join("p2-transfers%s.jsonl" % _suffix()), FileAccess.WRITE)
+	if f != null:
+		f.store_string("\n".join(log) + "\n")
+		f.close()
+	_write_json("p2-lift%s.json" % _suffix(), {"commit_note": "see the PR comment for the commit", "built_by_mouse": built,
+		"units_let": lets, "stop_tick": stop_at, "stop_floor": stop_floor, "clip_start_frame": clip_start_frame,
+		"clip_end_frame": clip_end_frame, "clip_start_tick": clip_start_tick, "clip_end_tick": clip_end_tick,
+		"transfers_logged": log.size(), "badge_shown": badge, "verify": Array(game.sim.verify())})
+	_expect(log.size() >= 4, "The filmed stop logged its transfers (%d)" % log.size())
+	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
+

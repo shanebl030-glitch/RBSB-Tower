@@ -28,6 +28,15 @@ var _looks: Dictionary[int, PeopleArt.Look] = {}
 var drawn_people: int = 0
 var drawn_cars: int = 0
 var drawn_vacant: int = 0
+## P2: riders drawn inside cars (close and medium zoom), the sum of the "×N" badges (far zoom),
+## and every person id drawn this frame by any painter (each person must appear at most once).
+var drawn_riders: int = 0
+var badge_total: int = 0
+var drawn_ids: Array[int] = []
+## Diagnostic overlay (QA/review aid, never on by default): per car id, floor, direction, doors,
+## aboard/capacity, getting off and waiting; per person (close zoom) a small id > destination tag.
+var diagnostics: bool = false
+var _tags: Array = [] # [world position, text] gathered while painting, drawn as text after the mesh
 
 ## Vacant units are dimmed so the player can see at a glance what is not yet let (a plain
 ## indicator, not final art).
@@ -44,6 +53,10 @@ func _draw() -> void:
 	drawn_people = 0
 	drawn_cars = 0
 	drawn_vacant = 0
+	drawn_riders = 0
+	badge_total = 0
+	drawn_ids.clear()
+	_tags.clear()
 	if state == null:
 		return
 	var zoom := screen_scale()
@@ -51,11 +64,13 @@ func _draw() -> void:
 	var rec := ArtMesh.new()
 	if sim != null:
 		_paint_vacancy(rec, view)
-	_paint_lifts(rec, view, zoom >= DETAIL_ZOOM)
+	_paint_lifts(rec, view, zoom >= DETAIL_ZOOM, zoom >= FAR_ZOOM, zoom)
 	if sim != null and zoom >= FAR_ZOOM:
 		_paint_people(rec, view, zoom >= DETAIL_ZOOM)
 	_mesh = rec.build()
 	draw_mesh(_mesh, null)
+	if diagnostics:
+		_draw_diagnostics(zoom)
 
 
 ## Window pixels per world pixel (camera zoom times the stretch to the window size).
@@ -121,7 +136,7 @@ func car_view(car: LiftCar) -> Vector2:
 	return Vector2(car.bottom + pos / car.steps_per_floor, open)
 
 
-func _paint_lifts(rec: ArtMesh, view: Rect2, detail: bool) -> void:
+func _paint_lifts(rec: ArtMesh, view: Rect2, detail: bool, people_shown: bool, zoom: float) -> void:
 	for r: RoomInstance in state.rooms():
 		var t := state.rules.get_type(r.type_id)
 		if t == null or not t.is_lift():
@@ -134,16 +149,28 @@ func _paint_lifts(rec: ArtMesh, view: Rect2, detail: bool) -> void:
 		var open := 0.0
 		var dir := 0
 		var riders: Array = []
+		var aboard := 0
 		var calls: Dictionary[int, Vector2i] = {} # floor -> (up, down)
 		if car != null and car.bottom == r.floor_index and car.top == r.top_floor():
 			var v := car_view(car)
 			floor_pos = v.x
 			open = v.y
 			dir = car.dir
-			for pid: int in car.passengers:
-				var p: Person = sim.people.get(pid)
-				if p != null:
-					riders.append(look(p))
+			aboard = car.passengers.size()
+			if people_shown:
+				# Car painter: every rider in their slot, except one still crossing the doors
+				# (drawn by the crossing painter until their transfer ends).
+				for i in car.slots.size():
+					var pid := car.slots[i]
+					if pid == 0 or (pid == car.crossing and car.step > 0):
+						continue
+					var p: Person = sim.people.get(pid)
+					if p != null:
+						riders.append([i, look(p)])
+						drawn_ids.append(pid)
+						if diagnostics and detail:
+							var foot := TransportArt.rider_slot_foot(TransportArt.car_rect(rect.size, float(r.top_floor()) - floor_pos), i)
+							_tags.append([rect.position + Vector2(foot.x, foot.y - 26.0), _tag(p)])
 			for f: int in car.waiting:
 				var c := Vector2i.ZERO
 				for pid: int in car.waiting[f]:
@@ -156,13 +183,83 @@ func _paint_lifts(rec: ArtMesh, view: Rect2, detail: bool) -> void:
 				calls[f] = c
 		var local := _LocalCanvas.new(rec, rect.position)
 		var car_k := float(r.top_floor()) - floor_pos
-		TransportArt.draw_car_dynamic(local, rect.size, car_k, open, riders, detail)
+		drawn_riders += TransportArt.draw_car_dynamic(local, rect.size, car_k, open, riders, detail)
 		drawn_cars += 1
+		# The count shows whenever riders are too small to count by eye: simple shapes (below
+		# DETAIL_ZOOM, reachable at the camera's minimum zoom) or not drawn at all (FAR_ZOOM).
+		if not detail and aboard > 0:
+			_paint_badge(rec, rect.position + TransportArt.car_rect(rect.size, car_k).get_center(), aboard, zoom)
 		if detail:
 			var shown := Floors.label(roundi(floor_pos))
 			for f in range(r.floor_index, r.top_floor() + 1):
 				var c: Vector2i = calls.get(f, Vector2i.ZERO)
 				TransportArt.draw_landing_signals(local, rect.size, r.top_floor() - f, shown, dir, c.x == 1, c.y == 1)
+		if diagnostics and car != null:
+			var cr := TransportArt.car_rect(rect.size, car_k)
+			_tags.append([rect.position + Vector2(cr.position.x, cr.position.y - 12.0), _car_tag(car)])
+
+
+## Below DETAIL_ZOOM (riders are simple shapes, or not drawn below FAR_ZOOM): an exact "×N"
+## count on the car, sized to stay readable.
+func _paint_badge(rec: ArtMesh, centre: Vector2, n: int, zoom: float) -> void:
+	badge_total += n
+	var h := 11.0 / maxf(zoom, 0.01) # digit height: about 11 screen pixels
+	var text := str(n)
+	var w := h * 0.7 + SevenSeg.advance(h) * text.length() + h * 0.4
+	var box := Rect2(centre.x - w * 0.5, centre.y - h * 0.8, w, h * 1.6)
+	rec.draw_rect(box, Color(0.06, 0.08, 0.11, 0.92))
+	rec.draw_rect(box, Color(1.0, 0.78, 0.35, 0.95), false, h * 0.08)
+	var x0 := box.position.x + h * 0.25
+	var y0 := centre.y - h * 0.25
+	var cross := Color(1.0, 0.85, 0.5)
+	rec.draw_line(Vector2(x0, y0), Vector2(x0 + h * 0.45, y0 + h * 0.5), cross, h * 0.12)
+	rec.draw_line(Vector2(x0 + h * 0.45, y0), Vector2(x0, y0 + h * 0.5), cross, h * 0.12)
+	SevenSeg.draw_text(rec, text, Vector2(x0 + h * 0.65, centre.y - h * 0.5), h, cross)
+
+
+func _tag(p: Person) -> String:
+	var leg := p.current_leg()
+	return "%d>%s" % [p.id, Floors.label(leg.to_floor) if leg != null else "-"]
+
+
+func _car_tag(car: LiftCar) -> String:
+	var f := car.floor_index()
+	var off := 0
+	for pid: int in car.passengers:
+		if car.people_dest_cache.get(pid, LiftCar.NO_FLOOR) == f:
+			off += 1
+	var waits: Array[String] = []
+	var floors: Array[int] = []
+	floors.assign(car.waiting.keys())
+	floors.sort()
+	for wf: int in floors:
+		waits.append("%s:%d" % [Floors.label(wf), car.waiting[wf].size()])
+	return "car %d %s %s %s  %d/%d  off %d  wait %d  [%s]" % [car.lift_id, Floors.label(f),
+		["v", "-", "^"][car.dir + 1], LiftCar.Door.keys()[car.door], car.passengers.size(), car.capacity,
+		off, car.waiting.get(f, []).size(), " ".join(waits)]
+
+
+func _draw_diagnostics(zoom: float) -> void:
+	var font := ThemeDB.fallback_font
+	var size := maxi(8, roundi(11.0 / maxf(zoom, 0.01)))
+	var tl := _view_rect().position + Vector2(12, 64) / maxf(zoom, 0.01) # below the HUD's top bar
+	draw_string(font, tl + Vector2(0, size), "DIAGNOSTICS (QA overlay, not a game feature): F3 to hide",
+		HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(1.0, 0.45, 0.35))
+	# Tags of people standing close together are stacked upwards instead of printed on top of
+	# each other.
+	var line := float(size) * 1.05
+	var placed: Array[Rect2] = []
+	for tg: Array in _tags:
+		var pos: Vector2 = tg[0]
+		var box := Rect2(pos - Vector2(0, line), Vector2(font.get_string_size(tg[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, line))
+		var tries := 0
+		while tries < 8 and placed.any(func(o: Rect2) -> bool: return o.intersects(box)):
+			box.position.y -= line
+			tries += 1
+		placed.append(box)
+		pos = box.position + Vector2(0, line)
+		draw_string(font, pos + Vector2(1, 1), tg[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.8))
+		draw_string(font, pos, tg[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(1.0, 0.95, 0.6))
 
 
 # --- people -----------------------------------------------------------------------------------
@@ -209,6 +306,9 @@ func person_view(p: Person, queue_slot: int = 0) -> Variant:
 	return null
 
 
+## Painters (P2-DESIGN 7.2), exactly one per person: queue (back lane, drawn first), crossing
+## (a boarder between the queue and their car slot), walkers and climbers (front lane). Riders
+## are drawn by the car painter; people in rooms or away are not drawn.
 func _paint_people(rec: ArtMesh, view: Rect2, detail: bool) -> void:
 	var slots: Dictionary[int, int] = {}
 	for car: LiftCar in sim.cars.values():
@@ -219,21 +319,69 @@ func _paint_people(rec: ArtMesh, view: Rect2, detail: bool) -> void:
 	var ids: Array[int] = []
 	ids.assign(sim.people.keys())
 	ids.sort() # stable draw order
+	# Queue: the back lane, slightly higher and shaded, so people walking out pass in front.
 	for pid: int in ids:
 		var p: Person = sim.people[pid]
-		if p.state in [Person.State.AWAY, Person.State.IN_ROOM, Person.State.RIDING]:
+		if p.state != Person.State.WAITING:
 			continue
 		var v: Variant = person_view(p, slots.get(pid, 0))
+		if v != null:
+			var pv: Vector3 = v
+			_paint_one(rec, view, p, Vector2(pv.x, pv.y - QUEUE_LANE_RISE), pv.z, false, detail, QUEUE_SHADE)
+	# Boarders crossing the doors: from the head of the queue to their slot in the car.
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		if car.step <= 0 or not car.passengers.has(car.crossing):
+			continue
+		var p: Person = sim.people.get(car.crossing)
+		var r := state.get_room(lid)
+		if p == null or r == null or car.bottom != r.floor_index or car.top != r.top_floor():
+			continue
+		var v := crossing_view(car, r)
+		_paint_one(rec, view, p, Vector2(v.x, v.y), v.z, true, detail, 1.0)
+	# Walkers and climbers: the front lane.
+	for pid: int in ids:
+		var p: Person = sim.people[pid]
+		if not p.state in [Person.State.WALKING, Person.State.ON_STAIRS]:
+			continue
+		var v: Variant = person_view(p)
 		if v == null:
 			continue
 		var pv: Vector3 = v
-		var foot := Vector2(pv.x, pv.y)
-		if not view.has_point(foot):
-			continue
-		var moving := p.state in [Person.State.WALKING, Person.State.ON_STAIRS]
-		var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
-		PeopleArt.draw_person(rec, foot, pv.z, look(p), phase, moving, detail)
-		drawn_people += 1
+		_paint_one(rec, view, p, Vector2(pv.x, pv.y), pv.z, true, detail, 1.0)
+
+
+## Queue figures stand in a back lane: this much higher on screen and slightly shaded.
+const QUEUE_LANE_RISE := 2.0
+const QUEUE_SHADE := 0.86
+
+
+func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: float, moving: bool,
+		detail: bool, shade: float) -> void:
+	if not view.has_point(foot):
+		return
+	var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
+	PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade)
+	drawn_people += 1
+	drawn_ids.append(p.id)
+	if diagnostics and detail:
+		_tags.append([foot + Vector2(-8, -30), _tag(p)])
+
+
+## Where a boarder crossing the doors is drawn: Vector3(world x, feet y, facing). They move from
+## the head of the queue (left of the doors) to their slot in the car over their transfer,
+## progress (TRANSFER_TICKS - step + alpha) / TRANSFER_TICKS (frozen while paused).
+func crossing_view(car: LiftCar, r: RoomInstance) -> Vector3:
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+	var k := clampf((LiftCar.TRANSFER_TICKS - car.step + alpha) / LiftCar.TRANSFER_TICKS, 0.0, 1.0)
+	var f := car.floor_index()
+	var start := Vector2(x_to_world(TransportNetwork.lift_x(r)) - QUEUE_START, floor_surface_y(f) - QUEUE_LANE_RISE)
+	var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor() - f))
+	var slot := car.slots.find(car.crossing)
+	var sf := TransportArt.rider_slot_foot(car_rect, maxi(slot, 0))
+	var end := rect.position + Vector2(sf.x, sf.y)
+	var at := start.lerp(end, k)
+	return Vector3(at.x, at.y, 1.0 if end.x >= start.x else -1.0)
 
 
 ## Forwards drawing calls with an offset, so artwork written in a structure's local

@@ -29,6 +29,8 @@ static func ensure_actions() -> void:
 	_add("tool_demolish", [_key(KEY_X), _key(KEY_DELETE)])
 	_add("open_finances", [_key(KEY_B)])
 	_add("toggle_grid", [_key(KEY_G)])
+	# QA/review aid (P2): the labelled diagnostic overlay of lifts and travellers.
+	_add("toggle_diagnostics", [_key(KEY_F3)])
 	_add("show_help", [_key(KEY_F1)])
 	_add("toggle_pause", [_key(KEY_SPACE), _key(KEY_PAUSE)])
 	_add("speed_up", [_key(KEY_BRACKETRIGHT), _key(KEY_PERIOD)])
