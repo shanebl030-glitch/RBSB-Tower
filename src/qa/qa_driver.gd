@@ -1,6 +1,6 @@
 ## Automated QA scenarios that run inside the real game build. Activated only by command-line
 ## user arguments (after `--`), never during normal play:
-##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup | p2-lift
+##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup | p2-lift | p2-rush
 ##   --qa-out=<absolute folder>      where reports and screenshots are written
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
@@ -100,6 +100,8 @@ func _run() -> void:
 			await _b1_pickup()
 		"p2-lift":
 			await _p2_lift()
+		"p2-rush":
+			await _p2_rush()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -1390,4 +1392,217 @@ func _p2_lift() -> void:
 		"transfers_logged": log.size(), "badge_shown": badge, "zoomed_out_screen_scale": scale, "verify": Array(game.sim.verify())})
 	_expect(log.size() >= 4, "The filmed stop logged its transfers (%d)" % log.size())
 	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
+
+
+## Starts a new game paused in the very frame of the New Game click (see _p2_lift). Returns the
+## clock at that moment, or -1 when the menu has no New Game button.
+func _new_game_paused() -> int:
+	var b: Button = game.modal_host.find_child("NewGameButton", true, false)
+	_expect(b != null, "Main menu has a New Game button")
+	if b == null:
+		return -1
+	_press_button(b)
+	game.set_speed(SimClock.Speed.PAUSED)
+	var start_clock := game.state.clock.seconds
+	await _frames(5)
+	_expect(game.mode == GameController.Mode.PLAYING, "New Game starts play")
+	return start_clock
+
+
+## Builds one room by mouse with the camera centred on it first (so no HUD panel is in the way).
+func _mouse_build_framed(type_id: String, bay: int, floor_index: int, zoom: float) -> bool:
+	var t := game.rules.get_type(type_id)
+	_frame_world(bay + t.width_bays / 2.0, floor_index + 0.5, zoom)
+	await _frames(1)
+	return await _mouse_build(type_id, bay, floor_index)
+
+
+## Drags a lift shaft by mouse from the ground floor to `top` at `bay` (its left bay).
+func _mouse_lift(bay: int, top: int) -> RoomInstance:
+	_press_button(game.hud.tool_buttons["lift"])
+	await _frames(2)
+	_hw_mouse(_cell_screen(bay + 1.5, 0))
+	_hw_mouse(_cell_screen(bay + 1.5, 0), true)
+	await _frames(3)
+	_hw_mouse(_cell_screen(bay + 1.5, top))
+	await _frames(8)
+	_hw_mouse(_cell_screen(bay + 1.5, top), false)
+	await _frames(5)
+	_key(KEY_ESCAPE)
+	await _frames(2)
+	return game.state.room_at(bay, 1)
+
+
+## P2 evidence, rush hour (run with --write-movie for a clip): an office tower of 10 storeys, six
+## offices a floor, two lift shafts, built by mouse from an empty plot; starting capital for the
+## build comes from --qa-capital (default 7,000,000), the rules are otherwise unchanged and
+## nothing is staged. Tenants move in by themselves on day 1. On day 2 the normal 07:30-09:00
+## arrivals overload the lifts; the run looks ahead (on a copy) for the first car to leave the
+## ground floor with all 16 aboard, films both shafts at 1x around it (from 150 s before), logs
+## every door crossing and the cars' state each 5 s, and takes stills of the full car (plain and
+## overlay) and zoomed out. Writes p2-rush.json.
+const RUSH_SHAFTS: Array[int] = [18, 39]
+const RUSH_LOBBIES: Array[int] = [0, 6, 12, 21, 27, 33, 42, 48, 54]
+const RUSH_OFFICES: Array[int] = [0, 8, 21, 29, 42, 50]
+const RUSH_TOP := 10
+
+func _p2_rush() -> void:
+	game.rules.starting_balance = mini(capital if capital > 0 else 7_000_000, GameRules.MAX_MONEY)
+	var start_clock := await _new_game_paused()
+	if start_clock < 0:
+		return
+	var planned := 0
+	var built := 0
+	for b: int in RUSH_LOBBIES:
+		planned += 1
+		if await _mouse_build_framed("lobby", b, 0, 0.6):
+			built += 1
+		else:
+			_failures.append("Mouse build failed: lobby at bay %d" % b)
+	_frame_world(30, 5.0, 0.45)
+	await _frames(3)
+	var lifts: Array[RoomInstance] = []
+	for b: int in RUSH_SHAFTS:
+		var l := await _mouse_lift(b, RUSH_TOP)
+		_expect(l != null and l.type_id == "lift" and l.floor_index == 0 and l.height == RUSH_TOP + 1,
+				"Mouse drag built the lift at bay %d over G-%d" % [b, RUSH_TOP])
+		if l != null:
+			lifts.append(l)
+	for f in range(1, RUSH_TOP + 1):
+		for b: int in RUSH_OFFICES:
+			planned += 1
+			if await _mouse_build_framed("office", b, f, 0.6):
+				built += 1
+			else:
+				_failures.append("Mouse build failed: office at bay %d floor %d" % [b, f])
+	_key(KEY_ESCAPE)
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	_expect(built == planned, "Every room built by mouse (%d of %d)" % [built, planned])
+	var build_clock := game.state.clock.seconds
+	_expect(build_clock == start_clock, "No game time passed while building (%d -> %d)" % [start_clock, build_clock])
+	var build_hash := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	if lifts.size() != RUSH_SHAFTS.size():
+		return
+	# Day 1: tenants move in by themselves. Day 2: the ordinary morning rush.
+	game.run_ticks(maxi(game.sim.day_start(2) + 7 * 3600 + 1200 - game.state.clock.seconds, 0))
+	var lets := game.sim.units_let()
+	var copy := SaveCodec.decode(SaveCodec.encode(game.state, 1, game.sim), game.rules)
+	var full_at := -1
+	var full_car := -1
+	if copy.ok:
+		for i in 3 * 3600:
+			copy.sim.tick()
+			for id: int in copy.sim.cars:
+				var c: LiftCar = copy.sim.cars[id]
+				if c.door == LiftCar.Door.CLOSING and c.timer == LiftCar.DOOR_TICKS and c.floor_index() == 0 and c.passengers.size() == c.capacity:
+					full_at = copy.sim.now()
+					full_car = id
+					break
+			if full_at > 0:
+				break
+	_expect(full_at > 0, "A car left the ground floor with all 16 aboard in the natural rush (units let: %d)" % lets)
+	if full_at < 0:
+		return
+	var film_from := full_at - 150
+	game.run_ticks(film_from - game.state.clock.seconds)
+	_expect(game.save_to_slot(3), "Saved before the full car")
+	game.hud.toasts.clear()
+	var log: Array[String] = []
+	var cars_log: Array[String] = []
+	var both_busy := [0]
+	var on_transfer := func(pid: int, car_id: int, fl: int, boarded: bool, t: int) -> void:
+		var p: Person = game.sim.people.get(pid)
+		var c: LiftCar = game.sim.cars[car_id]
+		var dest := p.current_leg().to_floor if p != null and p.current_leg() != null else -99
+		log.append(JSON.stringify({"tick": t, "clock": "%02d:%02d:%02d" % [(t / 3600) % 24, (t / 60) % 60, t % 60],
+			"person": pid, "car": car_id, "floor": fl, "event": "on" if boarded else "off", "dest_after": dest,
+			"aboard_after": c.passengers.size(), "capacity": c.capacity, "waiting_here_after": c.waiting.get(fl, []).size()}))
+	# Sampled once per drawn frame (with --write-movie at 1x that is every tick).
+	var sample := func() -> void:
+		var t := game.state.clock.seconds
+		var busy := 0
+		for id: int in game.sim.cars:
+			if not game.sim.cars[id].passengers.is_empty():
+				busy += 1
+		if busy >= 2:
+			both_busy[0] += 1
+		if t % 5 == 0:
+			var row := {"tick": t}
+			for id: int in game.sim.cars:
+				var c: LiftCar = game.sim.cars[id]
+				row[str(id)] = {"floor": snappedf(c.bottom + float(c.pos) / c.steps_per_floor, 0.01), "door": LiftCar.Door.keys()[c.door], "aboard": c.passengers.size(),
+					"waiting": c.waiting_count()}
+			cars_log.append(JSON.stringify(row))
+	game.sim.transferred.connect(on_transfer)
+	_frame_world(29.5, 1.9, 0.95)
+	_move(Vector2(5, 5))
+	var clip_start_frame := Engine.get_frames_drawn()
+	var clip_start_tick := game.state.clock.seconds
+	game.set_speed(SimClock.Speed.NORMAL)
+	var last := -1
+	var frames_left := int((seconds if seconds > 0.0 else 25.0) * 30)
+	while frames_left > 0 or game.state.clock.seconds < full_at + 200:
+		await _frames(1)
+		frames_left -= 1
+		if game.state.clock.seconds != last:
+			last = game.state.clock.seconds
+			sample.call()
+	game.set_speed(SimClock.Speed.PAUSED)
+	var clip_end_frame := Engine.get_frames_drawn()
+	var clip_end_tick := game.state.clock.seconds
+	game.sim.transferred.disconnect(on_transfer)
+	# Stills of the same moment: reload, step to one tick before the doors start closing.
+	_expect(game.load_from_slot(3), "Reloaded the save made before the full car")
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	game.run_ticks(full_at - 1 - game.state.clock.seconds)
+	var car: LiftCar = game.sim.cars[full_car]
+	_expect(car.passengers.size() == car.capacity, "The car is full in the reloaded game too (%d)" % car.passengers.size())
+	var car_room := game.state.get_room(full_car)
+	var car_bay := car_room.bay + 1.5 if car_room != null else 30.0
+	game.view.sim_layer.alpha = 0.0
+	_frame_world(car_bay, 0.55, 2.3)
+	_move(Vector2(5, 5))
+	await _frames(5)
+	var drawn_in_car := game.view.sim_layer.drawn_riders
+	await _shot("p2-rush-full-car")
+	game.view.sim_layer.diagnostics = true
+	await _frames(3)
+	await _shot("p2-rush-full-car-overlay")
+	game.view.sim_layer.diagnostics = false
+	_frame_world(29.5, 1.9, 0.95)
+	await _frames(5)
+	await _shot("p2-rush-both-shafts")
+	game.camera.set_zoom_level(0.01)
+	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 5.0)
+	await _frames(40)
+	var badge := game.view.sim_layer.badge_total
+	var scale := game.view.sim_layer.screen_scale()
+	var aboard_all := 0
+	for id: int in game.sim.cars:
+		aboard_all += game.sim.cars[id].passengers.size()
+	await _shot("p2-rush-zoomed-out")
+	var want := aboard_all if scale < SimLayer.DETAIL_ZOOM else 0
+	_expect(badge == want, "Zoomed-out badges total %d, expected %d (screen scale %.2f)" % [badge, want, scale])
+	_expect(drawn_in_car >= car.capacity, "All 16 riders drawn in the full car (%d riders drawn on screen)" % drawn_in_car)
+	var boards_full := 0
+	for line: String in log:
+		var d: Dictionary = JSON.parse_string(line)
+		if int(d["car"]) == full_car and d["event"] == "on" and int(d["floor"]) == 0 and int(d["tick"]) <= full_at:
+			boards_full += 1
+	_expect(both_busy[0] > 0, "Both cars carried riders at the same time during the film (%d samples)" % both_busy[0])
+	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
+	for pair: Array in [["p2-rush-transfers", log], ["p2-rush-cars", cars_log]]:
+		var f := FileAccess.open(out_dir.path_join("%s%s.jsonl" % [pair[0], _suffix()]), FileAccess.WRITE)
+		if f != null:
+			f.store_string("\n".join(pair[1]) + "\n")
+			f.close()
+	_write_json("p2-rush%s.json" % _suffix(), {"build_clock": build_clock, "build_state_sha256": build_hash,
+		"built_by_mouse": built, "planned": planned, "starting_balance": game.rules.starting_balance, "units_let": lets,
+		"people": game.sim.people.size(), "full_car": full_car, "full_departure_tick": full_at,
+		"boarded_at_full_stop_in_film": boards_full, "samples_with_both_cars_carrying": both_busy[0],
+		"clip_start_frame": clip_start_frame, "clip_end_frame": clip_end_frame, "clip_start_tick": clip_start_tick,
+		"clip_end_tick": clip_end_tick, "transfers_logged": log.size(), "drawn_riders_full_car_still": drawn_in_car,
+		"badge_total_zoomed_out": badge, "zoomed_out_screen_scale": scale, "verify": Array(game.sim.verify())})
 
