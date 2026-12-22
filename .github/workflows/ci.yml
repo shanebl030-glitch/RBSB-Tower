@@ -99,6 +99,9 @@ jobs:
         run: |
           tools/qa_screens.sh 1024x768 2560x1600
 
+      - name: Asset licensing inventory (every media file listed with SHA-256 and provenance)
+        run: tools/tests/test_asset_inventory.sh
+
       - name: Benchmark script regression (mocked game and nvidia-smi, no GPU)
         run: tools/tests/test_bench_script.sh
 

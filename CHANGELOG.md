@@ -7,6 +7,17 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Added (asset licensing gate, owner follow-up on PR #3)
+- `data/asset_inventory.json`: every media file in the repository, with its SHA-256, origin, author,
+  source, licence, edits and owner QA status. It also lists the engine components (Godot, MIT; Open
+  Sans, OFL 1.1) and the material that was rejected or is reference-only.
+- `tools/tests/test_asset_inventory.sh`, a CI step that fails on an unlisted, missing or changed
+  media file.
+- `docs/ASSET-LICENSING.md`: the rules, the audit, and the status of the audio candidates.
+  `docs/QUALITY.md` gains asset-licensing and audio gates.
+- Audit result: all game art is project-made (drawn in code, no image files) and there is no audio.
+  Open item before any release package: ship the MIT and OFL notice texts inside the package.
+
 ### Added (slice S1: simulation kernel)
 - Basements: up to 3 levels (B1–B3) under the plot. A basement room must be dug under built space
   (every bay above it built); the space above cannot be removed while a basement hangs from it.
