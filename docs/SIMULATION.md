@@ -82,10 +82,23 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
   - **upkeep** `upkeep_for(height)` for every structure standing at midnight (lifts pay per floor);
   - all booked through `TowerState.settle`: income first, then costs, never below a zero balance.
     Any shortfall is reported as *unpaid* (there is no debt or bankruptcy yet).
-- **`DayBook`** keeps today's figures (visitors served per café, trips, lift waits, move-ins) and a
-  closing report for each of the last 28 days: income and expenses by room type, units let and
-  built by type, staff, residents, visitors, trips, average and longest lift wait, move-ins and
-  move-outs, the amounts actually booked, anything unpaid and the closing balance.
+- **`DayBook`** keeps today's figures (visitors served per café, trips, lift waits, rides and trip
+  times, re-planned and abandoned trips, move-ins) and a closing report for each of the last 28 days.
+  A report holds income and expenses by room type, units let and built by type, staff, residents,
+  visitors and trips. It also holds average and longest lift wait and ride, average trip, re-plans,
+  abandoned trips, move-ins and move-outs, the amounts actually booked, anything unpaid and the
+  closing balance.
+- **Travel times** (each recorded when it ends, never estimated):
+  - **wait** = joining a lift queue to boarding, counted at boarding;
+  - **ride** = boarding to getting off, counted at getting off;
+  - **trip** = setting off to arriving, door to door including walks, stairs and every wait and
+    ride, counted on arrival;
+  - a ride cut short by a shaft change is not a completed ride;
+  - a **re-plan** is a trip that found a new route on the way; an **abandoned** trip found none.
+  Each report's `wait_basis` says how its figures were obtained: *measured* (1), *legacy* (0: closed
+  before save schema 5, when waits included the ride and the other travel figures were not kept;
+  those are -1) or *partial* (2: the day an older save was upgraded, counting only what happened
+  after loading).
 - **Reconciliation** (acceptance check 3): booked income and costs equal the ledger's change; paid
   plus unpaid equals the day's costs; every let unit has exactly its household or staff and every
   vacant unit none (`TowerSim.verify`).
@@ -95,7 +108,8 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
 ## Saving
 - `TowerSim.snapshot()` is the saved form (save schema 3, `state.sim`; schema 4 adds `tenancy` and
   `book` below): the person counter, every
-  person `[id, kind, room, state, floor, x, leaving, leg_index, timer, next_tick, wait_since, legs]`
+  person `[id, kind, room, state, floor, x, leaving, leg_index, timer, next_tick, wait_since, legs,
+  boarded_at, trip_since]` (the last two from schema 5; -1 = not applicable or unknown)
   and every car `[lift_id, pos, dir, door, timer, held, passengers, [[floor, queue]]]`, in id order.
   Taking a snapshot first applies any pending tower change (the sync the next tick would run), so a
   game saved straight after building includes the new room's people.
@@ -108,7 +122,9 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
   every 13 game seconds through a morning rush and run an original and a loaded game side by side
   for 14 hours.
 - Schema 4 adds `tenancy` (`[room_id, let, move_in_at, cut_off_since]` per unit, in id order) and
-  `book` (`visits` per café, `today` = `[trips, wait_total, waits, max_wait, move_ins]`, and the
+  `book` (`visits` per café, `today` = `[trips, wait_total, waits, max_wait, move_ins]` (schema 5
+  appends `ride_total, rides, max_ride, trip_time_total, timed_trips, replans, abandoned,
+  wait_basis`), and the
   `history` of closing reports). `SimRestore` checks that occupancy matches the units and their
   people, that planned and cut-off times are on the right side of the clock, that each report adds
   up, that days are in order and before today, and that every room type named exists.

@@ -12,6 +12,9 @@ const DWELL_TICKS := 15
 const TRANSFER_TICKS := 3
 ## Doors never stay open longer than this for late arrivals (they wait for the next stop).
 const MAX_HOLD_TICKS := 90
+## "No request anywhere", from _nearest_request. Outside every possible floor index (basements
+## are negative, so -1 is B1 and must never double as a sentinel).
+const NO_FLOOR := -(1 << 30)
 
 var lift_id: int
 var bottom: int
@@ -89,15 +92,16 @@ func remove_person(person_id: int) -> void:
 
 # --- control ----------------------------------------------------------------------------------
 
-## Advances one tick. People who get off are appended to `arrived`.
-func tick(people: Dictionary, now: int, arrived: Array[Person]) -> void:
+## Advances one tick. People who get off are appended to `arrived`, people who get on to
+## `boarded` (their `boarded_at` is set to `now`).
+func tick(people: Dictionary, now: int, arrived: Array[Person], boarded: Array[Person] = []) -> void:
 	match door:
 		Door.OPENING:
 			timer -= 1
 			if timer <= 0:
 				door = Door.OPEN
 				held = 0
-				timer = DWELL_TICKS + _transfer(people, now, arrived) * TRANSFER_TICKS
+				timer = DWELL_TICKS + _transfer(people, now, arrived, boarded) * TRANSFER_TICKS
 		Door.OPEN:
 			timer -= 1
 			held += 1
@@ -105,7 +109,7 @@ func tick(people: Dictionary, now: int, arrived: Array[Person]) -> void:
 				# Late arrivals going our way board while there is room (bounded hold time).
 				var more := 0
 				if held < MAX_HOLD_TICKS:
-					more = _transfer(people, now, arrived)
+					more = _transfer(people, now, arrived, boarded)
 				if more > 0:
 					timer = more * TRANSFER_TICKS
 				else:
@@ -128,7 +132,7 @@ func _decide(people: Dictionary) -> void:
 	var f := floor_index()
 	if dir == 0:
 		var target := _nearest_request(people, f)
-		if target == -1:
+		if target == NO_FLOOR:
 			return
 		if target == f:
 			dir = _first_waiting_direction(people, f)
@@ -200,8 +204,10 @@ func _requests_beyond(f: int, d: int) -> bool:
 	return false
 
 
+## The nearest floor with a passenger destination or a waiting person (ties go upward), or
+## NO_FLOOR when there is none.
 func _nearest_request(people: Dictionary, f: int) -> int:
-	var best := -1
+	var best := NO_FLOOR
 	var best_d := 1 << 30
 	var floors: Array[int] = []
 	for pid: int in passengers:
@@ -221,7 +227,7 @@ func _nearest_request(people: Dictionary, f: int) -> int:
 
 ## Doors open at floor_index(): everyone for this floor gets off, then people going our way
 ## get on in arrival order while there is room. Returns the number of transfers.
-func _transfer(people: Dictionary, now: int, arrived: Array[Person]) -> int:
+func _transfer(people: Dictionary, now: int, arrived: Array[Person], boarded: Array[Person]) -> int:
 	var f := floor_index()
 	var moved := 0
 	for pid: int in passengers.duplicate():
@@ -246,6 +252,8 @@ func _transfer(people: Dictionary, now: int, arrived: Array[Person]) -> int:
 			passengers.append(pid)
 			people_dest_cache[pid] = p.current_leg().to_floor
 			p.state = Person.State.RIDING
+			p.boarded_at = now
+			boarded.append(p)
 			moved += 1
 		else:
 			kept.append(pid)

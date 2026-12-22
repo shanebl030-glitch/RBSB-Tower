@@ -3,7 +3,7 @@
 ## File layout (UTF-8 JSON):
 ## {
 ##   "format": "rbsb-tower-save",
-##   "schema_version": 4,
+##   "schema_version": 5,
 ##   "game_version": "0.2.0",
 ##   "saved_at_unix": 1766000000,
 ##   "state": { "balance": int, "total_spent": int, "total_refunded": int,
@@ -31,7 +31,7 @@ class_name SaveCodec
 extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
-const SCHEMA_VERSION := 4
+const SCHEMA_VERSION := 5
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -40,7 +40,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4}
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5}
 
 
 class DecodeResult:
@@ -271,7 +271,52 @@ static func _migrate_3_to_4(doc: Dictionary, rules: GameRules) -> Variant:
 	for rid: int in units:
 		tenancy.append([rid, 1, -1, -1])
 	sim["tenancy"] = tenancy
-	sim["book"] = DayBook.new().to_dict()
+	# Empty accounts in the schema 4 layout (five figures for today); 4 -> 5 extends them.
+	sim["book"] = {"visits": [], "today": [0, 0, 0, 0, 0], "history": []}
+	upgraded["checksum"] = checksum(st)
+	return upgraded
+
+
+## Schema 4 -> 5: verify the v4 checksum, then add the travel-time fields. Schema 4 measured a
+## lift wait from joining the queue to getting off (so it included the ride) and kept no ride or
+## trip times. Nothing unknown is invented:
+## - each person gains boarded_at and trip_since = -1 (unknown): a ride or trip already under way
+##   is not timed; a waiting person's queue start was always recorded and still counts;
+## - closed days keep their figures, marked DayBook.WAIT_LEGACY, with the new figures -1;
+## - today's ride-inclusive wait figures are dropped and today is marked DayBook.WAIT_PARTIAL
+##   (only what happens after loading is counted); today's trip and move-in counts are kept.
+static func _migrate_4_to_5(doc: Dictionary, _rules: GameRules) -> Variant:
+	var old_state: Variant = doc.get("state", null)
+	if typeof(old_state) != TYPE_DICTIONARY or typeof(doc.get("checksum", null)) != TYPE_STRING:
+		return "The save file has no game state."
+	if checksum(old_state) != String(doc["checksum"]):
+		return "The save file failed its integrity check (it was modified or corrupted)."
+	var upgraded: Dictionary = doc.duplicate(true)
+	var st: Dictionary = upgraded["state"]
+	var sim: Variant = st.get("sim", null)
+	if sim == null:
+		return upgraded
+	var bad := "The save file has an invalid structure for its format version."
+	if typeof(sim) != TYPE_DICTIONARY or typeof((sim as Dictionary).get("people", null)) != TYPE_ARRAY \
+			or typeof((sim as Dictionary).get("book", null)) != TYPE_DICTIONARY:
+		return bad
+	for person: Variant in sim["people"]:
+		if typeof(person) != TYPE_ARRAY or (person as Array).size() != 12:
+			return bad
+		(person as Array).append_array([-1, -1])
+	var book: Dictionary = sim["book"]
+	var today: Variant = book.get("today", null)
+	var history: Variant = book.get("history", null)
+	if typeof(today) != TYPE_ARRAY or (today as Array).size() != 5 or typeof(history) != TYPE_ARRAY:
+		return bad
+	# trips, (wait_total, waits, max_wait dropped), move_ins, then the schema 5 figures.
+	book["today"] = [today[0], 0, 0, 0, today[4], 0, 0, 0, 0, 0, 0, 0, DayBook.WAIT_PARTIAL]
+	for report: Variant in history:
+		if typeof(report) != TYPE_DICTIONARY or (report as Dictionary).has("wait_basis"):
+			return bad
+		for k: String in DayBook.LEGACY_UNKNOWN_KEYS:
+			report[k] = -1
+		report["wait_basis"] = DayBook.WAIT_LEGACY
 	upgraded["checksum"] = checksum(st)
 	return upgraded
 

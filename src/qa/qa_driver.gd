@@ -1,6 +1,6 @@
 ## Automated QA scenarios that run inside the real game build. Activated only by command-line
 ## user arguments (after `--`), never during normal play:
-##   --qa=smoke | screenshots | soak | benchmark | hints
+##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup
 ##   --qa-out=<absolute folder>      where reports and screenshots are written
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
@@ -89,6 +89,8 @@ func _run() -> void:
 			await _people()
 		"people-movie":
 			await _people_movie()
+		"b1-pickup":
+			await _b1_pickup()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -579,6 +581,48 @@ func _people_movie() -> void:
 	game.set_speed(SimClock.Speed.FAST)
 	await _frames(int(seconds_close * 30))
 	_expect(game.sim.verify().is_empty(), "Simulation consistent after the capture")
+
+
+## P1 evidence (run with --write-movie for a clip): a café in B1, no staging. Waits until a café
+## visitor is queueing on B1 to leave, then films the lift close-up at 1x for --qa-seconds
+## (default 12) and records whether, and when, the car collected them. Writes b1-pickup.json.
+func _b1_pickup() -> void:
+	await _start_new_game()
+	game.set_speed(SimClock.Speed.PAUSED)
+	var problem := DemoTowers.basement_cafe_tower(_demo_build)
+	_expect(problem == "", "Basement café tower builds: %s" % problem)
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	var lift := game.state.room_at(28, 0)
+	if lift == null or not game.sim.cars.has(lift.id):
+		_expect(false, "The lift has a car")
+		return
+	var car: LiftCar = game.sim.cars[lift.id]
+	var waiting_on_b1 := func() -> bool: return not car.waiting.get(-1, []).is_empty()
+	var found := _tick_until(waiting_on_b1, 2 * SimClock.SECONDS_PER_DAY)
+	_expect(found, "A café visitor queues on B1 within two days")
+	if not found:
+		return
+	var caller: int = car.waiting[-1][0]
+	var queued_at := game.sim.now()
+	_frame_world(29.5, 0.4, 1.3)
+	_move(Vector2(5, 5))
+	game.set_speed(SimClock.Speed.NORMAL)
+	var boarded_at := -1
+	var real_seconds := seconds if seconds > 0.0 else 12.0
+	for i in int(real_seconds * 30):
+		await get_tree().process_frame
+		if boarded_at < 0 and car.passengers.has(caller):
+			boarded_at = game.sim.now()
+	game.set_speed(SimClock.Speed.PAUSED)
+	var report := {"caller": caller, "queued_at": queued_at, "boarded_at": boarded_at,
+		"queue_seconds": boarded_at - queued_at if boarded_at >= 0 else -1,
+		"filmed_game_seconds": game.sim.now() - queued_at, "car_floor_at_end": car.floor_index(),
+		"still_waiting_on_b1": car.waiting.get(-1, []).size(), "waits_recorded_today": game.sim.book.waits,
+		"average_wait_today": game.sim.book.average_wait(), "average_ride_today": game.sim.book.average_ride()}
+	_write_json("b1-pickup%s.json" % _suffix(), report)
+	_expect(boarded_at >= 0, "The car collected the B1 caller while filmed (%s)" % [report])
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
 
 
 ## Runtime window changes: resize to the minimum and a wide size, then toggle fullscreen.

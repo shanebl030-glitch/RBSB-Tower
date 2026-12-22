@@ -161,6 +161,59 @@ func test_collective_control_picks_up_same_direction_only() -> void:
 	check(people.is_empty(), "all delivered")
 
 
+## P1 regression (B1 dispatch): an idle car parked at any floor of a shaft B3..8 answers a single
+## call from every floor, B1 included (floor -1 used to read as "no request").
+func test_idle_car_answers_a_call_from_every_floor_including_b1() -> void:
+	var failures: Array[String] = []
+	for parked in range(-3, 9):
+		for from in range(-3, 9):
+			var to := 0 if from != 0 else 5
+			var car := LiftCar.new(1, -3, 8, 16, 2)
+			car.pos = (parked + 3) * car.steps_per_floor
+			var people := {}
+			var p := _rider(1, from, to, 1)
+			people[1] = p
+			car.add_waiting(p)
+			var log: Array = []
+			_run_car(car, people, 400, log)
+			if log.size() != 1 or log[0][2] != to:
+				failures.append("parked %d, call %d->%d" % [parked, from, to])
+	check(failures.is_empty(), "every call answered (%d failed, e.g. %s)" % [failures.size(), failures.slice(0, 4)])
+
+
+## P1 regression (B1 dispatch): B1 calls mixed with competing and reversed calls, a basement-only
+## pickup, and a passenger bound for B1, all with the car idle at several floors.
+func test_b1_calls_are_served_among_competing_and_reversed_calls() -> void:
+	var cases := [
+		# [parked floor, [[from, to], ...]]
+		[0, [[-1, 3], [5, -2], [2, 7]]],
+		[4, [[-1, -3], [-2, 6], [1, -1]]],
+		[0, [[-1, -3], [-2, -3]]], # basement-only, both going down
+		[-3, [[-1, 8], [-1, -2]]], # B1 up and down at once
+		[8, [[0, -1], [-1, 0]]],
+	]
+	for c: Array in cases:
+		var car := LiftCar.new(1, -3, 8, 16, 2)
+		car.pos = (int(c[0]) + 3) * car.steps_per_floor
+		var people := {}
+		var id := 1
+		for call: Array in c[1]:
+			var p := _rider(id, call[0], call[1], 1)
+			people[id] = p
+			car.add_waiting(p)
+			id += 1
+		var expected: Array = []
+		for k in people:
+			expected.append([k, (people[k] as Person).current_leg().to_floor])
+		var log: Array = []
+		_run_car(car, people, 1500, log)
+		var got: Array = log.map(func(e: Array) -> Array: return [e[1], e[2]])
+		got.sort()
+		expected.sort()
+		check_eq(got, expected, "parked at %d: everyone delivered to their own floor" % c[0])
+		check(car.waiting.is_empty() and car.passengers.is_empty(), "parked at %d: nobody left behind" % c[0])
+
+
 # --- whole simulation -------------------------------------------------------------------------
 
 func test_a_working_day_brings_everyone_in_and_home() -> void:
@@ -186,6 +239,94 @@ func test_a_working_day_brings_everyone_in_and_home() -> void:
 	check_eq(sim.count_in_state(Person.State.AWAY), workers, "all workers gone home by 20:00")
 	check(sim.unreachable_rooms.is_empty(), "no unreachable rooms")
 	check(sim.trips_completed >= workers * 2, "every worker made both trips, plus café visitors (%d trips)" % sim.trips_completed)
+
+
+## P1 regression (wait statistic): a lift wait is the time spent in the queue, counted the moment
+## the person boards; the ride is not part of it. Checked tick by tick over a morning rush.
+func test_lift_wait_is_queue_time_counted_at_boarding() -> void:
+	_office_tower(4)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var riding: Dictionary[int, bool] = {}
+	var boardings := 0
+	var mismatches: Array[String] = []
+	for i in 3 * 3600:
+		var before := sim.book.wait_total
+		var waits_before := sim.book.waits
+		sim.tick()
+		var t := sim.now()
+		var expected := 0
+		var boarded := 0
+		for p: Person in sim.people.values():
+			var now_riding := p.state == Person.State.RIDING
+			if now_riding and not riding.has(p.id):
+				expected += t - p.wait_since
+				boarded += 1
+			if now_riding:
+				riding[p.id] = true
+			else:
+				riding.erase(p.id)
+		boardings += boarded
+		var got := sim.book.wait_total - before
+		if (got != expected or sim.book.waits - waits_before != boarded) and mismatches.size() < 3:
+			mismatches.append("t=%d: %d boarded after %d s queueing, recorded %d waits totalling %d s" % [
+				t, boarded, expected, sim.book.waits - waits_before, got])
+	check(boardings >= 48, "the morning rush used the lift (%d boardings)" % boardings)
+	check(mismatches.is_empty(), "every wait is the queue time, recorded on boarding: %s" % [mismatches])
+
+
+## P1: ride time (boarding to getting off) and whole-trip time (setting off to arriving) are
+## recorded separately from the wait, each when it ends, and none of them is ever guessed.
+func test_ride_and_trip_times_are_recorded_separately_when_they_end() -> void:
+	_office_tower(4)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var boarded_at: Dictionary[int, int] = {}
+	var trip_since: Dictionary[int, int] = {}
+	var rides := 0
+	var trips := 0
+	var mismatches: Array[String] = []
+	# 07:00 -> 19:00: the morning rush, café visitors and the evening rush.
+	for i in 12 * 3600:
+		var ride_before := sim.book.ride_total
+		var trip_before := sim.book.trip_time_total
+		var timed_before := sim.book.timed_trips
+		sim.tick()
+		var t := sim.now()
+		var want_ride := 0
+		var want_trip := 0
+		var finished := 0
+		for pid: int in boarded_at.keys():
+			var p: Person = sim.people.get(pid)
+			if p == null or p.state != Person.State.RIDING:
+				want_ride += t - boarded_at[pid]
+				rides += 1
+				boarded_at.erase(pid)
+		for pid: int in trip_since.keys():
+			var p: Person = sim.people.get(pid)
+			if p == null or p.state in [Person.State.IN_ROOM, Person.State.AWAY]:
+				want_trip += t - trip_since[pid]
+				finished += 1
+				trip_since.erase(pid)
+		for p: Person in sim.people.values():
+			if p.state == Person.State.RIDING:
+				boarded_at[p.id] = p.boarded_at
+			if p.trip_since >= 0:
+				trip_since[p.id] = p.trip_since
+		trips += finished
+		var got_ride := sim.book.ride_total - ride_before
+		var got_trip := sim.book.trip_time_total - trip_before
+		if (got_ride != want_ride or got_trip != want_trip or sim.book.timed_trips - timed_before != finished) \
+				and mismatches.size() < 3:
+			mismatches.append("t=%d: rides %d s (recorded %d s), trips %d x %d s (recorded %d x %d s)" % [
+				t, want_ride, got_ride, finished, want_trip, sim.book.timed_trips - timed_before, got_trip])
+	check(rides >= 96 and trips >= 96, "both rushes happened (%d rides, %d trips)" % [rides, trips])
+	check(mismatches.is_empty(), "rides and trips recorded exactly when they end: %s" % [mismatches])
+	check(sim.book.average_trip() > sim.book.average_ride() and sim.book.average_ride() > 0,
+			"a trip lasts longer than its ride (trip %d s, ride %d s, wait %d s)" % [
+				sim.book.average_trip(), sim.book.average_ride(), sim.book.average_wait()])
+	check_eq(sim.book.abandoned, 0, "no trip abandoned in a connected tower")
+	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
 
 
 func test_residents_and_cafe_visitors() -> void:

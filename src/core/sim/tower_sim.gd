@@ -155,11 +155,15 @@ func tick() -> void:
 		if p != null:
 			_advance(p)
 	var arrived: Array[Person] = []
+	var boarded: Array[Person] = []
 	for lid: int in _car_order:
 		var before := arrived.size()
-		cars[lid].tick(people, t, arrived)
+		var boarded_before := boarded.size()
+		cars[lid].tick(people, t, arrived, boarded)
 		for i in range(before, arrived.size()):
 			_alight(arrived[i], cars[lid])
+		for i in range(boarded_before, boarded.size()):
+			_board(boarded[i])
 
 
 func run(ticks: int) -> void:
@@ -216,13 +220,20 @@ func _start_leg(p: Person) -> void:
 			car.add_waiting(p)
 
 
-func _alight(p: Person, car: LiftCar) -> void:
-	var leg := p.current_leg()
+## Counts the lift wait the moment someone gets on: the time since they joined the queue.
+func _board(p: Person) -> void:
 	var waited := now() - p.wait_since
 	wait_ticks_total += waited
 	waits_counted += 1
 	max_wait = maxi(max_wait, waited)
 	book.record_wait(waited)
+
+
+func _alight(p: Person, car: LiftCar) -> void:
+	var leg := p.current_leg()
+	if p.boarded_at >= 0:
+		book.record_ride(now() - p.boarded_at)
+	p.boarded_at = -1
 	p.floor = leg.to_floor
 	p.x = leg.x
 	p.leg_index += 1
@@ -239,6 +250,9 @@ func _finish_trip(p: Person) -> void:
 	p.leg_index = 0
 	trips_completed += 1
 	book.record_trip()
+	if p.trip_since >= 0:
+		book.record_trip_time(now() - p.trip_since)
+	p.trip_since = -1
 	if p.kind == Person.Kind.VISITOR and not p.leaving:
 		book.record_visit(p.room_id)
 	if p.leaving:
@@ -291,6 +305,7 @@ func _depart(p: Person, leaving: bool) -> void:
 	p.leg_index = 0
 	p.floor = route.start.x
 	p.x = route.start.y
+	p.trip_since = now()
 	_start_leg(p)
 
 
@@ -299,6 +314,7 @@ func _replan(p: Person) -> void:
 	_active.erase(p.id)
 	for car: LiftCar in cars.values():
 		car.remove_person(p.id)
+	p.boarded_at = -1 # a ride cut short is not a completed ride
 	var room := state.get_room(p.room_id)
 	if room == null:
 		_remove_person(p)
@@ -316,12 +332,15 @@ func _replan(p: Person) -> void:
 		unreachable_rooms[p.room_id] = true
 		p.legs = []
 		p.leg_index = 0
+		p.trip_since = -1
+		book.record_abandoned()
 		if p.kind == Person.Kind.VISITOR:
 			_remove_person(p)
 			return
 		p.state = Person.State.AWAY
 		_schedule(p, now() + RETRY_TICKS)
 		return
+	book.record_replan()
 	p.legs = route.legs.duplicate()
 	p.leg_index = 0
 	_start_leg(p)
@@ -730,9 +749,7 @@ func _close_day(closed_day: int) -> void:
 			r["staff"] += 1
 		elif p.kind == Person.Kind.RESIDENT:
 			r["residents"] += 1
-	r["trips"] = book.trips
-	r["avg_wait"] = book.average_wait()
-	r["max_wait"] = book.max_wait
+	book.fill_travel(r)
 	r["move_ins"] = book.move_ins
 	# Tenants who have had no way in or out for a whole day leave now.
 	var ids: Array[int] = []
@@ -784,7 +801,7 @@ func snapshot() -> Dictionary:
 		for l: TransportNetwork.Leg in p.legs:
 			legs.append(l.to_array())
 		ps.append([p.id, int(p.kind), p.room_id, int(p.state), p.floor, p.x, int(p.leaving), p.leg_index,
-			p.timer, p.next_tick, p.wait_since, legs])
+			p.timer, p.next_tick, p.wait_since, legs, p.boarded_at, p.trip_since])
 	var cs: Array = []
 	for lid: int in _car_order:
 		var c := cars[lid]

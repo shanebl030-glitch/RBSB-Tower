@@ -131,6 +131,53 @@ func test_mid_journey_save_carries_on_identically() -> void:
 	check(loaded.trips_completed > 100, "people kept travelling (%d trips)" % loaded.trips_completed)
 
 
+## P1: saving and loading on every tick of a lift stop (doors opening, people getting off and
+## on, doors closing, moving off) restores exactly and then carries on identically, travel
+## figures included.
+func test_saves_on_every_tick_of_a_lift_stop_carry_on_identically() -> void:
+	_busy_tower()
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var opening_with_riders := func(s: TowerSim) -> bool:
+		for car: LiftCar in s.cars.values():
+			if car.door != LiftCar.Door.OPENING or not car.waiting.has(car.floor_index()):
+				continue
+			for pid: int in car.passengers:
+				if s.people[pid].current_leg().to_floor == car.floor_index():
+					return true
+		return false
+	if not _run_until(sim, opening_with_riders, "a car opening where riders get off and people wait to get on"):
+		return
+	# Reference: one load made now, run without interruption; its snapshots 600..644 ticks ahead.
+	var ref: TowerSim = SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules).sim
+	ref.run(600)
+	var expected: Array[String] = []
+	for i in 45:
+		expected.append(_snap(ref))
+		ref.tick()
+	var boarded := 0
+	var alighted := 0
+	for i in 45:
+		var before := [sim.book.waits, sim.book.rides]
+		var result := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
+		if not result.ok:
+			fail("tick %d: did not load: %s" % [i, result.error])
+			return
+		var loaded := result.sim
+		if _snap(loaded) != _snap(sim):
+			fail("tick %d: did not restore exactly" % i)
+			return
+		# Ten minutes on, the reloaded game matches the uninterrupted one exactly.
+		loaded.run(600)
+		if _snap(loaded) != expected[i]:
+			fail("tick %d: diverged from the uninterrupted game after reloading" % i)
+			return
+		sim.tick()
+		boarded += sim.book.waits - int(before[0])
+		alighted += sim.book.rides - int(before[1])
+	check(boarded > 0 and alighted > 0, "the stop saw people board (%d) and get off (%d)" % [boarded, alighted])
+
+
 func test_save_twice_gives_identical_files() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
@@ -214,6 +261,30 @@ func test_tampered_accounts_and_occupancy_are_rejected() -> void:
 		st["sim"]["book"]["today"] = [1, 2]), "malformed figures for today", "today")
 	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
 		st["sim"].erase("book")), "missing accounts", "accounts")
+	# Schema 5 travel figures.
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["history"][0]["avg_ride"] = -1), "an unknown ride time on a measured day", "avg_ride")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["history"][0]["wait_basis"] = 0), "a measured day relabelled as legacy", "obtained")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["history"][0]["wait_basis"] = 3), "an unknown basis", "basis")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["history"][0]["max_ride"] = 0
+		st["sim"]["book"]["history"][0]["avg_ride"] = 50), "an average ride above the longest", "inconsistent")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["today"][6] = 0
+		st["sim"]["book"]["today"][5] = 40), "ride time with no rides", "rides")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["today"][12] = DayBook.WAIT_LEGACY), "today marked legacy", "basis")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		st["sim"]["book"]["today"][9] = int(st["sim"]["book"]["today"][0]) + 1), "more timed trips than trips", "trip")
+	var home := func(p: Array) -> bool: return int(p[3]) in [Person.State.IN_ROOM, Person.State.AWAY]
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		_person_entry(st, home)[12] = 5), "a boarding time for someone not riding", "boarding")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		_person_entry(st, home)[13] = 5), "a trip start for someone at home", "route")
+	_expect_rejected(_tampered(text, func(st: Dictionary) -> void:
+		(st["sim"]["people"][0] as Array).resize(12)), "a schema 4 person in a schema 5 save", "person entry")
 
 
 func test_schema_3_save_with_people_upgrades_with_every_unit_let() -> void:
@@ -226,6 +297,7 @@ func test_schema_3_save_with_people_upgrades_with_every_unit_let() -> void:
 	doc["schema_version"] = 3
 	doc["state"]["sim"].erase("tenancy")
 	doc["state"]["sim"].erase("book")
+	_strip_schema_5_person_fields(doc)
 	doc["checksum"] = SaveCodec.checksum(doc["state"])
 	var result := SaveCodec.decode(JSON.stringify(doc), rules)
 	check(result.ok, "a schema-3 save with people loads: %s" % result.error)
@@ -233,10 +305,87 @@ func test_schema_3_save_with_people_upgrades_with_every_unit_let() -> void:
 		return
 	check_eq(result.sim.units_let(), sim.tenancy.size(), "every unit let, as schema 3 implied")
 	check(result.sim.book.history.is_empty(), "no accounts yet")
-	check_eq(JSON.stringify(result.sim.snapshot()["people"]), JSON.stringify(sim.snapshot()["people"]), "people unchanged")
+	check_eq(result.sim.book.wait_basis, DayBook.WAIT_PARTIAL, "the upgrade day is marked partial")
+	check_eq(JSON.stringify(_old_person_fields(result.sim.snapshot()["people"])),
+			JSON.stringify(_old_person_fields(sim.snapshot()["people"])), "people unchanged")
+	for p: Person in result.sim.people.values():
+		check(p.boarded_at == -1 and p.trip_since == -1, "person %d: travel times unknown, not guessed" % p.id)
 	# A damaged schema-3 file is still refused.
 	doc["state"]["balance"] = int(doc["state"]["balance"]) + 1
 	check(not SaveCodec.decode(JSON.stringify(doc), rules).ok, "a damaged schema-3 save is refused")
+
+
+## Schema 3 and 4 people had 12 fields; schema 5 appended boarded_at and trip_since.
+func _strip_schema_5_person_fields(doc: Dictionary) -> void:
+	for person: Array in doc["state"]["sim"]["people"]:
+		person.resize(12)
+
+
+func _old_person_fields(people: Array) -> Array:
+	return people.map(func(p: Array) -> Array: return p.slice(0, 12))
+
+
+## Rewrites a current save document as a schema-4 build wrote it: 12-field people, five figures
+## for today, and day reports without the schema 5 travel figures.
+func _as_schema_4(doc: Dictionary) -> void:
+	doc["schema_version"] = 4
+	_strip_schema_5_person_fields(doc)
+	var book: Dictionary = doc["state"]["sim"]["book"]
+	book["today"] = (book["today"] as Array).slice(0, 5)
+	for r: Dictionary in book["history"]:
+		for k: String in DayBook.LEGACY_UNKNOWN_KEYS:
+			r.erase(k)
+		r.erase("wait_basis")
+	doc["checksum"] = SaveCodec.checksum(doc["state"])
+
+
+## P1: a schema-4 save upgrades without inventing travel times: closed days are marked legacy
+## (their waits included the ride) with the new figures unknown; today's ride-inclusive waits
+## are dropped and today is marked partial; riders and travellers keep going, untimed; the
+## upgraded game then measures new waits correctly and saves as schema 5.
+func test_schema_4_save_upgrades_marking_legacy_and_partial_travel_figures() -> void:
+	_busy_tower()
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	sim.run(SimClock.SECONDS_PER_DAY + 2 * 3600) # one closed day, and a morning under way
+	var doc: Dictionary = JSON.parse_string(SaveCodec.encode(state, 1, sim))
+	_as_schema_4(doc)
+	var result := SaveCodec.decode(JSON.stringify(doc), rules)
+	check(result.ok, "a schema-4 save loads: %s" % result.error)
+	if not result.ok:
+		return
+	var book := result.sim.book
+	check_eq(book.history.size(), sim.book.history.size(), "closed days kept")
+	for r: Dictionary in book.history:
+		check_eq(int(r["wait_basis"]), DayBook.WAIT_LEGACY, "day %d marked legacy" % r["day"])
+		for k: String in DayBook.LEGACY_UNKNOWN_KEYS:
+			check_eq(int(r[k]), -1, "day %d: %s unknown" % [r["day"], k])
+		var orig := sim.book.history[book.history.find(r)]
+		for k: String in ["income_booked", "expenses_booked", "avg_wait", "max_wait", "trips"]:
+			check_eq(int(r[k]), int(orig[k]), "day %d: %s kept as it was" % [r["day"], k])
+	check_eq(book.wait_basis, DayBook.WAIT_PARTIAL, "today marked partial")
+	check(book.waits == 0 and book.wait_total == 0 and book.rides == 0, "today's ride-inclusive waits dropped")
+	check_eq(book.trips, sim.book.trips, "today's trip count kept")
+	check_eq(result.sim.people.size(), sim.people.size(), "everyone kept")
+	# Carry on: untimed riders get off without recording a ride; new boardings are measured.
+	var resumed: TowerSim = result.sim
+	resumed.run(4 * 3600) # through lunchtime café visits
+	check(resumed.verify().is_empty(), "consistent after the upgrade: %s" % [resumed.verify()])
+	check(resumed.book.waits > 0, "new waits measured after loading (%d)" % resumed.book.waits)
+	check(resumed.book.rides <= resumed.book.waits, "only rides that began after loading are timed")
+	var again := SaveCodec.decode(SaveCodec.encode(resumed.state, 1, resumed), rules)
+	check(again.ok, "re-saves and loads as schema 5: %s" % again.error)
+	if again.ok:
+		check_eq(again.sim.book.wait_basis, DayBook.WAIT_PARTIAL, "still the partial upgrade day")
+		check_eq(JSON.stringify(again.sim.snapshot()), JSON.stringify(resumed.snapshot()), "exact round trip")
+	# The next midnight closes a partial day, then days are fully measured again.
+	var closed := resumed.book.history.size()
+	resumed.run(SimClock.SECONDS_PER_DAY)
+	check_eq(resumed.book.history.size(), closed + 1, "one more day closed")
+	check_eq(int(resumed.book.history[-1]["wait_basis"]), DayBook.WAIT_PARTIAL, "upgrade day closed as partial")
+	check(int(resumed.book.history[-1]["avg_ride"]) >= 0, "with the rides measured after loading")
+	resumed.run(SimClock.SECONDS_PER_DAY)
+	check_eq(int(resumed.book.history[-1]["wait_basis"]), DayBook.WAIT_MEASURED, "the following day fully measured")
 
 
 func test_old_schema_2_save_upgrades_without_people() -> void:

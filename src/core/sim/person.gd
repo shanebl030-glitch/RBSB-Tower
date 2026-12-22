@@ -20,8 +20,14 @@ var leaving: bool = false
 ## ON_STAIRS: ticks left on the flight. IN_ROOM/AWAY: the tick they next set off (-1 = none).
 var timer: int = 0
 var next_tick: int = -1
-## WAITING: the tick they started waiting (for wait statistics).
+## WAITING (and RIDING): the tick they joined the lift queue. Their wait is counted when they board.
 var wait_since: int = 0
+## RIDING: the tick they boarded (-1 = not riding, or unknown for a rider in a save from before
+## schema 5: that ride's time is then not recorded rather than guessed).
+var boarded_at: int = -1
+## Travelling: the tick the current trip began (-1 = not travelling, or unknown after upgrading
+## an older save: that trip's duration is then not recorded).
+var trip_since: int = -1
 
 
 func _init(p_id: int, p_kind: Kind, p_room: int) -> void:

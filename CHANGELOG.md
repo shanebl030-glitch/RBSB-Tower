@@ -96,6 +96,32 @@ released, and these entries describe work in progress.
 - Not in this part: graphics quality presets and the renderer decision, which wait for the agreed
   art direction.
 
+### Fixed (P1: passenger bookkeeping, after the owner playtest audit)
+- A lift never answered a call from B1: floor -1 doubled as the "no request" value. When B1 was the
+  nearest call, the idle car stopped answering every call, so one person waiting on B1 could freeze
+  the lift for the whole tower. "No request" now has its own value outside every floor. Tested from
+  every floor B3–8 with the car parked at each floor, plus competing, reversed and basement-only calls.
+- The lift wait included the ride: it was measured from joining the queue to getting off (one
+  measured case: 25 s queueing and a 45 s ride were recorded as a 70 s wait). It is now counted the
+  moment someone boards. Ride time (boarding to getting off) and whole-trip time (setting off to
+  arriving) are recorded separately, as are re-planned and abandoned trips. Finances shows today's
+  average and longest wait, average ride and average trip, or "none yet".
+
+- New QA scenario `--qa=b1-pickup`: a basement-café tower built through the normal rules with
+  no staging. It waits for a café visitor to call the lift from B1 and checks the car collects
+  them; with `--write-movie` it films the close-up. It runs in CI on the exported build.
+- A flaky integration check (lift selection by click) is now deterministic: the test framed the
+  tower by setting the camera zoom without its target, so the camera kept easing and the click
+  landed elsewhere about half the time (reproduced on the previous commit as well).
+
+### Changed (P1)
+- Save schema 5: each person records when they boarded and when their trip began, and the daily
+  accounts gain ride, trip, re-plan and abandoned figures. Each closed day says how its lift
+  figures were obtained. Schema 4 saves load: their closed days are kept but marked legacy (their
+  waits included the ride, and the new figures are "not recorded", never invented). The upgrade day
+  counts only what happens after loading, and riders already in a car are not timed. See
+  docs/SAVES.md.
+
 ### Changed
 - Room catalogue descriptions no longer mention behaviour that is not implemented.
 - The rent, upkeep and occupant numbers in the room catalogue are now used in play; they are first

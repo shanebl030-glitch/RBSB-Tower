@@ -692,7 +692,11 @@ func _check_sim_consistent(label: String) -> void:
 			check(aboard.has(p.id), "%s: rider %d is in a car" % [label, p.id])
 
 
+## Frames the demo tower and holds the camera still: setting only `zoom` left the camera easing
+## back to its previous target zoom, so a click computed a few frames later landed elsewhere
+## (the lift-selection check failed about half the time).
 func _frame_tower() -> void:
+	game.camera.set_zoom_level(0.6)
 	game.camera.zoom = Vector2(0.6, 0.6)
 	game.camera.position = Vector2(29 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.5)
 	await wait_frames(3)

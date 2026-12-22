@@ -88,6 +88,13 @@ jobs:
             -- --qa=hints --qa-out="$PWD/test-output/ci-hints" 2>&1 | tee test-output/ci-hints/log.txt
           grep -q "QA hints: PASS" test-output/ci-hints/log.txt
 
+      - name: B1 lift pickup in the exported game (P1 regression, unstaged basement café tower)
+        run: |
+          mkdir -p test-output/ci-b1
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=b1-pickup --qa-seconds=12 --qa-out="$PWD/test-output/ci-b1" 2>&1 | tee test-output/ci-b1/log.txt
+          grep -q "QA b1-pickup: PASS" test-output/ci-b1/log.txt
+
       - name: Screenshot and layout checks at 1024x768 and native 2560x1600 (16:10)
         run: |
           tools/qa_screens.sh 1024x768 2560x1600

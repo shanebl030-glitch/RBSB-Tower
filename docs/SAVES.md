@@ -23,7 +23,7 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
 
 ## Format and safety
 
-- UTF-8 JSON with `format`, `schema_version` (currently **4**), `game_version`, `saved_at_unix`, the
+- UTF-8 JSON with `format`, `schema_version` (currently **5**), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the
   plot, the game clock, and lifetime operating income/expenses to the ledger). **3** = adds an optional
@@ -33,6 +33,10 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   (today's figures and the last 28 closing reports). A schema 3 save with people is upgraded with every
   unit let (as schema 3 implied) and empty accounts; a schema 3 save without people is unchanged. Since slice S4 the game writes the `sim` block on every save, and a loaded game starts paused.
   Since slice S5 the daily accounts and trip and lift-wait statistics are saved with it.
+  **5** (P1) = each person also records `boarded_at` and `trip_since`. The accounts record lift waits
+  counted at boarding (schema 4 waits included the ride), ride and whole-trip times, re-planned and
+  abandoned trips, and a `wait_basis` for each day: *measured*, *legacy* (closed before schema 5) or
+  *partial* (the day an older save was upgraded).
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).
@@ -51,6 +55,14 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   A real save written by v0.1.0 (`tests/fixtures/save_schema1_v0.1.0.json`) is part of the test suite.
   **2 → 3** verifies the schema-2 checksum and changes nothing else (a schema-2 file that claims to contain
   a `sim` block is refused).
+  **4 → 5** verifies the schema-4 checksum, then adds the new fields without inventing anything:
+  - each person gets `boarded_at` and `trip_since` = -1 (unknown), so a ride or trip already under way
+    is not timed (a waiting person's queue start was always recorded and still counts);
+  - closed days keep every figure, are marked *legacy* (their waits included the ride), and record
+    the new figures as -1 (not recorded);
+  - today's ride-inclusive wait figures are dropped and today is marked *partial*; its trip and
+    move-in counts are kept.
+  Schema 3 saves pass through 3 → 4 → 5.
 - **The people and lifts are validated as strictly as the rooms:** each person must belong to an existing
   room that fits who they are, each room must have exactly its number of residents or staff, every route
   must be a connected chain over stairs and lifts that exist, every queue and passenger list must agree with

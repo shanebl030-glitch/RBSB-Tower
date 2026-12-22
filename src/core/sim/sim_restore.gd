@@ -139,10 +139,10 @@ static func _book(sim: TowerSim, raw: Variant) -> Variant:
 		last_id = rid.value
 		book.visits[rid.value] = n.value
 	var today: Array = d["today"]
-	if today.size() != 5:
+	if today.size() != DayBook.TODAY_KEYS.size():
 		return "The daily accounts have invalid figures for today."
 	var nums: Array[int] = []
-	for i in 5:
+	for i in today.size():
 		var v := _int_at(today, i, 0, limit)
 		if not v.ok:
 			return "The daily accounts have invalid figures for today."
@@ -152,8 +152,22 @@ static func _book(sim: TowerSim, raw: Variant) -> Variant:
 	book.waits = nums[2]
 	book.max_wait = nums[3]
 	book.move_ins = nums[4]
-	if book.waits == 0 and (book.wait_total != 0 or book.max_wait != 0) or book.max_wait > book.wait_total:
+	book.ride_total = nums[5]
+	book.rides = nums[6]
+	book.max_ride = nums[7]
+	book.trip_time_total = nums[8]
+	book.timed_trips = nums[9]
+	book.replans = nums[10]
+	book.abandoned = nums[11]
+	book.wait_basis = nums[12]
+	if not _consistent(book.waits, book.wait_total, book.max_wait):
 		return "The daily accounts have inconsistent lift waits."
+	if not _consistent(book.rides, book.ride_total, book.max_ride):
+		return "The daily accounts have inconsistent lift rides."
+	if book.timed_trips > book.trips or (book.timed_trips == 0 and book.trip_time_total != 0):
+		return "The daily accounts have inconsistent trip times."
+	if book.wait_basis != DayBook.WAIT_MEASURED and book.wait_basis != DayBook.WAIT_PARTIAL:
+		return "The daily accounts have an invalid basis for today's lift figures."
 	var history: Array = d["history"]
 	if history.size() > DayBook.HISTORY_DAYS:
 		return "The daily accounts keep too many days."
@@ -170,6 +184,14 @@ static func _book(sim: TowerSim, raw: Variant) -> Variant:
 	return true
 
 
+## A count, its total and its maximum agree: nothing counted means zeros, and the largest single
+## value cannot exceed the total.
+static func _consistent(count: int, total: int, largest: int) -> bool:
+	if count == 0:
+		return total == 0 and largest == 0
+	return largest <= total
+
+
 static func _report(sim: TowerSim, raw: Variant) -> Variant:
 	if typeof(raw) != TYPE_DICTIONARY:
 		return "The daily accounts have an invalid day report."
@@ -179,9 +201,19 @@ static func _report(sim: TowerSim, raw: Variant) -> Variant:
 	var out := {}
 	for k: String in DayBook.REPORT_INT_KEYS:
 		var v := JsonInt.to_int(d.get(k, null))
-		if not v.ok or v.value < 0 or v.value > GameRules.MAX_MONEY:
+		# -1 marks a figure that was not recorded (only allowed on legacy days, checked below).
+		var lowest := -1 if DayBook.LEGACY_UNKNOWN_KEYS.has(k) else 0
+		if not v.ok or v.value < lowest or v.value > GameRules.MAX_MONEY:
 			return "A day report has an invalid %s." % k
 		out[k] = v.value
+	var basis: int = out["wait_basis"]
+	if basis > DayBook.WAIT_PARTIAL:
+		return "A day report has an invalid basis for its lift figures."
+	for k: String in DayBook.LEGACY_UNKNOWN_KEYS:
+		if (out[k] == -1) != (basis == DayBook.WAIT_LEGACY):
+			return "A day report's %s does not match how its lift figures were obtained." % k
+	if out["max_wait"] < out["avg_wait"] or (basis != DayBook.WAIT_LEGACY and out["max_ride"] < out["avg_ride"]):
+		return "A day report has inconsistent lift figures."
 	for k: String in DayBook.REPORT_TYPE_KEYS:
 		if typeof(d.get(k, null)) != TYPE_DICTIONARY:
 			return "A day report has an invalid %s list." % k
@@ -206,7 +238,7 @@ static func _int_at(a: Array, i: int, lo: int, hi: int) -> JsonInt:
 
 
 static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Variant:
-	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 12:
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 14:
 		return "The simulation has an invalid person entry."
 	var a: Array = raw
 	var rules := sim.rules
@@ -222,8 +254,10 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 	var timer := _int_at(a, 8, 0, TransportNetwork.STAIR_TICKS_PER_FLOOR)
 	var next_tick := _int_at(a, 9, -1, SaveCodec.MAX_CLOCK_SECONDS + SimClock.SECONDS_PER_DAY * 3)
 	var wait_since := _int_at(a, 10, 0, now)
+	var boarded_at := _int_at(a, 12, -1, now)
+	var trip_since := _int_at(a, 13, -1, now)
 	if not (id.ok and kind.ok and room_id.ok and st.ok and fl.ok and x.ok and leaving.ok
-			and leg_index.ok and timer.ok and next_tick.ok and wait_since.ok):
+			and leg_index.ok and timer.ok and next_tick.ok and wait_since.ok and boarded_at.ok and trip_since.ok):
 		return "The simulation has a person with invalid fields."
 	var p := Person.new(id.value, kind.value as Person.Kind, room_id.value)
 	p.state = st.value as Person.State
@@ -234,6 +268,14 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 	p.timer = timer.value
 	p.next_tick = next_tick.value
 	p.wait_since = wait_since.value
+	p.boarded_at = boarded_at.value
+	p.trip_since = trip_since.value
+	# Travel times: boarded only while riding, after joining the queue; a trip starts no later
+	# than its lift wait. (-1 = not applicable, or unknown after upgrading an older save.)
+	if p.boarded_at != -1 and (p.state != Person.State.RIDING or p.boarded_at < p.wait_since):
+		return "Person %d has an invalid boarding time." % p.id
+	if p.trip_since != -1 and p.state in [Person.State.WAITING, Person.State.RIDING] and p.trip_since > p.wait_since:
+		return "Person %d has an invalid trip start." % p.id
 
 	var room := sim.state.get_room(p.room_id)
 	if room == null:
@@ -270,7 +312,7 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 
 	var still := p.state in [Person.State.AWAY, Person.State.IN_ROOM]
 	if still:
-		if not p.legs.is_empty() or p.leg_index != 0:
+		if not p.legs.is_empty() or p.leg_index != 0 or p.trip_since != -1:
 			return "Person %d is not travelling but has a route." % p.id
 		if p.next_tick <= now:
 			return "Person %d has no future plans." % p.id

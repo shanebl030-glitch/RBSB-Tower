@@ -173,8 +173,16 @@ func _tower_column() -> VBoxContainer:
 		visitors += v
 	_row(g2, "Café visitors", str(visitors))
 	_row(g2, "Trips", str(_sim.book.trips))
-	_row(g2, "Average lift wait", _duration(_sim.book.average_wait()))
-	_row(g2, "Longest lift wait", _duration(_sim.book.max_wait))
+	var book := _sim.book
+	# Waits are counted when people board; rides when they get off; trips when they arrive.
+	_row(g2, "Average lift wait", _timed(book.average_wait(), book.waits))
+	_row(g2, "Longest lift wait", _timed(book.max_wait, book.waits))
+	_row(g2, "Average lift ride", _timed(book.average_ride(), book.rides))
+	_row(g2, "Average trip", _timed(book.average_trip(), book.timed_trips))
+	if book.wait_basis == DayBook.WAIT_PARTIAL:
+		var note := UiTheme.label("Counted since this save was upgraded today.", "DimLabel")
+		note.name = "PartialDayNote"
+		col.add_child(note)
 	return col
 
 
@@ -234,6 +242,11 @@ func _ledger_column() -> VBoxContainer:
 
 
 ## "45 s", "3 min 20 s"
+## A measured time, or "none yet" when nothing has been counted.
+static func _timed(seconds: int, count: int) -> String:
+	return _duration(seconds) if count > 0 else "none yet"
+
+
 static func _duration(seconds: int) -> String:
 	if seconds < 60:
 		return "%d s" % seconds

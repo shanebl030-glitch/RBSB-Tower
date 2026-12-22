@@ -6,9 +6,30 @@ RBSB-Tower is an independent game about design, construction, finance, residents
 
 ## Development status
 
-**Pre-alpha — v0.1.0 construction foundation in review** (branch `feature/0.1.0-foundation`).
-Playable from source: build lobbies, cafés, offices and apartments, demolish, undo/redo, pan/zoom, and
-save/load. Tenants, income, people and elevators are not implemented yet. No release has been published.
+**Pre-alpha prototype.** Nothing has been released or approved.
+
+- **v0.1.0 (construction foundation):** in review on PR #2.
+- **v0.2.0 "Living Tower":** in development on PR #3 (`feature/0.2.0-living-tower`). The owner's
+  playtest did not pass it.
+
+**What exists, from source:**
+- building lobbies, cafés, offices, apartments, stairs, lift shafts and basements;
+- people who arrive, queue, ride lifts and go to work, home or the café;
+- tenants who move in when a unit can be reached;
+- daily rent, café takings and upkeep, with a Finances screen;
+- save/load, settings and a system report.
+
+**Known gaps:**
+- people inside rooms are not drawn;
+- people stepping out of a lift together overlap;
+- the lift car shows at most 8 of 16 riders;
+- no lunch trips or opening hours;
+- a lift cannot be placed through a lobby;
+- only a few room types;
+- all art is provisional.
+
+The ordered fix plan (P1–P4, then construction G1 onwards) is on PR #3. P1 fixed the B1 lift
+dispatch bug and the lift wait statistic.
 
 ## Quick start (from source)
 
