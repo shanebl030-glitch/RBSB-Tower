@@ -1306,6 +1306,7 @@ func _p2_lift() -> void:
 	game.run_ticks(stop_at - 45 - game.state.clock.seconds)
 	# Saved here so the stills can be taken at the very same stop after filming it.
 	_expect(game.save_to_slot(3), "Saved before the stop")
+	game.hud.toasts.clear() # day-closed and save notices would cover the landing in the clip
 	var log: Array[String] = []
 	var car: LiftCar = game.sim.cars[lift.id]
 	var on_transfer := func(pid: int, car_id: int, fl: int, boarded: bool, t: int) -> void:
@@ -1333,6 +1334,7 @@ func _p2_lift() -> void:
 	car = game.sim.cars[lift.id]
 	_frame_world(29.5, stop_floor + 0.55, 2.3)
 	_move(Vector2(5, 5))
+	game.hud.toasts.clear()
 	var shots := [[stop_at + 2, "p2-stop-1-first-exit"], [stop_at + 6, "p2-stop-2-second-exit"],
 		[stop_at + 10, "p2-stop-3-first-boarding"]]
 	for sh: Array in shots:
