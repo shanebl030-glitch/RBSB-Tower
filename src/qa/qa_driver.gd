@@ -1248,8 +1248,17 @@ func _mouse_build(type_id: String, bay: int, floor_index: int) -> bool:
 ## window to p2-transfers.jsonl, and takes stills with and without the diagnostic overlay plus a
 ## far-zoom badge still. Writes p2-lift.json (frame numbers, so the clip can be cut exactly).
 func _p2_lift() -> void:
-	await _start_new_game()
+	# New Game starts at 1x; pause in the same frame as the click so no game time passes in
+	# real time (otherwise the clock, and so the whole run, depends on frame timing).
+	var b: Button = game.modal_host.find_child("NewGameButton", true, false)
+	_expect(b != null, "Main menu has a New Game button")
+	if b == null:
+		return
+	_press_button(b)
 	game.set_speed(SimClock.Speed.PAUSED)
+	var start_clock := game.state.clock.seconds
+	await _frames(5)
+	_expect(game.mode == GameController.Mode.PLAYING, "New Game starts play")
 	_frame_world(27, 3.0, 0.55)
 	await _frames(20)
 	var plan: Array[Array] = [["lobby", 16, 0], ["lobby", 22, 0], ["lobby", 31, 0], ["lobby", 37, 0], ["cafe", 10, 0]]
@@ -1280,6 +1289,9 @@ func _p2_lift() -> void:
 	game.hud.toasts.clear()
 	if lift == null:
 		return
+	var build_clock := game.state.clock.seconds
+	_expect(build_clock == start_clock, "No game time passed while building (%d -> %d)" % [start_clock, build_clock])
+	var build_hash := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
 	# Tenants move in by themselves; run into day 3 so offices and flats are let.
 	game.run_ticks(maxi(game.sim.day_start(3) + 7 * 3600 + 1800 - game.state.clock.seconds, 0))
 	var lets := game.sim.units_let()
@@ -1323,6 +1335,9 @@ func _p2_lift() -> void:
 	game.set_speed(SimClock.Speed.NORMAL)
 	var film := seconds if seconds > 0.0 else 8.0
 	await _frames(int(film * 30))
+	# However fast frames come, keep filming until the stop is over (doors closing).
+	while game.state.clock.seconds < stop_at + 60:
+		await _frames(1)
 	game.set_speed(SimClock.Speed.PAUSED)
 	var clip_end_frame := Engine.get_frames_drawn()
 	var clip_end_tick := game.state.clock.seconds
@@ -1355,17 +1370,24 @@ func _p2_lift() -> void:
 	game.camera.position = Vector2(29 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.0)
 	await _frames(40)
 	var badge := game.view.sim_layer.badge_total
+	var scale := game.view.sim_layer.screen_scale()
 	await _shot("p2-zoomed-out-badge")
-	_expect(car.passengers.size() >= 1, "Riders aboard for the far-zoom still (%d)" % car.passengers.size())
-	_expect(badge == car.passengers.size(), "Far-zoom badge shows %d, car carries %d" % [badge, car.passengers.size()])
+	_expect(car.passengers.size() >= 1, "Riders aboard for the zoomed-out still (%d)" % car.passengers.size())
+	_expect(game.view.sim_layer.drawn_riders == car.passengers.size(), "Every rider drawn when zoomed out")
+	# The count shows only where riders are simple shapes; on a large window the camera's
+	# minimum zoom still draws them in full, countable by eye, and no badge is wanted.
+	var want := car.passengers.size() if scale < SimLayer.DETAIL_ZOOM else 0
+	_expect(badge == want, "Zoomed-out badge shows %d, expected %d (screen scale %.2f)" % [badge, want, scale])
 	var f := FileAccess.open(out_dir.path_join("p2-transfers%s.jsonl" % _suffix()), FileAccess.WRITE)
 	if f != null:
 		f.store_string("\n".join(log) + "\n")
 		f.close()
-	_write_json("p2-lift%s.json" % _suffix(), {"commit_note": "see the PR comment for the commit", "built_by_mouse": built,
+	_write_json("p2-lift%s.json" % _suffix(), {"build_clock": build_clock, "build_state_sha256": build_hash,
+		"rooms": game.state.rooms().map(func(r: RoomInstance) -> String: return "%s@%d,%d h%d" % [r.type_id, r.bay, r.floor_index, r.height]),
+"commit_note": "see the PR comment for the commit", "built_by_mouse": built,
 		"units_let": lets, "stop_tick": stop_at, "stop_floor": stop_floor, "clip_start_frame": clip_start_frame,
 		"clip_end_frame": clip_end_frame, "clip_start_tick": clip_start_tick, "clip_end_tick": clip_end_tick,
-		"transfers_logged": log.size(), "badge_shown": badge, "verify": Array(game.sim.verify())})
+		"transfers_logged": log.size(), "badge_shown": badge, "zoomed_out_screen_scale": scale, "verify": Array(game.sim.verify())})
 	_expect(log.size() >= 4, "The filmed stop logged its transfers (%d)" % log.size())
 	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
 
