@@ -1,6 +1,7 @@
 # P2 design: truthful lift boarding, alighting and rider counts
 
-Status: **draft for review** (James's QA and Shano's approval). Nothing here is implemented yet.
+Status: **draft, revised after James's review (7938678641)**. Nothing here is implemented yet.
+Section 7 is now the deciding text wherever it is more specific than sections 2–3.
 Written on top of P1 (commit 1cc7c74). Art stays provisional; P2 is about the simulation being shown
 truthfully, not about the final look.
 
@@ -42,16 +43,8 @@ Created By Shane BlackbuRn
     about the same time as now; it is only spread out honestly.
 
 ### 2.2 Car state and saving
-- The car gains **`step`**: ticks until the next person moves (0 when no sequence is running).
-  The phase is derived, not stored: anyone still aboard for this floor means "getting off",
-  otherwise "getting on".
-- **Save schema 6.** Each car entry grows from 8 to 9 fields.
-  - Migration 5 → 6 sets `step = 0`. Under the new rules that is a valid state for every saved
-    car: a schema-5 car with its doors open has no riders left for that floor, because they all
-    got off at once.
-  - The validator checks that `step` is in range, and that `step > 0` only while the doors are
-    open.
-  - No other fields change. P1's travel figures are unaffected.
+Replaced by section 7.3. A countdown alone is not enough: the committed batch, the person
+crossing the doors and the rider slots are saved explicitly.
 
 ### 2.3 Instrumentation (never saved; no effect on play)
 - `TowerSim` emits `transferred(person_id, car_id, floor, boarded: bool, tick)`. The QA driver
@@ -168,3 +161,127 @@ evidence.
   with the fixture saves. Original files are never touched before the player saves.
 - **Not in P2:** room interiors and people in rooms (P3); routines and lunch trips (P4);
   construction changes (G1).
+
+
+## 7. Clarifications after QA review (7938678641)
+
+### 7.1 Admission and the hold limit (no stop can be held open forever)
+- **Committed batch.** It is fixed once, at the tick the doors finish opening:
+  1. every rider whose destination is this floor, in boarding order; then
+  2. the **stop direction** is decided once, with the existing rules: the car's direction if
+     anyone remains aboard or there are requests ahead; otherwise the first waiting person's
+     direction. It does not change again during the stop;
+  3. the queue members on this floor going the stop direction, in queue order, up to the room
+     left once (1) is off.
+  The batch is served one person every `TRANSFER_TICKS`, off before on. **The doors cannot start
+  closing while the batch has anyone left.** The batch can be at most `2 × capacity` long, so it
+  ends within `2 × capacity × TRANSFER_TICKS` ticks.
+- **Late arrivals.** These are people who joined the queue after the batch was fixed. They are
+  considered only once the batch is empty, one at a time, and only while all of these hold:
+  - they go the stop direction;
+  - there is room;
+  - the doors have been open (`held`) fewer than `MAX_HOLD_TICKS`.
+  Each admission adds exactly one transfer. Once `held` reaches the limit, nobody more is
+  admitted, the dwell ends and the doors close. The time any stop stays open is therefore at most
+  `MAX_HOLD_TICKS + (2 × capacity + 1) × TRANSFER_TICKS + DWELL_TICKS`, whatever arrives.
+  People going the other way never board during the stop and wait for the car to come back.
+- **Tests:**
+  - adversarial arrivals: a new person joins every tick, in both directions, for 10 minutes;
+  - the bound above holds at every stop;
+  - off always comes before on;
+  - capacity is never exceeded;
+  - every committed person boards;
+  - every person left behind is served on a later stop;
+  - nobody waits forever (each waiting person boards within a bounded number of car round trips).
+
+### 7.2 Crossing the doors: each person is drawn exactly once
+- The simulation event happens at the **start** of a person's transfer.
+  - Their state changes then: they start walking when getting off, and become a rider when
+    getting on.
+  - Their wait or ride is recorded then.
+  - The car stores them as **`crossing`** until the transfer ends; `step` counts down from
+    `TRANSFER_TICKS`.
+- **Getting off:**
+  - the person is a walker who starts at the lift centre (inside the car) and walks out at
+    the normal speed;
+  - the car stops drawing them at that same tick, so they are drawn only as a walker;
+  - with 4 ticks between exits, people leave about 12.8 px apart.
+- **Getting on:**
+  - the person is a rider, in `passengers` and in a slot (7.3);
+  - while they are `crossing`, the layer draws them between their queue spot and their car slot,
+    at progress `(TRANSFER_TICKS − step + alpha) / TRANSFER_TICKS`;
+  - the car painter skips them until the transfer ends.
+- **Exactly one painter per person, by a fixed rule:**
+  - in the queue and not crossing: the queue painter;
+  - crossing: the crossing painter;
+  - aboard and not crossing: the car painter;
+  - walking or on stairs: the walker painter;
+  - in a room or away: not drawn (P3 changes that).
+  An integration test collects the ids drawn each frame for 10 minutes of rush. It requires no
+  duplicates, and exactly the expected set: every traveller in view, nobody else.
+- **Paused:** `alpha` and `step` are frozen, so the picture is still. **Saved and reloaded mid-
+  transfer:** `crossing`, `step`, the batch and the slots are restored exactly. The test compares
+  every drawn person's position, facing and slot before saving and after loading.
+- **The car is resized or removed mid-transfer.**
+  - **Car still at a served floor:**
+    - batch entries that are no longer valid are removed: a rider whose destination changed, or
+      a queued person who re-plans;
+    - the rest continue;
+    - if the crossing person was removed, `crossing` is cleared.
+  - **The car's position is no longer in the shaft:**
+    - the doors are shut (as now);
+    - the batch and `crossing` are cleared;
+    - riders are handled as now;
+    - a rider cut short gets no ride time (the P1 correction).
+  - **The shaft is demolished:** riders are put down and re-plan (as now), and the car is gone.
+  - Tests for each case, with `verify()` and save/load straight after the edit.
+
+### 7.3 Stable slots and the saved state (schema 6)
+- **Slots** are an array with one entry per place in the car (`capacity` entries), each holding a
+  person id or 0.
+  - A boarding person takes the **lowest free slot**.
+  - A person getting off frees their slot, and nobody else moves.
+  - Slots never change behaviour; they exist so the picture stays stable and is the same after
+    loading.
+- **Car entry in schema 6:** `[lift_id, pos, dir, door, timer, held, passengers, queues, step,
+  crossing, stop_dir, batch, slots]`.
+- **Validation:**
+  - `step` is in `0..TRANSFER_TICKS` and is above 0 only while the doors are open, with a
+    `crossing` set;
+  - `crossing` is 0, or a person who has just got off (now walking from this car's landing) or
+    on (in a slot);
+  - `stop_dir` is -1, 0 or 1; it is non-zero only while the doors are open, and it is consistent
+    with `dir`;
+  - `batch` has no duplicates. Its exits come first, are riders whose destination is this floor,
+    and are in boarding order. Its boarders are queue members on this floor going `stop_dir`;
+  - after the exits, the boarders fit the room left;
+  - `slots` has `capacity` entries, every passenger exactly once, and no other ids.
+  - Every one of these gets a tamper test.
+- **Migration 5 → 6, per car:**
+  - `step = 0`, `crossing = 0`, `batch = []`;
+  - `stop_dir` is the car's direction if the doors are open, otherwise 0;
+  - slots are filled in passenger order.
+  A schema-5 car with open doors never had riders due off (they all left at once), so it continues
+  as a stop whose batch is finished: in dwell, admitting late arrivals until the hold limit, exactly
+  as before. One car in each door state is migrated in the tests, run on, and checked against
+  `verify()`. The 3 → 4 → 5 → 6 chain is run on the fixture saves.
+
+### 7.4 Statistics
+- Waits are recorded at each person's own boarding tick, and rides at their own getting-off tick.
+  This includes the P1 correction: a cut-short ride is not timed.
+- **Midnight:** the day closes at the start of the midnight tick, before the cars move. An event
+  on that tick belongs to the new day. A ride that crosses midnight counts on the day it ends; a
+  wait counts on the day the person boards. There is a test for each.
+- All P1 tests stay as they are: B1 dispatch, waits, rides, trips, the shortened-shaft case,
+  migrations, and tamper tests.
+
+### 7.5 Evidence conditions
+- Every acceptance capture uses a **tower built from an empty plot** by mouse input through the
+  normal build tools (the same way as the existing build-by-clicking test), with **no
+  `stage_full_occupancy`**. The HUD clock and speed stay visible in every frame, and each capture
+  is labelled with commit, renderer and resolution.
+- Unchanged:
+  - the art baseline;
+  - all existing regression, finance and save tests;
+  - the incremental schedule in section 5.
+  P2 does not expand into P3 or G1.
