@@ -114,6 +114,11 @@ released, and these entries describe work in progress.
   tower by setting the camera zoom without its target, so the camera kept easing and the click
   landed elsewhere about half the time (reproduced on the previous commit as well).
 
+- (P1 correction, found by independent QA) A rider whose shaft was shortened under them was put
+  down at the new end and their cut-short ride was recorded as a completed ride. Their ride is
+  now no longer timed from the moment it is cut short, and the trip counts as re-planned or
+  abandoned. Tested with and without a save and load between the shortening and the stop.
+
 ### Changed (P1)
 - Save schema 5: each person records when they boarded and when their trip began, and the daily
   accounts gain ride, trip, re-plan and abandoned figures. Each closed day says how its lift

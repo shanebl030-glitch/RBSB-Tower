@@ -521,6 +521,10 @@ func _resize_car(car: LiftCar, r: RoomInstance) -> void:
 			p.legs[p.leg_index] = TransportNetwork.Leg.new(leg.kind, leg.floor, end, leg.x, leg.link_id)
 			# After getting off they re-plan from that floor.
 			p.legs.resize(p.leg_index + 1)
+			# The ride they boarded for can no longer be completed: stop timing it, so getting
+			# off at the new end is not recorded as a completed ride. (Their trip continues and
+			# counts as re-planned or, with no way on, abandoned.)
+			p.boarded_at = -1
 	# Waiting people on floors no longer served re-plan (done by sync for all waiters).
 	for wf: int in car.waiting.keys():
 		if not car.serves(wf):

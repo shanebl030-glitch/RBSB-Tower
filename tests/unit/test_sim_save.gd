@@ -178,6 +178,86 @@ func test_saves_on_every_tick_of_a_lift_stop_carry_on_identically() -> void:
 	check(boarded > 0 and alighted > 0, "the stop saw people board (%d) and get off (%d)" % [boarded, alighted])
 
 
+## P1 correction (James, 7938678641): a ride cut short because the shaft was shortened under the
+## rider is not a completed ride. Only genuine rides may be recorded, also across a save and load
+## made between the shortening and the forced stop; the cut-short trip counts as re-planned.
+func test_a_ride_cut_short_by_shortening_the_shaft_is_not_recorded_as_a_ride() -> void:
+	for reload in [false, true]:
+		_check_cut_short_rides(reload)
+
+
+func _check_cut_short_rides(reload: bool) -> void:
+	state = TowerState.new(rules)
+	var lift := _busy_tower() # lift G-6
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var car: LiftCar = sim.cars[lift.id]
+	var bound_for_top := func(s: TowerSim) -> bool:
+		for pid: int in car.passengers:
+			if s.people[pid].current_leg().to_floor == 6:
+				return true
+		return false
+	if not _run_until(sim, bound_for_top, "a rider bound for floor 6"):
+		return
+	var cut: Dictionary[int, bool] = {}
+	for pid: int in car.passengers:
+		if sim.people[pid].current_leg().to_floor == 6:
+			cut[pid] = true
+	check(state.resize(lift.id, 0, 6).is_ok(), "shorten the shaft to G-5 while riders are bound for 6")
+	sim.ensure_synced()
+	var label := "with a reload" if reload else "without a reload"
+	if reload:
+		var result := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
+		check(result.ok, "%s: loads after shortening: %s" % [label, result.error])
+		if not result.ok:
+			return
+		sim = result.sim
+		state = result.state
+	car = sim.cars[lift.id]
+	for pid: int in cut:
+		var p: Person = sim.people[pid]
+		check(p.current_leg().to_floor == 5, "%s: rider %d now gets off at 5" % [label, pid])
+		check_eq(p.boarded_at, -1, "%s: rider %d's interrupted ride is no longer timed" % [label, pid])
+	var stamps: Dictionary[int, int] = {}
+	for pid: int in car.passengers:
+		stamps[pid] = sim.people[pid].boarded_at
+	var genuine := 0
+	var replans_before := sim.book.replans + sim.book.abandoned
+	var mismatches: Array[String] = []
+	var cut_left := cut.size()
+	for i in 1200:
+		var rides_before := sim.book.rides
+		var total_before := sim.book.ride_total
+		sim.tick()
+		var t := sim.now()
+		var want_rides := 0
+		var want_total := 0
+		for pid: int in stamps.keys():
+			var p: Person = sim.people.get(pid)
+			if p == null or p.state != Person.State.RIDING:
+				if cut.has(pid):
+					cut_left -= 1
+				elif stamps[pid] >= 0:
+					want_rides += 1
+					want_total += t - stamps[pid]
+				stamps.erase(pid)
+		for p: Person in sim.people.values():
+			if p.state == Person.State.RIDING and not stamps.has(p.id):
+				stamps[p.id] = p.boarded_at
+		genuine += want_rides
+		if (sim.book.rides - rides_before != want_rides or sim.book.ride_total - total_before != want_total) and mismatches.size() < 3:
+			mismatches.append("t=%d: %d genuine rides of %d s, recorded %d of %d s" % [t, want_rides, want_total,
+				sim.book.rides - rides_before, sim.book.ride_total - total_before])
+		if cut_left == 0 and i > 300:
+			break
+	check_eq(cut_left, 0, "%s: every cut-short rider got off" % label)
+	check(genuine > 0, "%s: genuine rides happened meanwhile (%d)" % [label, genuine])
+	check(mismatches.is_empty(), "%s: only genuine rides recorded: %s" % [label, mismatches])
+	check(sim.book.replans + sim.book.abandoned - replans_before >= cut.size(),
+			"%s: each cut-short trip counts as re-planned or abandoned, not completed" % label)
+	check(sim.verify().is_empty(), "%s: consistent: %s" % [label, sim.verify()])
+
+
 func test_save_twice_gives_identical_files() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
