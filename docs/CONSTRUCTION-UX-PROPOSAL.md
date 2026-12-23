@@ -2,10 +2,14 @@
 
 Created By Shane BlackbuRn
 
-Status: **proposal only, awaiting Shano's decisions and James's review. No coding is
-authorised.** Source: Shano's hands-on test of the eaaffed P3.1 test candidate on his Linux Mint
-laptop (2560×1600), relayed by James in PR #3 comment 8004322240. P3.1's independent review is
-still pending, and nothing here changes it.
+Status: **direction approved by Shano ("Agree and approved", PR #3 comment 8004588709) with the
+decisions in section 8, which override sections 3-6 wherever they differ.** Staged implementation
+only: **U1 starts after James's independent P3.1 review is cleared**, failing tests first, with
+exact neutrality against the verified P3.1 baseline. U2 is gated on U1's review; U3 on U2's review
+plus a detailed layer design check. No blanket approval of later stages, purchases, art or audio
+rollout, service-floor selection, merge, tag or release. Source of the feedback: Shano's
+hands-on test of the eaaffed P3.1 test candidate on his Linux Mint laptop (2560×1600), relayed by
+James in PR #3 comment 8004322240.
 
 ## 1. Owner feedback, recorded
 
@@ -198,3 +202,36 @@ at the cost of re-running P3.2's route tests afterwards.
 ## 7. Not in scope
 Service-floor selection, express lifts, art rollout, audio, purchases, merge, tag or release.
 GPU measurements on Shano's laptop remain a separate gate.
+
+## 8. Approved decisions (PR #3 comment 8004588709)
+- **D1. Inspector docked on the right,** in its own reserved layout column (not my
+  recommendation, which was to keep it floating; Shano chose the docked column). Neither the
+  inspector nor the bottom strip (tools, clock, speeds) may cover the playable view or accept world
+  build clicks. Responsive at the minimum window (1024×720), every supported UI scale, 16:10,
+  ultrawide and 4K: the tower keeps enough area, and the panel scrolls when its content is taller
+  than the space. Placement, clamping and zoom anchoring account for both reserved areas (bottom
+  strip and right column).
+- **D2.** Lobby price unchanged under a shaft.
+- **D3.** Shaft placement and extension through offices, flats and cafés are **blocked**, with the
+  unit highlighted and an explicit reason. No demolition, not even of vacant units, in this scope.
+  Reserved vertical transport space and flexible floor layouts are to be planned separately, if
+  needed.
+- **D4. Order: P3.1 independent gate → U1 → U2 → U3 → P3.2.**
+- **D5.** The stairs overlay comes later (not in U3).
+- **Navigation (U1):**
+  - keep wheel zoom;
+  - Select: left-drag pans past a threshold, a still click inspects;
+  - build tools: Space + left-drag pans;
+  - middle and right drag and keyboard panning stay.
+- **U1 evidence:** before/after screenshots and real gameplay clips showing every gesture, resize
+  and fullscreen at 1024×720 (minimum), 1600×900, 2560×1600 and 3840×2160, labelled as a software
+  rendering proxy (physical GPU later).
+- **U2 additions:**
+  - preview the actual extent and price that will be committed;
+  - make a partial or blocked extension obvious before the button is released;
+  - keep the existing car's identity and a valid passenger and queue state, including during
+    live edits.
+- **U3 design check before coding:** selection and inspection of overlapping rooms, cell
+  indexing, support, undo/redo, saves, painting of a lobby and lift together with their
+  footpaths, cost and route identity.
+
