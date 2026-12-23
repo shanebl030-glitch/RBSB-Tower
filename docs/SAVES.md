@@ -39,7 +39,11 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   *partial* (the day an older save was upgraded).
   **6** (P2) = each lift car also records its transfer state: the `step` of the person crossing its
   doors, who is `crossing`, the stop direction, the committed batch still to get off and on, and
-  each rider's slot in the car.
+  each rider's slot in the car. `crossing` may be −1 (someone who got off and has since left the
+  game). Loading checks who is crossing and that every rider due out at an open stop is still in
+  the batch (P2 review). Development saves from before that fix with a dead id in `crossing`
+  (only possible if a room was demolished within 4 s of someone leaving a car for it) are
+  rejected with a message; schema 6 has not been released.
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).

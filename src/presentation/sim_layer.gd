@@ -123,8 +123,15 @@ func _paint_vacancy(ci: ArtMesh, view: Rect2) -> void:
 ## Car position in floors (fractional while moving) and door opening 0..1, smoothed by alpha.
 func car_view(car: LiftCar) -> Vector2:
 	var pos := float(car.pos)
-	if car.door == LiftCar.Door.CLOSED and not car.at_floor() and car.dir != 0:
-		pos += car.dir * alpha # between floors the car always moves on next tick
+	if car.door == LiftCar.Door.CLOSED:
+		if not car.at_floor():
+			pos += car.dir * alpha # between floors the car always moves on next tick
+		else:
+			# At a floor it moves on only if it neither stops nor waits: ask the car's own plan,
+			# so a car passing a floor does not pause a tick and then jump.
+			var plan := car.plan_step(sim.people)
+			if plan.x == LiftCar.PLAN_MOVE:
+				pos += plan.y * alpha
 	var open := 0.0
 	match car.door:
 		LiftCar.Door.OPENING:
@@ -298,57 +305,74 @@ func person_view(p: Person, queue_slot: int = 0) -> Variant:
 			var y := lerpf(floor_surface_y(lo), floor_surface_y(lo + 1), up)
 			return Vector3(wx, y, 1.0 if leg.x >= p.x else -1.0)
 		Person.State.WAITING:
-			# Queue on the landing beside the doors: first left of the doors, then right, then
-			# further out, facing the doors.
-			var side := -1.0 if queue_slot % 2 == 0 else 1.0
-			var off := QUEUE_START + (queue_slot / 2) * QUEUE_GAP
-			return Vector3(x_to_world(p.x) + side * off, floor_surface_y(p.floor), -side)
+			# Their place in the queue (see queue_place): the side for their direction, at
+			# `queue_slot` places out, once they have walked there from the doors.
+			var side := queue_side(p.lift_direction())
+			var off := QUEUE_START + queue_slot * QUEUE_GAP
+			var d := (sim.now() - p.wait_since + alpha) * WALK_PX_PER_TICK
+			return Vector3(x_to_world(p.x) + side * minf(d, off), floor_surface_y(p.floor), side if d < off else -side)
 	return null
+
+
+## People going up queue left of the doors, people going down right of them (P2 review
+## 7980106966: a stable side per person, so nobody swaps sides when the queue moves on).
+static func queue_side(direction: int) -> float:
+	return -1.0 if direction >= 0 else 1.0
+
+
+## World pixels a person walks per tick.
+const WALK_PX_PER_TICK := WorldGrid.BAY_W * TransportNetwork.WALK_UNITS_PER_TICK / TransportNetwork.X_UNITS_PER_BAY
+
+
+## Transfer progress 0..1 of a car's current crossing (frozen while paused).
+func crossing_progress(car: LiftCar) -> float:
+	return clampf((LiftCar.TRANSFER_TICKS - car.step + alpha) / LiftCar.TRANSFER_TICKS, 0.0, 1.0)
+
+
+## Continuous queue places (review 7980106966, finding 3), person id -> place (a float, 0 = the
+## front of their side). Each direction keeps its own line in queue order; while a boarder is
+## crossing, the people behind them on that side move up one place over the transfer instead of
+## jumping. Only queues of cars that match their shaft (not mid-edit).
+func queue_places() -> Dictionary:
+	var out: Dictionary = {}
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		var r := state.get_room(lid)
+		if r == null or car.bottom != r.floor_index or car.top != r.top_floor():
+			continue
+		var shuffling := 0 # direction of a boarder crossing now (their side moves up), else 0
+		if car.step > 0 and car.crossing > 0 and car.passengers.has(car.crossing):
+			var b: Person = sim.people.get(car.crossing)
+			if b != null:
+				shuffling = 1 if car.stop_dir >= 0 else -1
+		var k := crossing_progress(car)
+		for f: int in car.waiting:
+			var n_up := 0
+			var n_down := 0
+			for pid: int in car.waiting[f]:
+				var p: Person = sim.people.get(pid)
+				if p == null:
+					continue
+				var d := p.lift_direction()
+				var i := n_up if d >= 0 else n_down
+				if d >= 0:
+					n_up += 1
+				else:
+					n_down += 1
+				var place := float(i)
+				if shuffling != 0 and f == car.floor_index() and (d >= 0) == (shuffling > 0):
+					place += 1.0 - k
+				out[pid] = place
+	return out
 
 
 ## Painters (P2-DESIGN 7.2), exactly one per person: queue (back lane, drawn first), crossing
 ## (a boarder between the queue and their car slot), walkers and climbers (front lane). Riders
 ## are drawn by the car painter; people in rooms or away are not drawn.
 func _paint_people(rec: ArtMesh, view: Rect2, detail: bool) -> void:
-	var slots: Dictionary[int, int] = {}
-	for car: LiftCar in sim.cars.values():
-		for f: int in car.waiting:
-			var q: Array = car.waiting[f]
-			for i in q.size():
-				slots[q[i]] = i
-	var ids: Array[int] = []
-	ids.assign(sim.people.keys())
-	ids.sort() # stable draw order
-	# Queue: the back lane, slightly higher and shaded, so people walking out pass in front.
-	for pid: int in ids:
-		var p: Person = sim.people[pid]
-		if p.state != Person.State.WAITING:
-			continue
-		var v: Variant = person_view(p, slots.get(pid, 0))
-		if v != null:
-			var pv: Vector3 = v
-			_paint_one(rec, view, p, Vector2(pv.x, pv.y - QUEUE_LANE_RISE), pv.z, false, detail, QUEUE_SHADE)
-	# Boarders crossing the doors: from the head of the queue to their slot in the car.
-	for lid: int in sim.cars:
-		var car := sim.cars[lid]
-		if car.step <= 0 or not car.passengers.has(car.crossing):
-			continue
-		var p: Person = sim.people.get(car.crossing)
-		var r := state.get_room(lid)
-		if p == null or r == null or car.bottom != r.floor_index or car.top != r.top_floor():
-			continue
-		var v := crossing_view(car, r)
-		_paint_one(rec, view, p, Vector2(v.x, v.y), v.z, true, detail, 1.0)
-	# Walkers and climbers: the front lane.
-	for pid: int in ids:
-		var p: Person = sim.people[pid]
-		if not p.state in [Person.State.WALKING, Person.State.ON_STAIRS]:
-			continue
-		var v: Variant = person_view(p)
-		if v == null:
-			continue
-		var pv: Vector3 = v
-		_paint_one(rec, view, p, Vector2(pv.x, pv.y), pv.z, true, detail, 1.0)
+	for e: Array in _layout_entries():
+		var p: Person = sim.people[e[0]]
+		_paint_one(rec, view, p, e[1], e[2], e[3], detail, e[4])
 
 
 ## Queue figures stand in a back lane: this much higher on screen and slightly shaded.
@@ -373,15 +397,128 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 ## progress (TRANSFER_TICKS - step + alpha) / TRANSFER_TICKS (frozen while paused).
 func crossing_view(car: LiftCar, r: RoomInstance) -> Vector3:
 	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
-	var k := clampf((LiftCar.TRANSFER_TICKS - car.step + alpha) / LiftCar.TRANSFER_TICKS, 0.0, 1.0)
+	var k := crossing_progress(car)
 	var f := car.floor_index()
-	var start := Vector2(x_to_world(TransportNetwork.lift_x(r)) - QUEUE_START, floor_surface_y(f) - QUEUE_LANE_RISE)
+	# They start exactly where they stood: the front place of their side, or as far as they had
+	# walked out from the doors when they got on (a late arrival).
+	var side := queue_side(car.stop_dir)
+	var start_x := x_to_world(TransportNetwork.lift_x(r))
+	var p: Person = sim.people.get(car.crossing)
+	if p != null:
+		var boarded_at := sim.now() - (LiftCar.TRANSFER_TICKS - car.step)
+		start_x += side * minf(maxf(boarded_at - p.wait_since, 0) * WALK_PX_PER_TICK, QUEUE_START)
+	var start := Vector2(start_x, floor_surface_y(f) - QUEUE_LANE_RISE)
 	var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor() - f))
 	var slot := car.slots.find(car.crossing)
 	var sf := TransportArt.rider_slot_foot(car_rect, maxi(slot, 0))
 	var end := rect.position + Vector2(sf.x, sf.y)
 	var at := start.lerp(end, k)
 	return Vector3(at.x, at.y, 1.0 if end.x >= start.x else -1.0)
+
+
+## Where someone getting off is drawn while crossing: from their slot in the car (kept until the
+## transfer ends) to where they are walking, so they step out instead of appearing at the doors.
+func exit_view(car: LiftCar, r: RoomInstance, p: Person) -> Variant:
+	var walk: Variant = person_view(p)
+	if walk == null:
+		return null
+	var w: Vector3 = walk
+	var slot := car.slots.find(p.id)
+	if slot < 0:
+		return w # (older saves free the slot at once)
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+	var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor() - car.floor_index()))
+	var sf := TransportArt.rider_slot_foot(car_rect, slot)
+	var start := rect.position + Vector2(sf.x, sf.y)
+	var at := start.lerp(Vector2(w.x, w.y), crossing_progress(car))
+	return Vector3(at.x, at.y, w.z)
+
+
+## Every person drawn now and their feet in world space (person id -> Vector2): queue, crossing,
+## walkers and climbers, and riders in their slots. The painters draw exactly these; tests check
+## them (one entry per person, and continuity from frame to frame).
+func people_layout() -> Dictionary:
+	var out: Dictionary = {}
+	for e: Array in _layout_entries():
+		out[e[0]] = e[1]
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		var r := state.get_room(lid)
+		if r == null or car.bottom != r.floor_index or car.top != r.top_floor():
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+		var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor()) - car_view(car).x)
+		for i in car.slots.size():
+			var pid := car.slots[i]
+			if pid == 0 or (pid == car.crossing and car.step > 0) or not sim.people.has(pid):
+				continue
+			var f := TransportArt.rider_slot_foot(car_rect, i)
+			out[pid] = rect.position + Vector2(f.x, f.y)
+	return out
+
+
+## Queue, crossing and walker entries: [person id, feet, facing, moving, shade], in draw order.
+func _layout_entries() -> Array:
+	var out: Array = []
+	var places := queue_places()
+	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		if car.step > 0 and car.crossing > 0 and not car.passengers.has(car.crossing):
+			exiting[car.crossing] = lid
+	var ids: Array[int] = []
+	ids.assign(sim.people.keys())
+	ids.sort() # stable draw order
+	# Queue: the back lane, slightly higher and shaded, so people walking out pass in front.
+	for pid: int in ids:
+		var p: Person = sim.people[pid]
+		if p.state != Person.State.WAITING:
+			continue
+		var place: float = places.get(pid, -1.0)
+		var v: Variant = person_view(p, 0) if place < 0.0 else _queue_view(p, place)
+		if v != null:
+			var pv: Vector3 = v
+			var walking := absf(pv.z - queue_side(p.lift_direction())) < 0.01
+			out.append([pid, Vector2(pv.x, pv.y - QUEUE_LANE_RISE), pv.z, walking, QUEUE_SHADE])
+	# Boarders crossing the doors: from their place in the queue to their slot in the car.
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		if car.step <= 0 or not car.passengers.has(car.crossing):
+			continue
+		var p: Person = sim.people.get(car.crossing)
+		var r := state.get_room(lid)
+		if p == null or r == null or car.bottom != r.floor_index or car.top != r.top_floor():
+			continue
+		var v := crossing_view(car, r)
+		out.append([p.id, Vector2(v.x, v.y), v.z, true, 1.0])
+	# Walkers and climbers: the front lane (people just off a car step out of their slot).
+	for pid: int in ids:
+		var p: Person = sim.people[pid]
+		if not p.state in [Person.State.WALKING, Person.State.ON_STAIRS]:
+			continue
+		var v: Variant = null
+		if exiting.has(pid):
+			var lid: int = exiting[pid]
+			var r := state.get_room(lid)
+			var car := sim.cars[lid]
+			if r != null and car.bottom == r.floor_index and car.top == r.top_floor():
+				v = exit_view(car, r, p)
+		if v == null:
+			v = person_view(p)
+		if v == null:
+			continue
+		var pv: Vector3 = v
+		out.append([pid, Vector2(pv.x, pv.y), pv.z, true, 1.0])
+	return out
+
+
+## A waiting person at a continuous queue place (see queue_places), walking out from the doors
+## to it when they have just joined.
+func _queue_view(p: Person, place: float) -> Vector3:
+	var side := queue_side(p.lift_direction())
+	var off := QUEUE_START + place * QUEUE_GAP
+	var d := (sim.now() - p.wait_since + alpha) * WALK_PX_PER_TICK
+	return Vector3(x_to_world(p.x) + side * minf(d, off), floor_surface_y(p.floor), side if d < off else -side)
 
 
 ## Forwards drawing calls with an offset, so artwork written in a structure's local

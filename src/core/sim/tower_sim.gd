@@ -522,8 +522,7 @@ func _resize_car(car: LiftCar, r: RoomInstance) -> void:
 		car.door = LiftCar.Door.CLOSED
 		# The stop is over: nobody is mid-transfer any more (P2-DESIGN 7.2).
 		car.batch.clear()
-		car.crossing = 0
-		car.step = 0
+		car.end_transfer()
 		car.stop_dir = 0
 	for pid: int in car.passengers:
 		var p: Person = people[pid]
@@ -542,19 +541,10 @@ func _resize_car(car: LiftCar, r: RoomInstance) -> void:
 		if not car.serves(wf):
 			car.waiting.erase(wf)
 	car.rebuild_cache(people)
-	# Car still stopped at a served floor: drop batch entries that are no longer valid (a rider
-	# whose destination changed, a queued person no longer here); the rest continue.
-	if not car.batch.is_empty():
-		var here := car.floor_index()
-		var q: Array = car.waiting.get(here, [])
-		var kept: Array[int] = []
-		for pid: int in car.batch:
-			if car.passengers.has(pid):
-				if car.people_dest_cache.get(pid, LiftCar.NO_FLOOR) == here:
-					kept.append(pid)
-			elif q.has(pid):
-				kept.append(pid)
-		car.batch = kept
+	# Car still stopped at a served floor: every rider now due out here (a ride cut down to this
+	# floor included) is committed first, then the boarders still queued here (review 7980106966).
+	if car.door == LiftCar.Door.OPEN:
+		car.recommit_exits(people)
 
 
 func _remove_car(car: LiftCar) -> void:
@@ -807,7 +797,7 @@ static func _add_to(by_type: Dictionary, type_id: String, amount: int) -> void:
 
 func _remove_person(p: Person) -> void:
 	for car: LiftCar in cars.values():
-		car.remove_person(p.id)
+		car.forget_person(p.id)
 	_active.erase(p.id)
 	people.erase(p.id)
 
@@ -879,6 +869,7 @@ func average_wait() -> float:
 func verify() -> PackedStringArray:
 	var out := PackedStringArray()
 	var placed: Dictionary[int, int] = {}
+	var crossers: Dictionary[int, bool] = {}
 	for lid: int in cars:
 		var car := cars[lid]
 		var r := state.get_room(lid)
@@ -894,6 +885,10 @@ func verify() -> PackedStringArray:
 		var tp := car.transfer_problem(people)
 		if tp != "":
 			out.append("Car %d %s." % [lid, tp])
+		if car.crossing > 0:
+			if crossers.has(car.crossing):
+				out.append("Person %d is crossing the doors of two cars." % car.crossing)
+			crossers[car.crossing] = true
 		for pid: int in car.passengers:
 			placed[pid] = placed.get(pid, 0) + 1
 			var p: Person = people.get(pid)

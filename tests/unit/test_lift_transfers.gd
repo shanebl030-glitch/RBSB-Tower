@@ -254,7 +254,8 @@ func test_adversarial_arrivals_keep_every_bound() -> void:
 	check_eq(overtaken, 0, "first come, first served per floor and direction")
 
 
-## Slots: a boarder takes the lowest free slot; someone leaving frees theirs and nobody moves.
+## Slots: a boarder takes the lowest free slot; someone leaving keeps theirs only while crossing
+## the doors (drawn moving out of it), then frees it; nobody else moves.
 func test_riders_keep_stable_slots() -> void:
 	var car := _car()
 	var people := {}
@@ -269,6 +270,8 @@ func test_riders_keep_stable_slots() -> void:
 		var held_ids: Array = car.slots.filter(func(v: int) -> bool: return v != 0)
 		held_ids.sort()
 		var aboard: Array = car.passengers.duplicate()
+		if car.step > 0 and car.crossing > 0 and not car.passengers.has(car.crossing):
+			aboard.append(car.crossing) # got off, still crossing: keeps the slot until done
 		aboard.sort()
 		if held_ids != aboard and inconsistent.size() < 3:
 			inconsistent.append(t))
@@ -282,7 +285,7 @@ func test_riders_keep_stable_slots() -> void:
 			after_floor2 = s
 	check(not after_board.is_empty(), "boarders took slots 0..4 in order")
 	check(not after_floor2.is_empty(), "after floor 2 the others kept their slots")
-	check(inconsistent.is_empty(), "every tick, slots hold exactly the passengers (bad ticks %s)" % [inconsistent])
+	check(inconsistent.is_empty(), "every tick, slots hold exactly the passengers and anyone still crossing out (bad ticks %s)" % [inconsistent])
 
 
 ## The crossing person and step: set at the start of each transfer, counted down, cleared at
@@ -453,6 +456,99 @@ func test_shaft_edits_mid_transfer_stay_consistent() -> void:
 		for i in 1800:
 			sim.tick()
 		check(sim.verify().is_empty(), "%s: consistent half an hour on: %s" % [edit, sim.verify()])
+
+
+## Review 7980106966, finding 1: someone who just got off and stops existing during their
+## transfer (here: their office is demolished) leaves the crossing marked CROSSING_GONE, not a
+## dangling id. The doors still wait out the transfer; the game verifies, saves, loads exactly and
+## carries on.
+func test_a_person_removed_while_crossing_out_leaves_a_gone_marker() -> void:
+	var lift := _tower(6)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var car: LiftCar = sim.cars[lift.id]
+	var who: Person = null
+	for i in 4 * 3600:
+		sim.tick()
+		if car.step == LiftCar.TRANSFER_TICKS and car.crossing > 0 and not car.passengers.has(car.crossing):
+			var p: Person = sim.people[car.crossing]
+			# The top floor, so the office has nothing above it and can be demolished.
+			if not p.leaving and car.floor_index() == 6 and state.get_room(p.room_id).floor_index == 6:
+				who = p
+				break
+	if not check(who != null, "found someone just off the car, heading for a room on that floor"):
+		return
+	var step := car.step
+	var room_id := who.room_id
+	var dem := state.demolish(room_id)
+	check(dem.is_ok(), "their office can be demolished: %s" % dem.message)
+	sim.ensure_synced()
+	check(not sim.people.has(who.id), "they are gone")
+	check_eq(car.crossing, LiftCar.CROSSING_GONE, "the crossing is marked gone")
+	check_eq(car.step, step, "the transfer still runs out")
+	check(not car.slots.has(who.id), "their slot is free")
+	check(state.get_room(room_id) == null, "the office is gone")
+	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
+	var text := SaveCodec.encode(state, 1, sim)
+	var loaded := SaveCodec.decode(text, rules)
+	if check(loaded.ok, "saves and loads: %s" % loaded.error):
+		check_eq(JSON.stringify(loaded.sim.snapshot()), JSON.stringify(sim.snapshot()), "restored exactly")
+	for i in LiftCar.TRANSFER_TICKS + 1:
+		sim.tick()
+		check(sim.verify().is_empty(), "consistent after %d ticks: %s" % [i + 1, sim.verify()])
+	check(car.crossing != LiftCar.CROSSING_GONE, "the marker clears when the transfer ends")
+
+
+## Review 7980106966, finding 2: a shaft shortened under an open stop so that a rider's ride now
+## ends on this very floor makes them due out: they are committed straight away, ahead of every
+## boarder, nobody boards while they are still aboard, and saving at that moment works.
+func test_a_ride_cut_down_to_the_open_floor_gets_off_before_anyone_boards() -> void:
+	var lift := _tower(6)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var car: LiftCar = sim.cars[lift.id]
+	var found := false
+	for i in 6 * 3600:
+		sim.tick()
+		if car.door != LiftCar.Door.OPEN or car.step == 0 or car.floor_index() < 2 or car.floor_index() > 5:
+			continue
+		for pid: int in car.passengers:
+			if car.people_dest_cache[pid] > car.floor_index():
+				found = true
+		if found:
+			break
+	if not check(found, "found an open stop with a rider going higher"):
+		return
+	var f := car.floor_index()
+	var cut: Array[int] = []
+	for pid: int in car.passengers:
+		if car.people_dest_cache[pid] > f:
+			cut.append(pid)
+	check(state.resize(lift.id, 0, f + 1).is_ok(), "the shaft can be shortened to end at floor %d" % f)
+	sim.ensure_synced()
+	check(sim.verify().is_empty(), "consistent straight after: %s" % [sim.verify()])
+	check_eq(car.door, LiftCar.Door.OPEN, "the stop carries on")
+	for pid: int in cut:
+		check(car.batch.has(pid), "rider %d (cut down to this floor) is committed" % pid)
+	var loaded := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
+	check(loaded.ok, "saves and loads straight after: %s" % loaded.error)
+	var bad: Array[String] = []
+	var watch := func(pid: int, car_id: int, fl: int, boarded: bool, t: int) -> void:
+		if car_id != lift.id or not boarded or fl != f:
+			return
+		for c: int in cut:
+			if car.passengers.has(c):
+				bad.append("%d boarded at %d while %d was still due out" % [pid, t, c])
+	sim.transferred.connect(watch)
+	for i in 300:
+		sim.tick()
+		check(sim.verify().is_empty(), "consistent at tick %d: %s" % [i, sim.verify()])
+		if not sim.verify().is_empty():
+			break
+	sim.transferred.disconnect(watch)
+	check(bad.is_empty(), "off before on: %s" % [bad])
+	for pid: int in cut:
+		check(not car.passengers.has(pid), "rider %d got off" % pid)
 
 
 ## P2-DESIGN 7.4: the day closes at the start of the midnight tick, before the cars move, so a

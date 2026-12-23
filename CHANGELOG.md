@@ -7,6 +7,28 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Fixed (P2 review 7980106966)
+- **Saves:** loading now rejects a lift car whose `crossing` is someone who could not be crossing
+  (a never-issued id, someone in their room, on another floor, in another car or queued), and a
+  stop whose committed batch has lost a rider due out (which let someone board ahead of them).
+  Someone who gets off and then stops existing mid-transfer (their room demolished) is recorded as
+  −1, not a dangling id.
+- **Shaft shortened under an open stop:** riders whose ride now ends on this floor are committed to
+  get off first, even if the stop's batch was finished; nobody boards ahead of them.
+- **Queues no longer jump:** people going up queue left of the doors and people going down right,
+  each keeping their side; the line moves up smoothly behind a boarder; a boarder starts from where
+  they stood; someone joining walks to their place; someone getting off steps out of their slot.
+  Cars passing a floor are drawn moving through it.
+- **Tests:** tamper regressions for both save findings (written first, failing before the fix);
+  the whole-stop save test now compares each reload with the original game run uninterrupted;
+  a shortened-shaft-mid-stop test; a deleted-while-crossing test; a six-hour natural continuity
+  test (both directions queueing, nobody drawn moves over 6 px between quarter-tick samples);
+  pause and mid-transfer reload keep the picture.
+- **Asset inventory check** rewritten (`tools/asset_inventory_check.py`, inventory schema 2):
+  NUL-separated paths, media found by content as well as extension, video/3D/archive formats,
+  duplicate records, structured provenance and approval, licence policy, a `--release` mode and a
+  `--package` manifest-vs-package mode, with a self-test.
+
 ### Changed (P2, part 2: drawing the lift truthfully)
 - **Every rider is drawn** (was at most 8 of 16), each in a stable slot in three staggered depth
   rows (6 front, 5 middle, 5 back), so heads stay visible and nobody jumps when someone leaves.

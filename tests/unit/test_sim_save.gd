@@ -674,9 +674,11 @@ func _mid_transfer(s: TowerSim) -> bool:
 
 
 ## P2-DESIGN 4.8: save and load on every tick of a whole stop where riders get off and people get
-## on, from the doors opening until they have closed again; every reload restores exactly and
-## matches the uninterrupted game ten minutes later.
+## on, from the doors opening until they have closed again. Every reload restores exactly, and ten
+## minutes later matches the ORIGINAL game, which ran on uninterrupted (review 7980106966: not a
+## second decode of the same save).
 func test_saves_on_every_tick_of_a_whole_p2_stop_carry_on_identically() -> void:
+	const AHEAD := 600
 	_busy_tower()
 	var sim := TowerSim.new(state)
 	sim.stage_full_occupancy()
@@ -697,36 +699,45 @@ func test_saves_on_every_tick_of_a_whole_p2_stop_carry_on_identically() -> void:
 	for c: LiftCar in sim.cars.values():
 		if c.door == LiftCar.Door.OPENING:
 			car = c
-	var ticks := 0
+	# The original runs straight through: a save and a snapshot hash every tick of the stop, then
+	# hashes on for AHEAD more ticks.
+	var saves: Array[String] = []
+	var hashes: Array[String] = []
 	var saw_step := false
 	var on := 0
 	var off := 0
-	while ticks < 400:
-		var before := [sim.book.waits, sim.book.rides]
-		var text := SaveCodec.encode(state, 1, sim)
-		var result := SaveCodec.decode(text, rules)
-		if not result.ok:
-			fail("tick %d: did not load: %s" % [ticks, result.error])
-			return
-		if _snap(result.sim) != _snap(sim):
-			fail("tick %d: did not restore exactly" % ticks)
-			return
-		var ref: TowerSim = SaveCodec.decode(text, rules).sim
-		result.sim.run(600)
-		ref.run(600)
-		if _snap(result.sim) != _snap(ref):
-			fail("tick %d: a reload diverged from the uninterrupted game" % ticks)
-			return
-		saw_step = saw_step or car.step > 0
-		sim.tick()
-		on += sim.book.waits - int(before[0])
-		off += sim.book.rides - int(before[1])
-		ticks += 1
-		if car.door == LiftCar.Door.CLOSED:
+	var stop_ticks := -1
+	var t := 0
+	while true:
+		if stop_ticks < 0:
+			saves.append(SaveCodec.encode(state, 1, sim))
+			saw_step = saw_step or car.step > 0
+		hashes.append(_snap(sim).sha256_text())
+		if stop_ticks >= 0 and t >= stop_ticks + AHEAD:
 			break
+		var before := [sim.book.waits, sim.book.rides]
+		sim.tick()
+		t += 1
+		if stop_ticks < 0:
+			on += sim.book.waits - int(before[0])
+			off += sim.book.rides - int(before[1])
+			if car.door == LiftCar.Door.CLOSED or t >= 400:
+				stop_ticks = t
+	for i in saves.size():
+		var result := SaveCodec.decode(saves[i], rules)
+		if not result.ok:
+			fail("tick %d: did not load: %s" % [i, result.error])
+			return
+		if _snap(result.sim).sha256_text() != hashes[i]:
+			fail("tick %d: did not restore exactly" % i)
+			return
+		result.sim.run(AHEAD)
+		if _snap(result.sim).sha256_text() != hashes[i + AHEAD]:
+			fail("tick %d: the reload diverged from the uninterrupted original %d ticks on" % [i, AHEAD])
+			return
 	check(saw_step, "saves were made mid-transfer")
 	check(on >= 2 and off >= 2, "the stop saw boardings (%d) and exits (%d)" % [on, off])
-	check(car.door == LiftCar.Door.CLOSED, "covered the whole stop (%d ticks)" % ticks)
+	check(stop_ticks < 400, "covered the whole stop until the doors closed (%d ticks, %d saves)" % [stop_ticks, saves.size()])
 
 
 func test_tampered_transfer_state_is_rejected() -> void:
@@ -768,6 +779,74 @@ func test_tampered_transfer_state_is_rejected() -> void:
 	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void:
 		c[3] = LiftCar.Door.CLOSING
 		c[4] = 1)), "someone crossing closing doors")
+
+
+## Review 7980106966, finding 1: the crossing person must be someone who can be crossing: a
+## rider of this car who just got on, or a person who just got off here (on this floor, not in a
+## car or a queue). A never-created id, a person in their room or on another floor, or a passenger
+## of the car posing as someone who got off are all rejected; so is an out-of-range marker.
+func test_tampered_crossing_identity_is_rejected() -> void:
+	var text := _saved_rush(_mid_transfer)
+	var doc: Dictionary = JSON.parse_string(text)
+	var next_id := int(doc["state"]["sim"]["next_person_id"])
+	var in_room := -1
+	for pe: Array in doc["state"]["sim"]["people"]:
+		if int(pe[3]) == Person.State.IN_ROOM:
+			in_room = int(pe[0])
+			break
+	check(in_room > 0, "the save has someone in their room")
+	var with_car := func(change: Callable) -> Callable:
+		return func(st: Dictionary) -> void:
+			for c: Array in st["sim"]["cars"]:
+				if int(c[8]) > 0 and (c[11] as Array).size() >= 2:
+					change.call(c)
+					return
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[9] = next_id + 99)),
+		"a crossing person who was never created", "crossing")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[9] = next_id)),
+		"a crossing person with the next unissued id", "crossing")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[9] = in_room)),
+		"a crossing person who is in their room", "crossing")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[9] = -2)),
+		"a crossing marker out of range", "transfer state")
+
+
+## True when some car is mid-transfer with an exit still due and a boarder after it in the batch.
+func _exit_still_due(s: TowerSim) -> bool:
+	for car: LiftCar in s.cars.values():
+		if car.step <= 0 or car.batch.is_empty():
+			continue
+		var exits := 0
+		var boarders := 0
+		for pid: int in car.batch:
+			if car.passengers.has(pid):
+				exits += 1
+			else:
+				boarders += 1
+		if exits >= 1 and boarders >= 1:
+			return true
+	return false
+
+
+## Review 7980106966, finding 2: while the doors are open, every rider due out on this floor is in
+## the committed batch, ahead of any boarder. A save that drops a due exit (all of the batch, or
+## just the exits) is rejected instead of letting someone board ahead of them.
+func test_a_save_that_drops_a_due_exit_is_rejected() -> void:
+	var text := _saved_rush(_exit_still_due)
+	var with_car := func(change: Callable) -> Callable:
+		return func(st: Dictionary) -> void:
+			for c: Array in st["sim"]["cars"]:
+				if int(c[8]) > 0 and not (c[11] as Array).is_empty():
+					change.call(c)
+					return
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void: c[11] = [])),
+		"an emptied batch with a rider still due out", "due")
+	_expect_rejected(_tampered(text, with_car.call(func(c: Array) -> void:
+		var kept: Array = []
+		for pid: Variant in c[11]:
+			if not (c[6] as Array).has(pid):
+				kept.append(pid)
+		c[11] = kept)), "a batch with its exits removed (boarders only)", "due")
 
 
 ## P2-DESIGN 7.3: a schema-5 car in each door state upgrades to schema 6 (no one mid-transfer,

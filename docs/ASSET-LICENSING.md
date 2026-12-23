@@ -33,14 +33,29 @@ review before any commercial distribution.
 7. **No synthetic substitutes just for convenience** (Shano rejected the synthesised samples).
 
 ## Records
-- `data/asset_inventory.json` is the machine-readable inventory. For each media file it records:
-  path, SHA-256, origin, author, source, licence, edits, whether it ships in the game package, and
-  owner QA status.
+- `data/asset_inventory.json` (schema 2) is the machine-readable inventory. One record per media
+  file: `path`, `sha256`, `kind`, `in_game_package`, and two structured objects:
+  - `provenance`: `origin` (`project-original` or `third-party`), `author`, `source`, `licence`,
+    `edits`; third-party records also need `source_url`, `original_title`, `licence_id` (SPDX),
+    `licence_url` and `retrieved`;
+  - `approval`: `rights` and `owner_review`, each with `status` (`cleared`/`accepted`, `pending` or
+    `rejected`) and, once decided, `by` and `ref` (where it was decided). A CC BY licence also
+    needs `attribution_licence_approval`.
   - It also lists the engine components and the material that was rejected or is reference-only.
   - Each third-party entry must also record: source URL, original title, licence version and link,
     acquisition/verification date and any written permissions or restrictions.
-- `tools/tests/test_asset_inventory.sh` runs in CI. It fails if a tracked media file is missing from
-  the inventory, a listed file is absent, a required field is empty, or a checksum has changed.
+- `tools/asset_inventory_check.py` (run in CI by `tools/tests/test_asset_inventory.sh`, after its
+  own self-test) fails on: a tracked media file without a record, found by extension (images,
+  audio, video, fonts, 3D, archives and packed resources) **or by its first bytes** when misnamed;
+  paths are read NUL-separated, so spaces and other characters work; duplicate records; a listed
+  file that is not tracked; a changed checksum; missing or unstructured provenance and approval;
+  a licence outside the policy (NC, ND, unknown, or CC BY without separate approval).
+  - `--release` also fails if anything that ships is not both rights-cleared and owner-accepted.
+    Today it fails on purpose: the app icon awaits Shano's visual approval.
+  - `--package DIR` compares an unpacked package with the inventory: every media file in it must
+    be a listed in-game asset (matched by checksum) and every listed in-game asset must be there.
+    This is the manifest-vs-package check for the release gate; it has not been run on a package yet.
+  - Passing the check implies no legal guarantee.
 - `THIRD_PARTY_ASSETS.md` (human-readable credits) will be created when the first third-party asset
   is approved. There are none today.
 

@@ -209,16 +209,29 @@ evidence.
 - **Getting off:**
   - the person is a walker who starts at the lift centre (inside the car) and walks out at
     the normal speed;
-  - the car stops drawing them at that same tick, so they are drawn only as a walker;
+  - *(review 7980106966)* they keep their car slot until their transfer ends, and are drawn moving
+    from that slot to their walking position over the 4 s (the exit painter), instead of
+    appearing at the doors; the walker painter takes over when the transfer ends;
   - with 4 ticks between exits, people leave about 12.8 px apart.
 - **Getting on:**
   - the person is a rider, in `passengers` and in a slot (7.3);
   - while they are `crossing`, the layer draws them between their queue spot and their car slot,
     at progress `(TRANSFER_TICKS − step + alpha) / TRANSFER_TICKS`;
+  - *(review 7980106966)* the queue spot is their own: the front place on the side for their
+    direction, or how far they had walked out from the doors if they boarded straight after joining.
+- **Queues (review 7980106966, replaces "alternating sides"):** people going up queue left of the
+  doors, people going down right of them, each in their own line in queue order, 11 px apart. A
+  person never changes side. When someone boards, the people behind them on that side move up one
+  place over the boarder's 4 s instead of jumping. Someone who joins walks out from the doors to
+  their place at walking speed. A test samples a natural six-hour day (rush and lunch, both
+  directions queueing) four times a tick and requires nobody drawn to move more than 6 px between
+  samples; the only exception is a car's own step (12 px), when someone calls a car on the very
+  tick it was drawn moving on (it happened once in 86,400 samples). Cars passing a floor without
+  stopping are now drawn moving through it (the car's own plan is asked), not pausing a tick.
   - the car painter skips them until the transfer ends.
 - **Exactly one painter per person, by a fixed rule:**
   - in the queue and not crossing: the queue painter;
-  - crossing: the crossing painter;
+  - crossing in: the crossing painter; crossing out: the exit painter;
   - aboard and not crossing: the car painter;
   - walking or on stairs: the walker painter;
   - in a room or away: not drawn (P3 changes that).
@@ -232,7 +245,11 @@ evidence.
     - batch entries that are no longer valid are removed: a rider whose destination changed, or
       a queued person who re-plans;
     - the rest continue;
-    - if the crossing person was removed, `crossing` is cleared.
+    - every rider now due out here (a ride cut down to this floor by a shortened shaft) is put
+      in the batch first, even if the batch was finished, so they get off before anyone else
+      boards (review 7980106966);
+    - if a crossing boarder was removed, `crossing` is cleared; if someone who had just got off
+      stops existing (their room demolished), `crossing` becomes −1 until the transfer runs out.
   - **The car's position is no longer in the shaft:**
     - the doors are shut (as now);
     - the batch and `crossing` are cleared;
@@ -245,7 +262,7 @@ evidence.
 - **Slots** are an array with one entry per place in the car (`capacity` entries), each holding a
   person id or 0.
   - A boarding person takes the **lowest free slot**.
-  - A person getting off frees their slot, and nobody else moves.
+  - A person getting off frees their slot when their transfer ends, and nobody else moves.
   - Slots never change behaviour; they exist so the picture stays stable and is the same after
     loading.
 - **Car entry in schema 6:** `[lift_id, pos, dir, door, timer, held, passengers, queues, step,
@@ -253,14 +270,19 @@ evidence.
 - **Validation:**
   - `step` is in `0..TRANSFER_TICKS` and is above 0 only while the doors are open, with a
     `crossing` set;
-  - `crossing` is 0, or a person who has just got off (now walking from this car's landing) or
-    on (in a slot);
+  - `crossing` is 0; −1 (someone who got off and no longer exists); a passenger of this car who
+    is riding (just got on); or a living person who just got off here: on this floor, not riding,
+    not queued for this car. A never-issued id, someone in a car, on another floor or queued is
+    rejected (review 7980106966). No person crosses two cars' doors at once;
+  - *(review 7980106966)* while the doors are open, every rider whose destination is this floor
+    is in the batch, so nobody can board ahead of a due exit;
   - `stop_dir` is -1, 0 or 1; it is non-zero only while the doors are open, and it is consistent
     with `dir`;
   - `batch` has no duplicates. Its exits come first, are riders whose destination is this floor,
     and are in boarding order. Its boarders are queue members on this floor going `stop_dir`;
   - after the exits, the boarders fit the room left;
-  - `slots` has `capacity` entries, every passenger exactly once, and no other ids.
+  - `slots` has `capacity` entries, every passenger exactly once, and no other ids except the
+    person crossing out (older saves have already freed theirs; both load).
   - Every one of these gets a tamper test.
 - **Migration 5 → 6, per car:**
   - `step = 0`, `crossing = 0`, `batch = []`;

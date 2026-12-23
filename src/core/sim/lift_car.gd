@@ -17,6 +17,10 @@ const MAX_HOLD_TICKS := 90
 ## "No request anywhere", from _nearest_request. Outside every possible floor index (basements
 ## are negative, so -1 is B1 and must never double as a sentinel).
 const NO_FLOOR := -(1 << 30)
+## `crossing` while someone who just got off is still crossing but no longer exists (they left the
+## building or their room was demolished during their transfer): the doors still wait out the
+## transfer, and nobody is drawn.
+const CROSSING_GONE := -1
 
 var lift_id: int
 var bottom: int
@@ -39,7 +43,9 @@ var people_dest_cache: Dictionary[int, int] = {}
 # --- P2: one person through the doors at a time (all saved; see docs/P2-DESIGN.md section 7) ---
 ## Ticks left of the current transfer (0 = nobody crossing). Only above 0 while the doors are open.
 var step: int = 0
-## The person crossing the doors now (0 = nobody): just got off (now walking) or just got on.
+## The person crossing the doors now (0 = nobody): a passenger of this car who just got on, or
+## someone who just got off here (then walking from the doors; they keep their slot until the
+## transfer ends, for drawing). CROSSING_GONE: someone who got off and no longer exists.
 var crossing: int = 0
 ## Direction decided once when the doors finish opening; 0 whenever the doors are not open.
 var stop_dir: int = 0
@@ -109,6 +115,26 @@ func remove_person(person_id: int) -> void:
 	people_dest_cache.erase(person_id)
 	_free_slot(person_id)
 	batch.erase(person_id)
+	_drop_waiting(person_id)
+
+
+## The person no longer exists (left the building, or their room went): as remove_person, and if
+## they were still crossing after getting off, the transfer runs out without them.
+func forget_person(person_id: int) -> void:
+	remove_person(person_id)
+	if crossing == person_id:
+		crossing = CROSSING_GONE
+
+
+## Ends any transfer at once (the stop was cut short by a shaft edit).
+func end_transfer() -> void:
+	if crossing > 0 and not passengers.has(crossing):
+		_free_slot(crossing)
+	crossing = 0
+	step = 0
+
+
+func _drop_waiting(person_id: int) -> void:
 	for f: int in waiting.keys():
 		waiting[f].erase(person_id)
 		if waiting[f].is_empty():
@@ -135,7 +161,7 @@ func tick(people: Dictionary, now: int, arrived: Array[Person], boarded: Array[P
 			if was_crossing:
 				step -= 1
 				if step == 0:
-					crossing = 0
+					end_transfer()
 			# The next person starts as the previous one finishes; the dwell counts only full
 			# ticks with nobody crossing.
 			if step == 0 and not _serve(people, now, arrived, boarded) and not was_crossing:
@@ -158,39 +184,50 @@ func tick(people: Dictionary, now: int, arrived: Array[Person], boarded: Array[P
 
 
 func _decide(people: Dictionary) -> void:
+	var plan := plan_step(people)
+	dir = plan.y
+	match plan.x:
+		PLAN_OPEN:
+			_open()
+		PLAN_MOVE:
+			pos += dir
+
+
+const PLAN_IDLE := 0
+const PLAN_OPEN := 1
+const PLAN_MOVE := 2
+
+
+## What the car does on its next tick while standing at a floor with its doors closed, without
+## changing anything: Vector2i(PLAN_IDLE / PLAN_OPEN / PLAN_MOVE, direction afterwards). The
+## simulation acts on it; drawing uses it to keep a car passing a floor moving smoothly.
+func plan_step(people: Dictionary) -> Vector2i:
 	var f := floor_index()
-	if dir == 0:
+	var d := dir
+	if d == 0:
 		var target := _nearest_request(people, f)
 		if target == NO_FLOOR:
-			return
+			return Vector2i(PLAN_IDLE, 0)
 		if target == f:
-			dir = _first_waiting_direction(people, f)
-			_open()
-			return
-		dir = signi(target - f)
-	if _should_stop(people, f):
-		_open()
-		return
-	if not _requests_beyond(f, dir):
-		if _requests_beyond(f, -dir):
-			dir = -dir
-			if _should_stop(people, f):
-				_open()
-				return
+			return Vector2i(PLAN_OPEN, _first_waiting_direction(people, f))
+		d = signi(target - f)
+	if _should_stop(people, f, d):
+		return Vector2i(PLAN_OPEN, d)
+	if not _requests_beyond(f, d):
+		if _requests_beyond(f, -d):
+			d = -d
+			if _should_stop(people, f, d):
+				return Vector2i(PLAN_OPEN, d)
 		else:
 			# Nothing anywhere except possibly here.
 			if _has_waiting(f):
-				dir = _first_waiting_direction(people, f)
-				_open()
-			else:
-				dir = 0
-			return
+				return Vector2i(PLAN_OPEN, _first_waiting_direction(people, f))
+			return Vector2i(PLAN_IDLE, 0)
 	# Move one step (bounded by the shaft).
-	var next := pos + dir
+	var next := pos + d
 	if next < 0 or next > (top - bottom) * steps_per_floor:
-		dir = 0
-		return
-	pos = next
+		return Vector2i(PLAN_IDLE, 0)
+	return Vector2i(PLAN_MOVE, d)
 
 
 func _open() -> void:
@@ -198,14 +235,14 @@ func _open() -> void:
 	timer = DOOR_TICKS
 
 
-func _should_stop(people: Dictionary, f: int) -> bool:
+func _should_stop(people: Dictionary, f: int, d: int) -> bool:
 	for pid: int in passengers:
 		if (people[pid] as Person).current_leg().to_floor == f:
 			return true
 	if passengers.size() >= capacity:
 		return false
 	for pid: int in waiting.get(f, []):
-		if (people[pid] as Person).lift_direction() == dir:
+		if (people[pid] as Person).lift_direction() == d:
 			return true
 	return false
 
@@ -283,6 +320,31 @@ func _commit_batch(people: Dictionary) -> void:
 			room -= 1
 
 
+## Riders due out on this floor, in boarding order (P2-DESIGN 7.1's exits).
+func due_exits() -> Array[int]:
+	var f := floor_index()
+	var out: Array[int] = []
+	for pid: int in passengers:
+		if people_dest_cache.get(pid, NO_FLOOR) == f:
+			out.append(pid)
+	return out
+
+
+## Keeps the batch whole after a change under an open stop (a shortened shaft can make a rider
+## due out here): every due exit first, in boarding order, then the boarders still valid.
+func recommit_exits(people: Dictionary) -> void:
+	if door != Door.OPEN or not at_floor():
+		batch.clear()
+		return
+	var q: Array = waiting.get(floor_index(), [])
+	var kept: Array[int] = due_exits()
+	for pid: int in batch:
+		if not passengers.has(pid) and q.has(pid) and people.has(pid) \
+				and (people[pid] as Person).lift_direction() == stop_dir:
+			kept.append(pid)
+	batch = kept
+
+
 ## Starts the next transfer, if any: the batch front, or (batch done) one late arrival going the
 ## stop direction while there is room and the hold limit allows. Returns true if someone moved.
 func _serve(people: Dictionary, now: int, arrived: Array[Person], boarded: Array[Person]) -> bool:
@@ -298,9 +360,9 @@ func _serve(people: Dictionary, now: int, arrived: Array[Person], boarded: Array
 	if pid == 0:
 		return false
 	if passengers.has(pid):
+		# They keep their slot until their transfer ends (drawn moving out of it).
 		passengers.erase(pid)
 		people_dest_cache.erase(pid)
-		_free_slot(pid)
 		arrived.append(people[pid])
 	else:
 		var p: Person = people[pid]
@@ -339,17 +401,21 @@ func assign_missing_slots() -> void:
 func transfer_problem(people: Dictionary) -> String:
 	if slots.size() != capacity:
 		return "has %d slots for a capacity of %d" % [slots.size(), capacity]
+	# Someone who just got off may still hold their slot while crossing (saves made before that
+	# rule have it already free).
+	var exiting := crossing > 0 and step > 0 and not passengers.has(crossing)
 	var in_slots: Dictionary[int, bool] = {}
 	for v: int in slots:
 		if v != 0:
-			if in_slots.has(v) or not passengers.has(v):
+			if in_slots.has(v) or not (passengers.has(v) or (exiting and v == crossing)):
 				return "has an invalid slot entry"
 			in_slots[v] = true
-	if in_slots.size() != passengers.size():
+	var riders_in_slots := in_slots.size() - (1 if exiting and in_slots.has(crossing) else 0)
+	if riders_in_slots != passengers.size():
 		return "has a passenger without a slot"
 	if step < 0 or step > TRANSFER_TICKS:
 		return "has an invalid transfer step"
-	if (step > 0) != (crossing != 0):
+	if (step > 0) != (crossing != 0) or crossing < CROSSING_GONE:
 		return "has a transfer step without a person crossing"
 	if step > 0 and door != Door.OPEN:
 		return "has someone crossing closed doors"
@@ -357,16 +423,31 @@ func transfer_problem(people: Dictionary) -> String:
 		return "has an invalid stop direction"
 	if door == Door.OPEN and dir != 0 and dir != stop_dir:
 		return "has a stop direction that differs from its direction"
-	if crossing != 0 and not passengers.has(crossing):
-		# Just got off: must be neither aboard nor queued for this car.
-		for wf: int in waiting:
-			if waiting[wf].has(crossing):
-				return "has someone crossing who is queued"
+	if crossing > 0:
+		var cp: Person = people.get(crossing)
+		if cp == null:
+			return "has someone crossing who does not exist"
+		if passengers.has(crossing):
+			if cp.state != Person.State.RIDING:
+				return "has someone crossing on board who is not riding"
+		else:
+			# Just got off here: on this floor, out of every car and not queued for this one.
+			if cp.state == Person.State.RIDING or cp.floor != floor_index() \
+					or not cp.state in [Person.State.WALKING, Person.State.ON_STAIRS, Person.State.IN_ROOM, Person.State.AWAY]:
+				return "has someone crossing who did not just get off here"
+			for wf: int in waiting:
+				if waiting[wf].has(crossing):
+					return "has someone crossing who is queued"
+	var f := floor_index()
+	if door == Door.OPEN and at_floor():
+		# Off before on (review 7980106966): every rider due out here is still committed.
+		for pid: int in due_exits():
+			if not batch.has(pid):
+				return "has a rider due out who is not in its batch"
 	if batch.is_empty():
 		return ""
 	if door != Door.OPEN or not at_floor():
 		return "has a batch with the doors not open"
-	var f := floor_index()
 	var seen: Dictionary[int, bool] = {}
 	var exits_done := false
 	var last_exit := -1
@@ -374,7 +455,9 @@ func transfer_problem(people: Dictionary) -> String:
 	var q: Array = waiting.get(f, [])
 	var last_q := -1
 	for pid: int in batch:
-		if seen.has(pid) or pid == crossing:
+		# The one person who may be crossing and still in the batch: a boarder whose ride a
+		# shortened shaft has just cut down to this floor (they get off again after crossing).
+		if seen.has(pid) or (pid == crossing and not (passengers.has(pid) and people_dest_cache.get(pid, NO_FLOOR) == f)):
 			return "has a duplicated batch entry"
 		seen[pid] = true
 		if passengers.has(pid):

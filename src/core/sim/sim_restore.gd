@@ -451,7 +451,7 @@ static func _car(sim: TowerSim, raw: Variant, lift_id: int, seen: Dictionary[int
 
 	# P2 transfer state: step, crossing, stop direction, committed batch, slots.
 	var step := _int_at(a, 8, 0, LiftCar.TRANSFER_TICKS)
-	var crossing := _int_at(a, 9, 0, MAX_PERSON_ID)
+	var crossing := _int_at(a, 9, LiftCar.CROSSING_GONE, MAX_PERSON_ID)
 	var stop_dir := _int_at(a, 10, -1, 1)
 	if not (step.ok and crossing.ok and stop_dir.ok) or typeof(a[11]) != TYPE_ARRAY or typeof(a[12]) != TYPE_ARRAY \
 			or (a[11] as Array).size() > 2 * car.capacity or (a[12] as Array).size() != car.capacity:
