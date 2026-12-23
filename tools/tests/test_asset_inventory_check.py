@@ -5,6 +5,7 @@ structured provenance and approval, licence policy, release mode and the package
 Created By Shane BlackbuRn"""
 import hashlib, json, os, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.dont_write_bytecode = True
 import asset_inventory_check as aic  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
