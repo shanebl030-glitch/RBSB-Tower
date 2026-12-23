@@ -1,6 +1,6 @@
 ## Automated QA scenarios that run inside the real game build. Activated only by command-line
 ## user arguments (after `--`), never during normal play:
-##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup | p2-lift | p2-rush
+##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup | p2-lift | p2-rush | p2-queue
 ##   --qa-out=<absolute folder>      where reports and screenshots are written
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
@@ -100,6 +100,8 @@ func _run() -> void:
 			await _b1_pickup()
 		"p2-lift":
 			await _p2_lift()
+		"p2-queue":
+			await _p2_queue()
 		"p2-rush":
 			await _p2_rush()
 		_:
@@ -1417,12 +1419,13 @@ func _mouse_build_framed(type_id: String, bay: int, floor_index: int, zoom: floa
 	return await _mouse_build(type_id, bay, floor_index)
 
 
-## Drags a lift shaft by mouse from the ground floor to `top` at `bay` (its left bay).
-func _mouse_lift(bay: int, top: int) -> RoomInstance:
+## Drags a lift shaft by mouse from `bottom` (default the ground floor) to `top` at `bay` (its
+## left bay).
+func _mouse_lift(bay: int, top: int, bottom: int = 0) -> RoomInstance:
 	_press_button(game.hud.tool_buttons["lift"])
 	await _frames(2)
-	_hw_mouse(_cell_screen(bay + 1.5, 0))
-	_hw_mouse(_cell_screen(bay + 1.5, 0), true)
+	_hw_mouse(_cell_screen(bay + 1.5, bottom))
+	_hw_mouse(_cell_screen(bay + 1.5, bottom), true)
 	await _frames(3)
 	_hw_mouse(_cell_screen(bay + 1.5, top))
 	await _frames(8)
@@ -1606,3 +1609,120 @@ func _p2_rush() -> void:
 		"clip_end_tick": clip_end_tick, "transfers_logged": log.size(), "drawn_riders_full_car_still": drawn_in_car,
 		"badge_total_zoomed_out": badge, "zoomed_out_screen_scale": scale, "verify": Array(game.sim.verify())})
 
+
+## P2 review 7980106966 evidence (run with --write-movie): a mixed tower like p2-rush (a flat, a
+## café and four offices a floor) with both shafts dug down to B1 and three basement cafés, all built by mouse from an empty plot, nothing
+## staged. Café visitors (from 10:00) go down from the lobby while others go up, so a lobby queue
+## holds both directions. The run looks ahead (on a copy) on day 2 for a ground-floor boarding
+## with 3+ still waiting there going both ways, films that lobby at 1x from 40 s before to 60 s
+## after, and logs every door crossing. Writes p2-queue.json.
+## Next to the shafts (a basement floor is only walkable where it is built).
+const QUEUE_CAFES: Array[int] = [12, 33, 42]
+## Each upper floor: a flat, a café and four offices (residents coming home go up from the lobby
+## while café visitors go down).
+const QUEUE_FLOOR: Array[Array] = [["apartment", 0], ["cafe", 12], ["office", 21], ["office", 29], ["office", 42], ["office", 50]]
+func _p2_queue() -> void:
+	game.rules.starting_balance = mini(capital if capital > 0 else 7_000_000, GameRules.MAX_MONEY)
+	var start_clock := await _new_game_paused()
+	if start_clock < 0:
+		return
+	var planned := 0
+	var built := 0
+	for b: int in RUSH_LOBBIES:
+		planned += 1
+		if await _mouse_build_framed("lobby", b, 0, 0.6):
+			built += 1
+		else:
+			_failures.append("Mouse build failed: lobby at bay %d" % b)
+	for b: int in QUEUE_CAFES:
+		planned += 1
+		if await _mouse_build_framed("cafe", b, -1, 0.6):
+			built += 1
+		else:
+			_failures.append("Mouse build failed: café at bay %d B1" % b)
+	_frame_world(30, 4.5, 0.45)
+	await _frames(3)
+	var lifts: Array[RoomInstance] = []
+	for b: int in RUSH_SHAFTS:
+		var l := await _mouse_lift(b, RUSH_TOP, -1)
+		_expect(l != null and l.type_id == "lift" and l.floor_index == -1 and l.height == RUSH_TOP + 2,
+				"Mouse drag built the lift at bay %d over B1-%d" % [b, RUSH_TOP])
+		if l != null:
+			lifts.append(l)
+	for f in range(1, RUSH_TOP + 1):
+		for spec: Array in QUEUE_FLOOR:
+			planned += 1
+			if await _mouse_build_framed(spec[0], spec[1], f, 0.6):
+				built += 1
+			else:
+				_failures.append("Mouse build failed: %s at bay %d floor %d" % [spec[0], spec[1], f])
+	_key(KEY_ESCAPE)
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	_expect(built == planned, "Every room built by mouse (%d of %d)" % [built, planned])
+	var build_clock := game.state.clock.seconds
+	_expect(build_clock == start_clock, "No game time passed while building (%d -> %d)" % [start_clock, build_clock])
+	var build_hash := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	if lifts.size() != RUSH_SHAFTS.size():
+		return
+	game.run_ticks(maxi(game.sim.day_start(2) + 7 * 3600 - game.state.clock.seconds, 0))
+	var copy := SaveCodec.decode(SaveCodec.encode(game.state, 1, game.sim), game.rules)
+	var at := -1
+	var at_car := -1
+	if copy.ok:
+		for i in 14 * 3600:
+			copy.sim.tick()
+			for id: int in copy.sim.cars:
+				var c: LiftCar = copy.sim.cars[id]
+				if c.floor_index() != 0 or c.step != LiftCar.TRANSFER_TICKS or not c.passengers.has(c.crossing):
+					continue
+				var up := 0
+				var down := 0
+				for pid: int in c.waiting.get(0, []):
+					if copy.sim.people[pid].lift_direction() > 0:
+						up += 1
+					else:
+						down += 1
+				if up >= 2 and down >= 2:
+					at = copy.sim.now()
+					at_car = id
+					break
+			if at > 0:
+				break
+	_expect(at > 0, "A ground-floor boarding with 2+ waiting each way came up naturally on day 2")
+	if at < 0:
+		return
+	game.run_ticks(at - 40 - game.state.clock.seconds)
+	game.hud.toasts.clear()
+	var log: Array[String] = []
+	var on_transfer := func(pid: int, car_id: int, fl: int, boarded: bool, t: int) -> void:
+		var p: Person = game.sim.people.get(pid)
+		var c: LiftCar = game.sim.cars[car_id]
+		log.append(JSON.stringify({"tick": t, "clock": "%02d:%02d:%02d" % [(t / 3600) % 24, (t / 60) % 60, t % 60],
+			"person": pid, "car": car_id, "floor": fl, "event": "on" if boarded else "off",
+			"direction": p.lift_direction() if p != null and p.current_leg() != null else 0,
+			"aboard_after": c.passengers.size(), "waiting_here_after": c.waiting.get(fl, []).size()}))
+	game.sim.transferred.connect(on_transfer)
+	var car_room := game.state.get_room(at_car)
+	_frame_world(car_room.bay + 1.5, 0.6, 2.0)
+	_move(Vector2(5, 5))
+	var clip_start_frame := Engine.get_frames_drawn()
+	var clip_start_tick := game.state.clock.seconds
+	game.set_speed(SimClock.Speed.NORMAL)
+	while game.state.clock.seconds < at + 60:
+		await _frames(1)
+	game.set_speed(SimClock.Speed.PAUSED)
+	var clip_end_frame := Engine.get_frames_drawn()
+	var clip_end_tick := game.state.clock.seconds
+	game.sim.transferred.disconnect(on_transfer)
+	await _shot("p2-queue-after")
+	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
+	var f := FileAccess.open(out_dir.path_join("p2-queue-transfers%s.jsonl" % _suffix()), FileAccess.WRITE)
+	if f != null:
+		f.store_string("\n".join(log) + "\n")
+		f.close()
+	_write_json("p2-queue%s.json" % _suffix(), {"build_clock": build_clock, "build_state_sha256": build_hash,
+		"built_by_mouse": built, "planned": planned, "starting_balance": game.rules.starting_balance,
+		"boarding_tick": at, "car": at_car, "clip_start_frame": clip_start_frame, "clip_end_frame": clip_end_frame,
+		"clip_start_tick": clip_start_tick, "clip_end_tick": clip_end_tick, "transfers_logged": log.size(),
+		"verify": Array(game.sim.verify())})
