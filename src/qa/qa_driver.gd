@@ -1808,8 +1808,8 @@ func _provisional_label(caption: String = "P3.1 review capture") -> CanvasLayer:
 	return layer
 
 
-## Keeps the capture label inside the tower area's bottom-left corner (wrapped to its width),
-## clear of the docked inspector, after any resize, UI-scale or fullscreen change.
+## Keeps the capture label inside the tower area's top-left corner (wrapped to its width),
+## clear of the docked UI, after any resize, UI-scale or fullscreen change.
 func _place_label(layer: CanvasLayer) -> void:
 	if not game.hud.is_visible_in_tree() or layer.get_child_count() == 0:
 		return
@@ -1819,7 +1819,8 @@ func _place_label(layer: CanvasLayer) -> void:
 	l.custom_minimum_size = Vector2(area.size.x - 24.0, 0)
 	l.size = Vector2(area.size.x - 24.0, 0)
 	l.reset_size()
-	l.position = Vector2(area.position.x + 12.0, area.end.y - l.get_combined_minimum_size().y - 8.0)
+	l.add_theme_font_size_override("font_size", 15)
+	l.position = area.position + Vector2(12.0, 8.0)
 
 
 ## A still, with who is inside the named rooms (by bay on `floor_`) and what the layer drew.
