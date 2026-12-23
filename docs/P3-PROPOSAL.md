@@ -1,9 +1,10 @@
 # P3 proposal: room life, routines and occupancy truth
 
-Status: **proposal only, awaiting Shano's approval.** Nothing in this document is implemented.
-Written after James cleared the P2 technical gate at 598e6b8 (PR #3 comment 7983929044) and Shano
-formally accepted P2 (2026-12-23). P3 implementation, art rollout, audio integration, merge, tag and
-release all need separate approval.
+Status: **direction and decisions D1–D8 approved by Shano (PR #3 comment 7985334693), with the
+qualifications in James's design review (7985139354). Only slice P3.1 is authorised.** Each later
+slice needs its own review. Art rollout, audio, purchases, merge, tag and release are not
+authorised. Section 9 holds the acceptance contracts that answer the review. Wherever section 9 is
+more specific than sections 1–8, section 9 decides.
 
 Created By Shane BlackbuRn
 
@@ -262,3 +263,138 @@ Each slice follows the same process:
 
 Next step, only after approval: P3.1 on this branch, failing tests first, with evidence posted for
 James's review.
+
+## 9. Acceptance contracts (answering James's review 7985139354)
+
+Recorded qualifications to the approved defaults:
+- **D3:** the 60 % lunch share is a data value for balancing.
+- **D4:** the 5-minute wait applies only to an *open* venue that is full; a closed or unreachable
+  venue is skipped at once.
+- **D5:** two staff and 08:00–20:00 opening are a provisional staffing and cost model, not a
+  realistic shift guarantee (see 9.3).
+- **D7:** lighting follows actual activity, not a hard-coded night (see 9.4).
+
+### 9.1 P3.1 is behaviour-neutral
+- **Unchanged:**
+  - no seat limit; no admission rule;
+  - no change to visit timing, schedules, hashes or random draws;
+  - no delay at doorways; no change to the accounts.
+- **What P3.1 adds:**
+  - one saved field, `spot`, and one presentation timestamp, `room_since`;
+  - the drawing that uses them.
+
+  Neither is read by any simulation decision.
+- **The proof:** for a natural, unstaged mixed fixture over two days, the transfer-log SHA-256,
+  the final snapshot hash with the new fields left out, and the economy figures (ledger and every
+  day report) are identical to the P2 baseline (598e6b8). This is an automated test.
+- **Visual walks inside the room take no simulation time.**
+  - The simulation makes a person `IN_ROOM` at the room's door point, as now.
+  - The painter walks them from the door to their spot at walking speed from `room_since`.
+  - It starts the walk back early enough to reach the door exactly at their already-scheduled
+    departure (`next_tick`).
+  - For a stay shorter than the walk there and back, they turn back halfway (the distance is
+    `min(time since arrival, time until departure) × speed`, capped at the spot's distance).
+  - If a departure fails (no route), `room_since` is reset to that tick, so they walk back in
+    smoothly rather than jumping. This is presentation state only.
+  - People already in place when loading or staging (`room_since = -1`) are drawn at their spot.
+- **Spots:** each spot holds one person, and nobody shares one, including someone walking to or
+  from theirs (they hold it from arrival to departure).
+  - **Workers and residents** have their own spot: their rank within their unit's group, by id.
+    Office: 6 desks, in two staggered depth rows of 3. Apartment: 3 places at the sofa and dining
+    table.
+  - **Café guests** take the lowest free spot: 8 seats first, then an unbounded sequence of
+    distinct provisional standing places.
+  - Old crowded saves therefore draw every present guest with a real identity, without imposing
+    capacity. The real admission and seat policy waits for P3.4.
+- **Counts in P3.1:** the inspector shows "inside now" per room, and the zoomed-out "N inside"
+  badge matches it exactly. Culled or offscreen people are counted but not drawn. Tests check the
+  counts, not invisible figures.
+
+### 9.2 Location, destination and assignment (P3.5 design, fixed now)
+- Separate fields, no tagged overloading:
+  - `home_id` and `work_id`: stable assignments;
+  - `location_id`: the facility they are physically in, or −1 while travelling or away;
+  - `destination_id`: where the current trip is going, or −1;
+  - `trip_purpose`: commute, lunch, evening, leave or visit;
+  - `origin_id`: where the trip started.
+- A worker at lunch keeps `work_id` = their office but has `location_id` = the café. Presence is
+  counted by `location_id` only.
+- **One person, one identity.** A resident or worker who goes to the café is that same person as a
+  customer. No second identity is ever created. Street visitors are separate, transient people.
+- **Reconciliation, by cohort:** for each unit, assigned = present anywhere + travelling + away.
+  By facility: present = staff + own occupants + internal customers + street visitors, each shown
+  separately. Reserved spots, in-room walks, queues and served counts are distinct figures. The HUD
+  population is computed one way only.
+- **Access:** people walk only along floors to a room's door point and then inside that room. They
+  never walk through furniture or through another private unit. Café seating is public; offices
+  and apartments are private.
+
+### 9.3 Café capacity, service and opening (P3.4 contracts)
+- **Seat reservations:**
+  - made atomically when a person chooses the café, in a fixed order (ids ascending within a tick),
+    so two arrivals can never take the last seat;
+  - released on departure, cancellation, demolition, closing or a re-route;
+  - reserved seats and occupied seats are counted separately.
+- **Separate limits** for the order queue and standing room; neither overflows into seats.
+- **Service:**
+  - one completed service per actual visit, credited when the order is handed over by a present
+    staff member, never on arrival or reservation;
+  - no staff present means no service: people wait up to their deadline, then leave uncounted,
+    as a failed visit.
+- **Opening and closing:**
+  - no new admissions in the last 30 minutes;
+  - at closing, diners finish and leave, and staff leave after the last guest or at closing + 15
+    minutes;
+  - staff who are late or cannot reach the café leave it unstaffed, counted in the DayBook;
+  - there are no fictional or instant substitutes;
+  - shifts and relief within the headcount are defined in P3.4, or the scope is stated explicitly
+    there.
+- **Waiting:** a full-venue wait is a deadline (arrival + 5 min), not a retry loop. A lunch plan
+  never starts a trip that cannot return before the person's next commitment. No schedule event
+  lies in the past.
+- **Edge cases, each with a test:**
+  - no reachable café;
+  - contention for the last seat;
+  - closure or demolition while someone is on the way or seated;
+  - midnight while seated;
+  - save and load while ordering, reserved or waiting.
+- **Data-driven:** opening hours, lunch share, seats, standing room, service time and staff count
+  are data values. Staffing cost is to be tuned later and is not presented as free.
+
+### 9.4 Economy and activity truth
+- Café sales from local workers and residents are a consumer-spending abstraction. They are not
+  taken from the player's rent income or cash. This is documented until household budgets exist.
+- Exactly one credited sale per completed service, booked to the day it completes. Nothing for
+  failed or cancelled visits. No retroactive sales on migration.
+- Lights, screens and TV follow real presence and activity at the actual time. Bedtimes and office
+  departures are spread per person (no single instant). Any emergency or security lighting is a
+  separate, labelled layer.
+- **Footage required across the slices:**
+  - close-up and whole tower;
+  - arrival, work, lunch out and return, evening and bedtime;
+  - a full café;
+  - mixed simultaneous activity;
+  - paused, 1×, 3× and 10×;
+  - across a day boundary;
+  - a topology edit during movement;
+  - save and load mid-walk.
+
+### 9.5 Saves, performance and review
+- **Schema 7 arrives with P3.1**, the first slice that saves new state.
+  - Per person: `spot` and `room_since`.
+  - Validation: spots legal for the room and unique per room; own-spot people on their own spot;
+    nobody holds a spot outside `IN_ROOM`; `room_since` not after the save tick.
+  - Migration 6 → 7 (and 5 → 6 → 7): people in rooms get their spot deterministically (in id
+    order), and `room_since = -1`.
+  - The existing schema-6 restriction (development saves made mid-exit before 2236838) stands.
+    No active guests or sales are dropped.
+- **Each later slice** that saves more state bumps the schema, with its own migration, tamper tests
+  and replay against the uninterrupted original.
+- **Performance:**
+  - report median, p95 and p99 frame time, tick cost, memory, and visible versus total occupants;
+  - use actual close-up and overview camera paths at 1× and 10×;
+  - no per-frame scans of the whole population when culling;
+  - 60 fps at 1600×900 on llvmpipe is a measured target, not a hardware claim. The physical-GPU
+    and 4K gate stays separate.
+- **Reviews:** one slice at a time. Provisional art is labelled. No audio implementation until
+  rights clearance and listening approval.
