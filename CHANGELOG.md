@@ -12,7 +12,9 @@ released, and these entries describe work in progress.
   (a never-issued id, someone in their room, on another floor, in another car or queued), and a
   stop whose committed batch has lost a rider due out (which let someone board ahead of them).
   Someone who gets off and then stops existing mid-transfer (their room demolished) is recorded as
-  −1, not a dangling id.
+  −1, not a dangling id. Someone who just got off must still hold their car slot, so an unrelated
+  person on the same floor cannot be passed off as them (review 7983061483); a re-plan during the
+  transfer keeps the slot.
 - **Shaft shortened under an open stop:** riders whose ride now ends on this floor are committed to
   get off first, even if the stop's batch was finished; nobody boards ahead of them.
 - **Queues no longer jump:** people going up queue left of the doors and people going down right,

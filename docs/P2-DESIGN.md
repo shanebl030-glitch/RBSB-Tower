@@ -273,8 +273,9 @@ evidence.
   - `step` is in `0..TRANSFER_TICKS` and is above 0 only while the doors are open, with a
     `crossing` set;
   - `crossing` is 0; −1 (someone who got off and no longer exists); a passenger of this car who
-    is riding (just got on); or a living person who just got off here: on this floor, not riding,
-    not queued for this car. A never-issued id, someone in a car, on another floor or queued is
+    is riding (just got on); or a living person who just got off here: **still holding their
+    slot in this car** (the saved evidence that they got off this car; review 7983061483), on this
+    floor, not riding, not queued for this car. A re-plan mid-transfer keeps the slot. A never-issued id, someone in a car, on another floor or queued is
     rejected (review 7980106966). No person crosses two cars' doors at once;
   - *(review 7980106966)* while the doors are open, every rider whose destination is this floor
     is in the batch, so nobody can board ahead of a due exit;
@@ -284,7 +285,7 @@ evidence.
     and are in boarding order. Its boarders are queue members on this floor going `stop_dir`;
   - after the exits, the boarders fit the room left;
   - `slots` has `capacity` entries, every passenger exactly once, and no other ids except the
-    person crossing out (older saves have already freed theirs; both load).
+    person crossing out, who must be there.
   - Every one of these gets a tamper test.
 - **Migration 5 → 6, per car:**
   - `step = 0`, `crossing = 0`, `batch = []`;

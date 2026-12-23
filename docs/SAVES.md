@@ -41,9 +41,11 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   doors, who is `crossing`, the stop direction, the committed batch still to get off and on, and
   each rider's slot in the car. `crossing` may be −1 (someone who got off and has since left the
   game). Loading checks who is crossing and that every rider due out at an open stop is still in
-  the batch (P2 review). Development saves from before that fix with a dead id in `crossing`
-  (only possible if a room was demolished within 4 s of someone leaving a car for it) are
-  rejected with a message; schema 6 has not been released.
+  the batch (P2 review). Someone who just got off must still hold their slot in the car (the evidence
+  that they got off that car). Development schema-6 saves made by builds before 2236838 while
+  someone was stepping out of a car (a 4 s window per exit) freed that slot at once and are
+  rejected with a message; schema 6 has not been released, and saves upgraded from schema 5 are
+  unaffected (nobody is mid-transfer after the upgrade).
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).

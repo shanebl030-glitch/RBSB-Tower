@@ -811,6 +811,77 @@ func test_tampered_crossing_identity_is_rejected() -> void:
 		"a crossing marker out of range", "transfer state")
 
 
+## True when a car above ground is mid-transfer with someone getting ON (so every slot stays valid
+## when `crossing` is changed, as in the reviewer's fixture), and someone else on that floor is in
+## their room and someone else there is walking.
+func _transfer_with_bystanders(s: TowerSim) -> bool:
+	for car: LiftCar in s.cars.values():
+		if car.step <= 0 or car.floor_index() < 1 or not car.passengers.has(car.crossing):
+			continue
+		var f := car.floor_index()
+		var in_room := false
+		var walking := false
+		for p: Person in s.people.values():
+			if p.floor != f or p.id == car.crossing:
+				continue
+			in_room = in_room or p.state == Person.State.IN_ROOM
+			walking = walking or p.state == Person.State.WALKING
+		if in_room and walking:
+			return true
+	return false
+
+
+## Review 7983061483: an unrelated person on the SAME floor as the car (in their room, or walking
+## by) is not someone who just got off: whoever got off still holds their car slot until their
+## transfer ends, so a crossing person with no slot in this car is rejected.
+func test_crossing_by_an_unrelated_person_on_the_same_floor_is_rejected() -> void:
+	# Boardings above ground come when people go home, so run into the evening (not _saved_rush).
+	state = TowerState.new(rules)
+	_busy_tower()
+	var live := TowerSim.new(state)
+	live.stage_full_occupancy()
+	var found := false
+	for i in 18 * 3600:
+		live.tick()
+		if _transfer_with_bystanders(live):
+			found = true
+			break
+	if not check(found, "a boarding above ground with same-floor bystanders came up"):
+		return
+	var text := SaveCodec.encode(state, 1, live)
+	var loaded := SaveCodec.decode(text, rules)
+	if not check(loaded.ok, "the fixture loads: %s" % loaded.error):
+		return
+	var sim := loaded.sim
+	var picks := {}
+	for car: LiftCar in sim.cars.values():
+		if car.step <= 0 or car.floor_index() < 1 or not car.passengers.has(car.crossing):
+			continue
+		for p: Person in sim.people.values():
+			if p.floor != car.floor_index() or p.id == car.crossing:
+				continue
+			var queued := false
+			for q: Array in car.waiting.values():
+				queued = queued or q.has(p.id)
+			if queued:
+				continue
+			if p.state == Person.State.IN_ROOM and not picks.has("in_room"):
+				picks["in_room"] = [car.lift_id, p.id]
+			if p.state == Person.State.WALKING and not picks.has("walking"):
+				picks["walking"] = [car.lift_id, p.id]
+		if picks.size() == 2:
+			break
+	check(picks.size() == 2, "found same-floor bystanders in their room and walking: %s" % [picks])
+	for what: String in picks:
+		var lift_id: int = picks[what][0]
+		var pid: int = picks[what][1]
+		_expect_rejected(_tampered(text, func(s2: Dictionary) -> void:
+			for c: Array in s2["sim"]["cars"]:
+				if int(c[0]) == lift_id:
+					c[9] = pid),
+			"a crossing person %s on the same floor (person %d, car %d)" % [what, pid, lift_id], "crossing")
+
+
 ## True when some car is mid-transfer with an exit still due and a boarder after it in the batch.
 func _exit_still_due(s: TowerSim) -> bool:
 	for car: LiftCar in s.cars.values():

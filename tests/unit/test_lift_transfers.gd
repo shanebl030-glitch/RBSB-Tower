@@ -499,6 +499,36 @@ func test_a_person_removed_while_crossing_out_leaves_a_gone_marker() -> void:
 	check(car.crossing != LiftCar.CROSSING_GONE, "the marker clears when the transfer ends")
 
 
+## Review 7983061483: someone who just got off keeps their slot while crossing, even if they
+## re-plan during the transfer (they are still in the doorway); the slot is freed when the
+## transfer ends. Verified, saved and reloaded exactly at that moment.
+func test_a_person_replanning_while_crossing_out_keeps_their_slot() -> void:
+	var lift := _tower(6)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var car: LiftCar = sim.cars[lift.id]
+	var who := 0
+	for i in 18 * 3600:
+		sim.tick()
+		if car.step == LiftCar.TRANSFER_TICKS and car.crossing > 0 and not car.passengers.has(car.crossing):
+			who = car.crossing
+			break
+	if not check(who > 0, "found someone just off the car"):
+		return
+	check(car.slots.has(who), "they hold their slot while crossing")
+	sim._replan(sim.people[who])
+	check_eq(car.crossing, who, "still crossing after re-planning")
+	check(car.slots.has(who), "still in their slot after re-planning")
+	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
+	var loaded := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
+	if check(loaded.ok, "saves and loads: %s" % loaded.error):
+		check_eq(JSON.stringify(loaded.sim.snapshot()), JSON.stringify(sim.snapshot()), "restored exactly")
+	for i in LiftCar.TRANSFER_TICKS:
+		sim.tick()
+		check(sim.verify().is_empty(), "consistent %d ticks on: %s" % [i + 1, sim.verify()])
+	check(not car.slots.has(who), "their slot is free once the transfer ends")
+
+
 ## Review 7980106966, finding 2: a shaft shortened under an open stop so that a rider's ride now
 ## ends on this very floor makes them due out: they are committed straight away, ahead of every
 ## boarder, nobody boards while they are still aboard, and saving at that moment works.

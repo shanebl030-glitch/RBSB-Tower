@@ -108,12 +108,14 @@ func rebuild_cache(people: Dictionary) -> void:
 func remove_person(person_id: int) -> void:
 	# Someone who just got off keeps "crossing" until their transfer ends, even if they re-plan
 	# (the next person still waits their turn); a boarder taken out of the car stops crossing.
+	var exiting := crossing == person_id and not passengers.has(person_id)
 	if crossing == person_id and passengers.has(person_id):
 		crossing = 0
 		step = 0
 	passengers.erase(person_id)
 	people_dest_cache.erase(person_id)
-	_free_slot(person_id)
+	if not exiting:
+		_free_slot(person_id) # someone still crossing out keeps their slot (their saved evidence)
 	batch.erase(person_id)
 	_drop_waiting(person_id)
 
@@ -123,6 +125,7 @@ func remove_person(person_id: int) -> void:
 func forget_person(person_id: int) -> void:
 	remove_person(person_id)
 	if crossing == person_id:
+		_free_slot(person_id)
 		crossing = CROSSING_GONE
 
 
@@ -401,8 +404,8 @@ func assign_missing_slots() -> void:
 func transfer_problem(people: Dictionary) -> String:
 	if slots.size() != capacity:
 		return "has %d slots for a capacity of %d" % [slots.size(), capacity]
-	# Someone who just got off may still hold their slot while crossing (saves made before that
-	# rule have it already free).
+	# Someone who just got off holds their slot until their transfer ends: that slot is the saved
+	# evidence that they got off THIS car (review 7983061483).
 	var exiting := crossing > 0 and step > 0 and not passengers.has(crossing)
 	var in_slots: Dictionary[int, bool] = {}
 	for v: int in slots:
@@ -432,6 +435,8 @@ func transfer_problem(people: Dictionary) -> String:
 				return "has someone crossing on board who is not riding"
 		else:
 			# Just got off here: on this floor, out of every car and not queued for this one.
+			if not slots.has(crossing):
+				return "has someone crossing who holds no slot in it (did not just get off)"
 			if cp.state == Person.State.RIDING or cp.floor != floor_index() \
 					or not cp.state in [Person.State.WALKING, Person.State.ON_STAIRS, Person.State.IN_ROOM, Person.State.AWAY]:
 				return "has someone crossing who did not just get off here"
