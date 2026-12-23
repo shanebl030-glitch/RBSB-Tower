@@ -1,0 +1,15 @@
+{
+	"boarding_tick": 148700,
+	"build_clock": 25200,
+	"build_state_sha256": "0bf429cb815ba22051014b22170a8aa6c81755ab33b7d85f52bc61e36881e61e",
+	"built_by_mouse": 72,
+	"car": 13,
+	"clip_end_frame": 1089,
+	"clip_end_tick": 149000,
+	"clip_start_frame": 489,
+	"clip_start_tick": 148400,
+	"planned": 72,
+	"starting_balance": 7000000,
+	"transfers_logged": 60,
+	"verify": []
+}
