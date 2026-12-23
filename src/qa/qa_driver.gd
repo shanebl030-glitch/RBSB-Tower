@@ -1614,8 +1614,8 @@ func _p2_rush() -> void:
 ## café and four offices a floor) with both shafts dug down to B1 and three basement cafés, all built by mouse from an empty plot, nothing
 ## staged. Café visitors (from 10:00) go down from the lobby while others go up, so a lobby queue
 ## holds both directions. The run looks ahead (on a copy) on day 2 for a ground-floor boarding
-## with 3+ still waiting there going both ways, films that lobby at 1x from 40 s before to 60 s
-## after, and logs every door crossing. Writes p2-queue.json.
+## with 2+ still waiting there each way, films that lobby at 1x from 300 s before to 300 s after
+## (20 s of video), and logs every door crossing. Writes p2-queue.json.
 ## Next to the shafts (a basement floor is only walkable where it is built).
 const QUEUE_CAFES: Array[int] = [12, 33, 42]
 ## Each upper floor: a flat, a café and four offices (residents coming home go up from the lobby
@@ -1692,7 +1692,7 @@ func _p2_queue() -> void:
 	_expect(at > 0, "A ground-floor boarding with 2+ waiting each way came up naturally on day 2")
 	if at < 0:
 		return
-	game.run_ticks(at - 40 - game.state.clock.seconds)
+	game.run_ticks(at - 300 - game.state.clock.seconds)
 	game.hud.toasts.clear()
 	var log: Array[String] = []
 	var on_transfer := func(pid: int, car_id: int, fl: int, boarded: bool, t: int) -> void:
@@ -1709,7 +1709,7 @@ func _p2_queue() -> void:
 	var clip_start_frame := Engine.get_frames_drawn()
 	var clip_start_tick := game.state.clock.seconds
 	game.set_speed(SimClock.Speed.NORMAL)
-	while game.state.clock.seconds < at + 60:
+	while game.state.clock.seconds < at + 300:
 		await _frames(1)
 	game.set_speed(SimClock.Speed.PAUSED)
 	var clip_end_frame := Engine.get_frames_drawn()

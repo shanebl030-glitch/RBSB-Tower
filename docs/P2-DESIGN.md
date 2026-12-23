@@ -222,8 +222,10 @@ evidence.
 - **Queues (review 7980106966, replaces "alternating sides"):** people going up queue left of the
   doors, people going down right of them, each in their own line in queue order, 11 px apart. A
   person never changes side. When someone boards, the people behind them on that side move up one
-  place over the boarder's 4 s instead of jumping. Someone who joins walks out from the doors to
-  their place at walking speed. A test samples a natural six-hour day (rush and lunch, both
+  place over the boarder's 4 s instead of jumping. The simulation ends a walk to a lift at its
+  centre; the drawing instead brings the person to the door edge on their own side over the last
+  three queue places (crossing in front of the doors if they come from the other side), and they
+  step out to their place at walking speed. Nobody waiting stands in the doorway (tested). A test samples a natural six-hour day (rush and lunch, both
   directions queueing) four times a tick and requires nobody drawn to move more than 6 px between
   samples; the only exception is a car's own step (12 px), when someone calls a car on the very
   tick it was drawn moving on (it happened once in 86,400 samples). Cars passing a floor without

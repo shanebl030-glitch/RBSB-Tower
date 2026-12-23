@@ -81,6 +81,7 @@ func test_nobody_drawn_jumps_through_a_natural_morning() -> void:
 	var exits := 0
 	var prev := _layout(0.0)
 	var car_corrections := 0
+	var in_doorway: Array[String] = []
 	for t in 6 * 3600:
 		for k in range(1, SUBSTEPS + 1):
 			if k == SUBSTEPS:
@@ -95,6 +96,7 @@ func test_nobody_drawn_jumps_through_a_natural_morning() -> void:
 				game.run_ticks(1)
 			var now := _layout(0.0 if k == SUBSTEPS else float(k) / SUBSTEPS)
 			samples += 1
+			_check_doorway(now, in_doorway)
 			for pid: int in now:
 				if not prev.has(pid):
 					continue
@@ -119,6 +121,7 @@ func test_nobody_drawn_jumps_through_a_natural_morning() -> void:
 						down = down or sim.people[pid].lift_direction() < 0
 					both_ways = both_ways or (up and down)
 	check(jumps.is_empty(), "nobody drawn moves more than %.0f px between samples: %s" % [MAX_STEP_PX, jumps])
+	check(in_doorway.is_empty(), "nobody waiting or walking up to a lift is drawn in its doorway: %s" % [in_doorway])
 	check(shuffles >= 5, "queues moved up behind boarders (%d boardings with 2+ behind)" % shuffles)
 	check(exits >= 5, "people stepped out of cars (%d)" % exits)
 	check(both_ways, "a queue held people going both ways at once")
@@ -162,3 +165,27 @@ func test_pause_and_mid_transfer_reload_keep_the_picture() -> void:
 		if not b.has(pid) or (a[pid] as Vector2).distance_to(b[pid]) > 0.001:
 			moved += 1
 	check_eq(moved, 0, "everyone drawn in the same place after reloading")
+
+
+## Someone waiting, or walking up to a lift from their own queue side, stays outside the doorway
+## (the simulation ends their walk at the lift centre; the drawing brings them to the door edge on
+## their side). Someone arriving from the other side walks past in front of the doors.
+func _check_doorway(layout: Dictionary, out: Array[String]) -> void:
+	for pid: int in layout:
+		var p: Person = game.sim.people[pid]
+		var lift_id := -1
+		if p.state == Person.State.WAITING:
+			lift_id = p.current_leg().link_id
+		elif p.state == Person.State.WALKING and p.leg_index + 1 < p.legs.size() \
+				and p.legs[p.leg_index + 1].kind == TransportNetwork.LegKind.LIFT:
+			var nl := p.legs[p.leg_index + 1]
+			var from_side := signf(p.x - p.current_leg().x)
+			if from_side == SimLayer.queue_side(signi(nl.to_floor - nl.floor)):
+				lift_id = nl.link_id
+		if lift_id < 0:
+			continue
+		var r := game.state.get_room(lift_id)
+		var lift_wx := game.view.sim_layer.x_to_world(TransportNetwork.lift_x(r))
+		var gap := absf((layout[pid] as Vector2).x - lift_wx)
+		if gap < SimLayer.QUEUE_START - 0.01 and out.size() < 5:
+			out.append("person %d (%s) %.1f px from the lift centre" % [pid, Person.State.keys()[p.state], gap])

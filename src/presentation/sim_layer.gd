@@ -291,7 +291,11 @@ func person_view(p: Person, queue_slot: int = 0) -> Variant:
 			var dx := leg.x - p.x
 			var step := clampf(dx, -TransportNetwork.WALK_UNITS_PER_TICK, TransportNetwork.WALK_UNITS_PER_TICK)
 			var x := float(p.x) + step * alpha
-			return Vector3(x_to_world(x), floor_surface_y(p.floor), 1.0 if dx >= 0 else -1.0)
+			var wx := x_to_world(x)
+			var next := p.leg_index + 1
+			if next < p.legs.size() and p.legs[next].kind == TransportNetwork.LegKind.LIFT and dx != 0:
+				wx = _lift_approach(wx, x_to_world(leg.x), queue_side(signi(p.legs[next].to_floor - p.legs[next].floor)))
+			return Vector3(wx, floor_surface_y(p.floor), 1.0 if dx >= 0 else -1.0)
 		Person.State.ON_STAIRS:
 			if leg == null:
 				return null
@@ -305,13 +309,26 @@ func person_view(p: Person, queue_slot: int = 0) -> Variant:
 			var y := lerpf(floor_surface_y(lo), floor_surface_y(lo + 1), up)
 			return Vector3(wx, y, 1.0 if leg.x >= p.x else -1.0)
 		Person.State.WAITING:
-			# Their place in the queue (see queue_place): the side for their direction, at
-			# `queue_slot` places out, once they have walked there from the doors.
-			var side := queue_side(p.lift_direction())
-			var off := QUEUE_START + queue_slot * QUEUE_GAP
-			var d := (sim.now() - p.wait_since + alpha) * WALK_PX_PER_TICK
-			return Vector3(x_to_world(p.x) + side * minf(d, off), floor_surface_y(p.floor), side if d < off else -side)
+			# Their place in the queue (see queue_places), on the side for their direction.
+			return _queue_view(p, float(queue_slot))
 	return null
+
+
+## How far out from the lift centre the easing towards the doors starts (three queue places).
+const APPROACH_PX := 3.0 * QUEUE_START
+
+
+## Someone walking to a lift (the simulation ends their walk at the lift centre) is drawn arriving
+## at the door edge on their own queue side instead (review 7980106966): over the last
+## APPROACH_PX their drawn position is mapped linearly onto the door edge, crossing in front of
+## the doors if they come from the other side. Continuous, and exact further out.
+static func _lift_approach(wx: float, lift_wx: float, side: float) -> float:
+	var u := wx - lift_wx
+	if absf(u) >= APPROACH_PX:
+		return wx
+	var a := signf(u) if u != 0.0 else side
+	var target := side * QUEUE_START
+	return lift_wx + a * APPROACH_PX + (u - a * APPROACH_PX) * (1.0 - target / (a * APPROACH_PX))
 
 
 ## People going up queue left of the doors, people going down right of them (P2 review
@@ -399,14 +416,10 @@ func crossing_view(car: LiftCar, r: RoomInstance) -> Vector3:
 	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
 	var k := crossing_progress(car)
 	var f := car.floor_index()
-	# They start exactly where they stood: the front place of their side, or as far as they had
-	# walked out from the doors when they got on (a late arrival).
+	# They start exactly where they stood: the front place of their side (where a late arrival
+	# also reaches the doors).
 	var side := queue_side(car.stop_dir)
-	var start_x := x_to_world(TransportNetwork.lift_x(r))
-	var p: Person = sim.people.get(car.crossing)
-	if p != null:
-		var boarded_at := sim.now() - (LiftCar.TRANSFER_TICKS - car.step)
-		start_x += side * minf(maxf(boarded_at - p.wait_since, 0) * WALK_PX_PER_TICK, QUEUE_START)
+	var start_x := x_to_world(TransportNetwork.lift_x(r)) + side * QUEUE_START
 	var start := Vector2(start_x, floor_surface_y(f) - QUEUE_LANE_RISE)
 	var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor() - f))
 	var slot := car.slots.find(car.crossing)
@@ -517,7 +530,8 @@ func _layout_entries() -> Array:
 func _queue_view(p: Person, place: float) -> Vector3:
 	var side := queue_side(p.lift_direction())
 	var off := QUEUE_START + place * QUEUE_GAP
-	var d := (sim.now() - p.wait_since + alpha) * WALK_PX_PER_TICK
+	# They arrive at the door edge (see _lift_approach) and walk out to their place.
+	var d := QUEUE_START + (sim.now() - p.wait_since + alpha) * WALK_PX_PER_TICK
 	return Vector3(x_to_world(p.x) + side * minf(d, off), floor_surface_y(p.floor), side if d < off else -side)
 
 

@@ -17,13 +17,16 @@ released, and these entries describe work in progress.
   get off first, even if the stop's batch was finished; nobody boards ahead of them.
 - **Queues no longer jump:** people going up queue left of the doors and people going down right,
   each keeping their side; the line moves up smoothly behind a boarder; a boarder starts from where
-  they stood; someone joining walks to their place; someone getting off steps out of their slot.
+  they stood; someone walking up arrives at the door edge on their side (not inside the doorway)
+  and steps out to their place; someone getting off steps out of their slot.
   Cars passing a floor are drawn moving through it.
 - **Tests:** tamper regressions for both save findings (written first, failing before the fix);
   the whole-stop save test now compares each reload with the original game run uninterrupted;
   a shortened-shaft-mid-stop test; a deleted-while-crossing test; a six-hour natural continuity
   test (both directions queueing, nobody drawn moves over 6 px between quarter-tick samples);
   pause and mid-transfer reload keep the picture.
+- New QA scenario `--qa=p2-queue`: a mixed tower with basement cafés, built by mouse, where a
+  lobby queue naturally holds both directions; films that lobby for 20 s at 1x.
 - **Asset inventory check** rewritten (`tools/asset_inventory_check.py`, inventory schema 2):
   NUL-separated paths, media found by content as well as extension, video/3D/archive formats,
   duplicate records, structured provenance and approval, licence policy, a `--release` mode and a
