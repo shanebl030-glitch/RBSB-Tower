@@ -1,0 +1,200 @@
+# Construction and navigation usability: owner feedback and proposal
+
+Created By Shane BlackbuRn
+
+Status: **proposal only, awaiting Shano's decisions and James's review. No coding is
+authorised.** Source: Shano's hands-on test of the eaaffed P3.1 test candidate on his Linux Mint
+laptop (2560×1600), relayed by James in PR #3 comment 8004322240. P3.1's independent review is
+still pending, and nothing here changes it.
+
+## 1. Owner feedback, recorded
+
+Shano said P3.1 is "a lot better with noticeable improvements". That is not a blanket approval
+and not a GPU benchmark. He has four requirements:
+
+| # | Requirement | Kind |
+|---|---|---|
+| R1 | A **docked construction toolbar**: its own permanent strip below the playable view, never over the tower, never hidden or collapsed. The view keeps that height free. Camera bounds, mouse placement and zoom anchoring stay correct on resize, fullscreen and UI scaling, at the minimum window size, at 2560×1600 and at 4K. The clock and inspector must not hide build targets either. | UI only |
+| R2 | **Smooth click-and-drag navigation**: keep wheel zoom, and add natural dragging in all four directions, including a discoverable left-button pan in Select mode. A click (inspect) and a drag (pan) are told apart by a threshold. Panning never steals build clicks or the lift-drag gesture. | UI only |
+| R3 | **Lift shafts inside a lobby**, not only at its ends. This is the deferred construction-layer gap (P3 proposal: "construction layers and lifts through rooms (G1)"). Requirements: exact preview of footprint, conflicts and cost; never silently destroy an occupied unit or charge twice; keep room, people and route identity. Tested with a central lobby shaft, a mixed tower, several shafts, basements, support, undo/redo and save/load. | Construction rules + saves |
+| R4 | **Flexible shafts**: a visible, intuitive way to extend an existing shaft up or down (shaft-end handles), keeping the car, riders, queues and identity. Preview the added floors and price. Legal underground extension. Save, undo and redo during live transfers. Do not imply service-floor selection exists. | Construction UI (+ R3 for passing through lobbies) |
+
+## 2. What the code does today (reproduced at 3b514ec)
+
+- **R1.** The tool bar (`hud.gd`, `BuildBar`) and the clock (`time_panel`) float over the world
+  view at the bottom. Camera clamping (`camera_controller.gd`, `_clamp`) uses a fixed world margin
+  and knows nothing about the HUD, so the lowest floors can sit underneath the tool bar. Shano's
+  screenshot and our 2560×1600 capture
+  (`wip-screenshots/p3.1-review-3b514ec/…`, toolbar over the basement row) show this.
+- **R2.** The view pans with a middle- or right-button drag (right click also cancels a tool) and
+  with WASD or the arrow keys; the wheel zooms toward the cursor. A left click in Select inspects.
+  There is no left-button pan.
+- **R3.** The placement rules allow **one room per cell**. Probe, with lobbies at bays 0, 6 and
+  12: a lift at bay 7 is refused with *"Space is occupied by Lobby"*; a lift at bay 18 (past the
+  last lobby) builds. The rule is in `TowerState._check_geometry` and is applied again by undo,
+  redo and save loading.
+- **R4.** The inspector has Extend/Shorten up/down buttons (S2), and their hover hint gives the
+  price or the reason. Probe: lift at bay 18 over G–2, offices built on floors 1–2 on both sides,
+  then an office on floor 3 **resting on the shaft top** (allowed, because a shaft supports what
+  is above it). After that, *Extend up* is refused with *"Space is occupied by Office Suite"*.
+  So in a normal play pattern a shaft becomes impossible to extend once anything is built on top
+  of it. The only feedback is a disabled button and a hover hint inside the inspector. This is
+  the likely cause of Shano's experience. It is both a rules problem (R3) and a discoverability
+  problem (R4).
+
+## 3. Proposed design
+
+### U1: docked strip and natural panning (R1, R2). UI only.
+- **Layout.** A full-width bottom strip, its own row in the HUD's container layout, holds the
+  tools on the left and the clock and speed controls on the right. The world view is drawn only
+  above it. The top bar stays as it is.
+- **Camera.** The camera takes the "visible world rect" (window minus top bar and strip, in world
+  units) from the HUD and recomputes it on resize, fullscreen and UI-scale changes. It is used
+  for:
+  - **clamping:** every built cell, including the deepest basement, can be brought fully into
+    view above the strip;
+  - **home framing;**
+  - **zoom anchoring:** the point under the cursor stays put.
+
+  Mouse-to-world conversion is unchanged (the same canvas transform), and clicks on the strip
+  never reach the world.
+- **Inspector and hint panel.** They stay at the top right. The camera allows panning far enough
+  that any target can be moved clear of them, and the panel never overlaps the strip. If Shano
+  prefers, it can dock as a right-hand column instead (decision D1).
+- **Minimum size.** At the smallest supported window the strip keeps every tool reachable: tool
+  buttons shrink to icon and key, and the full name moves to the hover hint. Checked at the
+  minimum window, 1600×900, 2560×1600 and 3840×2160 at UI scales 1.0, 1.5 and 2.0.
+- **Left-drag pan in Select.**
+  - Press and move more than 6 screen pixels (scaled with the UI): pan. Release without moving:
+    the click inspects, as today.
+  - In build and demolish tools, left button stays "build/demolish" and lift drag is unchanged.
+    Panning there uses the middle or right button, or **holding Space** (hand cursor) and
+    dragging with the left button.
+  - The help panel and the F1 controls list say so. The cursor shows a hand while panning.
+- **Touchpads.** On Linux most touchpads send two-finger scrolling as wheel events, and those
+  will keep zooming, as Shano asked. A tap-drag in Select pans, and Space plus drag pans in any
+  tool. Pinch and two-finger pan gestures are used if the system delivers them (Godot magnify and
+  pan gestures); this must be tried on Shano's laptop.
+- **No simulation or save change.** The P3.1 neutrality hash test must still pass unchanged.
+
+### U2: shaft-end handles and honest extension feedback (R4). Uses the existing resize.
+- **Handles.** When a lift is selected, and on hover in Select, ▲ and ▼ handles are drawn at its
+  top and bottom ends.
+  - Dragging a handle previews the new span floor by floor: legal floors are ghosted in green
+    with a running price or refund; the first conflicting floor is drawn red with its reason (for
+    example "Office Suite on floor 4 is in the way").
+  - Releasing applies the largest legal span, through the same `resize` the inspector uses, as
+    one undoable step.
+  - The inspector buttons stay and give the same reasons as visible text, not only as hints.
+- **Identity.** The car, its riders, queues and transfers are preserved. A resize already goes
+  through `_resize_car` (P2: it ends transfers and recommits due exits). New tests cover a resize
+  during a live transfer, then undo, redo, save and reload, compared with the uninterrupted game
+  (the P2 replay method).
+- **Underground.** Extending down follows the existing basement rule (hangs from built space).
+- **Scope limit.** No service-floor (stop) selection. The handles change only the shaft span.
+  Stops stay "every floor the shaft spans" until a later slice.
+
+### U3: construction layer, so lifts can pass through lobbies (R3). Rules, saves, network.
+- **Model (recommended: overlay, not splitting).** Rooms get a layer:
+  - *public floor* (lobby);
+  - *transport* (lift shafts; stairs optionally later);
+  - *unit* (office, flat, café).
+
+  A transport structure may share cells with a public floor. Every other overlap stays illegal.
+  The lobby stays **one room with the same id, price and walk path**. People walk across the
+  shaft's cells on that floor, and the lift doors open onto the lobby.
+- **Why not split the lobby?** Splitting cuts one room into two, changes room ids and refunds,
+  breaks undo symmetry, and leaves an "interior" shaft that really is a wall between two lobbies.
+- **Units in the way stay blocked.** Building or extending a shaft through an office, flat or
+  café is refused, with that unit highlighted and named in the preview. Nothing is demolished or
+  charged silently. A later option, only if Shano asks for it (D3), is a confirmed "demolish this
+  vacant unit and extend", with the refund and cost shown.
+- **Support and cost.** The shaft costs its normal price per floor. The lobby keeps its price
+  (no refund or charge for the shared cells; shown in the preview, decision D2). Support:
+  - a cell holding either structure is "built", so the rule is unchanged;
+  - demolishing the lobby under a shaft is refused while the shaft relies on it, just as
+    dependents work today.
+- **Simulation.** A floor's walkable spans are the union of built cells, which is unchanged. A
+  lift's door position on a lobby floor is its shaft centre, as today. No routing or transfer
+  logic changes.
+- **Neutrality.** Overlaps are impossible in existing towers, so behaviour there must be
+  identical. The P3.1 neutrality test (transfer log, state, accounts) must pass unchanged.
+- **Saves.**
+  - Room records are unchanged, but the placement rule changes, so the save format moves to
+    schema 8.
+  - Older builds then refuse a save with an interior shaft with a clear "newer version" message,
+    instead of calling it invalid.
+  - Migration 7→8 changes no data.
+  - Loading applies the layer rule and tamper tests cover it: a lift overlapping an office, a
+    lobby overlapping a lobby, a café over a shaft.
+- **Undo and redo.** Build, extend and demolish of an overlaid shaft are exact inverses. The
+  lobby is never touched by them.
+- **Tests.**
+  - The exact preview footprint, conflicts and cost.
+  - A central lobby shaft in an empty plot, and in a mixed tower with people riding.
+  - Two shafts through one lobby.
+  - Shafts through basement lobbies.
+  - Extension blocked by a unit with the right message.
+  - Undo and redo across the overlay.
+  - Save and reload mid-transfer, replayed against the uninterrupted game.
+  - Lobby demolition refused under a shaft.
+  - Natural-day continuity with people crossing a lobby in front of an interior shaft.
+
+## 4. Decisions for Shano (my recommendation first)
+- **D1. Inspector:** keep the floating top-right panel with pan clearance (recommended), or dock
+  it as a right-hand column (less tower width).
+- **D2. Lobby cost under a shaft:** no change (recommended; simplest and honest), or refund the
+  covered lobby share.
+- **D3. Units in the way of a shaft:** always block with a clear reason (recommended for now), or
+  offer a confirmed demolish of *vacant* units.
+- **D4. Order:** see section 5.
+- **D5. Stairs:** apply the same layer rule to stairs later (recommended as a follow-up, not in
+  U3), or now.
+
+## 5. Sequencing without destabilising P3.1, P3.2 or the verified transport
+Each step is its own review gate with real-game screenshots and clips. None starts before
+Shano's go-ahead.
+1. **P3.1 independent review** (pending), with any fixes.
+2. **U1** (strip, camera, panning). It touches only HUD, camera and input, and the neutrality
+   test proves the simulation is untouched. Small; a good first step.
+3. **U2** (handles and feedback). It uses the existing resize, and adds live-transfer resize,
+   undo, save and replay tests.
+4. **U3** (construction layer). A design review of section 3 first, then the implementation with
+   schema 8. It goes **before P3.2**, so P3.2's new trips are designed and tested on the final
+   construction rules and are not re-baselined twice.
+5. **P3.2** and on, as approved.
+
+If Shano would rather see P3.2 first, U1 and U2 are still independent of it. U3 can follow P3.2,
+at the cost of re-running P3.2's route tests afterwards.
+
+## 6. Acceptance criteria (summary)
+- **U1:**
+  - nothing in the world view is ever under the strip; every built cell can be brought into view
+    and built on;
+  - zoom stays anchored at the cursor; placement is exact after resize, fullscreen and UI-scale
+    changes;
+  - all tools are reachable at the minimum window and at 4K;
+  - left-drag pans in Select, a still click inspects, and no build or demolish happens by
+    accident in any tool (automated input tests plus a real-input QA scenario);
+  - pause stops the simulation but not panning;
+  - all four directions work at three zoom levels;
+  - before and after screenshots, windowed and fullscreen, at 1600×900, 2560×1600 and 3840×2160;
+    a panning clip;
+  - the P3.1 neutrality test is unchanged.
+- **U2:**
+  - handles are visible on the selected shaft; the drag preview shows the exact floors, price and
+    the first conflict with its reason;
+  - the result matches the inspector buttons;
+  - the car, riders, queues and ids are preserved;
+  - a resize during a live transfer reloads and replays identically; undo and redo are exact.
+- **U3:**
+  - a central shaft builds inside a lobby; the lobby keeps its id and walk path;
+  - units in the way are blocked with their name and nothing is changed;
+  - costs are charged once;
+  - schema 8 with tamper tests;
+  - the neutrality test passes for existing towers;
+  - natural-day continuity and lift-queue tests pass with interior shafts.
+
+## 7. Not in scope
+Service-floor selection, express lifts, art rollout, audio, purchases, merge, tag or release.
+GPU measurements on Shano's laptop remain a separate gate.
