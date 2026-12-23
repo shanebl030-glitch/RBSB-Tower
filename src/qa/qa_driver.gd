@@ -231,7 +231,7 @@ func _start_new_game() -> void:
 func _smoke() -> void:
 	await _start_new_game()
 	game.camera.set_zoom_level(1.0)
-	game.camera.position = Vector2(20 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2)
+	game.camera.centre_on(Vector2(20 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2))
 	await _frames(30)
 	_press_button(game.hud.tool_buttons["lobby"])
 	await _frames(2)
@@ -265,7 +265,7 @@ func _screenshots() -> void:
 	await _shot("02-new-game")
 	_sample_tower()
 	await _frames(60)
-	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
+	game.camera.centre_on(Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6))
 	game.camera.set_zoom_level(0.75)
 	await _frames(60)
 	_press_button(game.hud.tool_buttons["office"])
@@ -278,14 +278,14 @@ func _screenshots() -> void:
 	await _shot("04-invalid-preview")
 	_key(KEY_ESCAPE)
 	game.camera.set_zoom_level(2.2)
-	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.4)
+	game.camera.centre_on(Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.4))
 	await _frames(60)
 	_move(Vector2(5, 5))
 	await _shot("05-detail-zoom")
 	await _basement_shot()
 	await _transport_shot()
 	game.camera.set_zoom_level(0.75)
-	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6)
+	game.camera.centre_on(Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6))
 	await _frames(40)
 	game.open_finances()
 	await _frames(5)
@@ -343,7 +343,7 @@ func _screenshots() -> void:
 ## that each click below the street built the expected room.
 func _basement_shot() -> void:
 	game.camera.set_zoom_level(0.75)
-	game.camera.position = Vector2(26 * WorldGrid.BAY_W, WorldGrid.FLOOR_H * 0.4)
+	game.camera.centre_on(Vector2(26 * WorldGrid.BAY_W, WorldGrid.FLOOR_H * 0.4))
 	await _frames(60)
 	var before := game.state.room_count()
 	_press_button(game.hud.tool_buttons["cafe"])
@@ -392,7 +392,7 @@ func _hw_mouse(pos: Vector2, pressed: Variant = null) -> void:
 func _transport_shot() -> void:
 	game.build_at("lobby", 46, 0) # ground for the stairs (staging, like the sample tower)
 	game.camera.set_zoom_level(0.62)
-	game.camera.position = Vector2(46 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.2)
+	game.camera.centre_on(Vector2(46 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.2))
 	await _frames(40)
 	_press_button(game.hud.tool_buttons["stairs"])
 	for f: int in [1, 3]:
@@ -421,7 +421,7 @@ func _transport_shot() -> void:
 	await _frames(30)
 	await _shot("12b-transport-overview")
 	game.camera.set_zoom_level(1.7)
-	game.camera.position = Vector2(50 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.0)
+	game.camera.centre_on(Vector2(50 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.0))
 	_key(KEY_ESCAPE)
 	await _frames(60)
 	await _shot("12c-transport-closeup")
@@ -871,7 +871,7 @@ func _soak_build_valid(rng: RandomNumberGenerator) -> bool:
 			continue
 		var bay: int = bays[rng.randi() % bays.size()]
 		_press_button(game.hud.tool_buttons[tool_id])
-		game.camera.position = Vector2((bay + w * 0.5) * WorldGrid.BAY_W, -(f + 0.5) * WorldGrid.FLOOR_H)
+		game.camera.centre_on(Vector2((bay + w * 0.5) * WorldGrid.BAY_W, -(f + 0.5) * WorldGrid.FLOOR_H))
 		await _frames(1)
 		var target := _cell_screen(bay + w * 0.5, f)
 		if _over_hud(target):
@@ -902,7 +902,7 @@ func _soak_resize_lift(rng: RandomNumberGenerator) -> void:
 			lifts.append(r)
 	var lift := lifts[rng.randi() % lifts.size()]
 	_key(KEY_Q)
-	game.camera.position = Vector2((lift.bay + 1.5) * WorldGrid.BAY_W, -(lift.floor_index + 0.5) * WorldGrid.FLOOR_H)
+	game.camera.centre_on(Vector2((lift.bay + 1.5) * WorldGrid.BAY_W, -(lift.floor_index + 0.5) * WorldGrid.FLOOR_H))
 	await _frames(1)
 	var target := _cell_screen(lift.bay + 1.5, lift.floor_index)
 	if _over_hud(target):
@@ -941,7 +941,7 @@ func _soak_demolish_valid(rng: RandomNumberGenerator) -> bool:
 		return false
 	var r := candidates[rng.randi() % candidates.size()]
 	_press_button(game.hud.tool_buttons["demolish"])
-	game.camera.position = Vector2((r.bay + r.width * 0.5) * WorldGrid.BAY_W, -(r.floor_index + 0.5) * WorldGrid.FLOOR_H)
+	game.camera.centre_on(Vector2((r.bay + r.width * 0.5) * WorldGrid.BAY_W, -(r.floor_index + 0.5) * WorldGrid.FLOOR_H))
 	await _frames(1)
 	var target := _cell_screen(r.bay + r.width * 0.5, r.floor_index)
 	if _over_hud(target):
@@ -1373,7 +1373,7 @@ func _p2_lift() -> void:
 	# Far zoom on the same stop once the boarders are aboard: the exact "×N" count on the car.
 	game.run_ticks(maxi(stop_at + 20 - game.state.clock.seconds, 0))
 	game.camera.set_zoom_level(0.01) # the camera's minimum, as far out as the player can go
-	game.camera.position = Vector2(29 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.0)
+	game.camera.centre_on(Vector2(29 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.0))
 	await _frames(40)
 	var badge := game.view.sim_layer.badge_total
 	var scale := game.view.sim_layer.screen_scale()
@@ -1580,7 +1580,7 @@ func _p2_rush() -> void:
 	await _frames(5)
 	await _shot("p2-rush-both-shafts")
 	game.camera.set_zoom_level(0.01)
-	game.camera.position = Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 5.0)
+	game.camera.centre_on(Vector2(30 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 5.0))
 	await _frames(40)
 	var badge := game.view.sim_layer.badge_total
 	var scale := game.view.sim_layer.screen_scale()
@@ -1911,6 +1911,14 @@ func _u1_drag(from: Vector2, delta: Vector2, frames: int = 18) -> float:
 	return game.camera.screen_to_world(at).distance_to(grabbed)
 
 
+## True when the clamped area (plot plus camera margin) fits inside the tower area along the
+## axis of `d`, so the camera keeps it centred on that axis.
+func _u1_plot_fits(d: Vector2) -> bool:
+	var area := game.camera.bounds.grow_individual(CameraController.MARGIN.x, CameraController.MARGIN.y, CameraController.MARGIN.x, 300.0)
+	var view := game.hud.world_rect().size / game.camera.zoom.x
+	return area.size.x <= view.x if absf(d.x) > absf(d.y) else area.size.y <= view.y
+
+
 func _u1_rects() -> Dictionary:
 	var out := {}
 	for pair: Array in [["window_px", Rect2(Vector2.ZERO, Vector2(get_window().size))],
@@ -1964,10 +1972,18 @@ func _u1_ui() -> void:
 		var k := minf(1.0, z)
 		for d: Vector2 in [Vector2(160, 0) * k, Vector2(-160, 0) * k, Vector2(0, 110) * k, Vector2(0, -110) * k]:
 			var start := game.hud.world_rect().get_center()
+			# When the whole plot (with its margin) fits the tower area on this axis, the camera
+			# centres it and there is nothing to pan to: the drag must then leave the view alone.
+			var fits := _u1_plot_fits(d)
+			var cam_before := game.camera.position
 			var err: float = await _u1_drag(start, d)
-			_expect(err < 1.0, "Select drag %s at zoom %.2f: grabbed point %.2f px from the pointer" % [d, z, err])
+			if fits:
+				_expect(game.camera.position.is_equal_approx(cam_before), "Select drag %s at zoom %.2f: plot fits, view stays centred" % [d, z])
+			else:
+				_expect(err < 1.0, "Select drag %s at zoom %.2f: grabbed point %.2f px from the pointer" % [d, z, err])
 			_expect(game.selected_room_id == -1, "Select drag %s at zoom %.2f did not inspect" % [d, z])
-			steps.append({"step": "select left drag", "zoom": z, "delta": [d.x, d.y], "grab_error_world_px": snappedf(err, 0.01)})
+			steps.append({"step": "select left drag", "zoom": z, "delta": [d.x, d.y], "plot_fits_axis_locked": fits,
+					"grab_error_world_px": snappedf(err, 0.01)})
 		await _shot("u1-after-drags-zoom-%.2f" % z)
 		shots.append("u1-after-drags-zoom-%.2f" % z)
 	# A still click inspects (office on floor 3).
