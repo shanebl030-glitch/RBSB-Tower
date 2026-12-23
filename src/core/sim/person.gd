@@ -28,6 +28,12 @@ var boarded_at: int = -1
 ## Travelling: the tick the current trip began (-1 = not travelling, or unknown after upgrading
 ## an older save: that trip's duration is then not recorded).
 var trip_since: int = -1
+## IN_ROOM: the spot they hold in their room (RoomSpots), from arriving until setting off; -1
+## otherwise. Read by drawing only; no simulation decision uses it (P3.1 is behaviour-neutral).
+var spot: int = -1
+## IN_ROOM: the tick they came in through the door, or last failed to set off (drawing walks them
+## between the door and their spot from then); -1 = already in place (staged or upgraded save).
+var room_since: int = -1
 
 
 func _init(p_id: int, p_kind: Kind, p_room: int) -> void:

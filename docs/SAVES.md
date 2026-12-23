@@ -23,7 +23,7 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
 
 ## Format and safety
 
-- UTF-8 JSON with `format`, `schema_version` (currently **6**), `game_version`, `saved_at_unix`, the
+- UTF-8 JSON with `format`, `schema_version` (currently **7**), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the
   plot, the game clock, and lifetime operating income/expenses to the ledger). **3** = adds an optional
@@ -46,6 +46,13 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   someone was stepping out of a car (a 4 s window per exit) freed that slot at once and are
   rejected with a message; schema 6 has not been released, and saves upgraded from schema 5 are
   unaffected (nobody is mid-transfer after the upgrade).
+  **7** (P3.1) = each person also records `spot` (the place they hold in their room: a desk, a
+  place at home, a café seat or standing place; −1 when not in a room) and `room_since` (the tick
+  they came in, or last failed to set off; −1 = already in place). Both are for drawing only: no
+  simulation decision reads them. Loading checks that only people in a room hold a spot, that it is
+  legal for the room (an office's 6 desks, a flat's 3 places, a café's seats and standing places
+  up to 4,095), that nobody shares one, that workers and residents hold their own (their rank by id
+  in their unit), and that nobody came in in the future.
 - **Atomic write:** the new save goes to a `.tmp` file, which is read back and fully validated; only then is
   the previous valid save copied to `.bak` and the `.tmp` renamed over the slot. An interruption at any step
   leaves the old save loadable (on Linux the final rename is atomic).
@@ -76,7 +83,11 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   batch, slots filled in passenger order. A car with its doors open carries on in its dwell,
   admitting late arrivals until the hold limit, as before (its old timer, which included the transfer
   time, is limited to the dwell).
-  Schema 3 saves pass through 3 → 4 → 5 → 6.
+  **6 → 7** verifies the schema-6 checksum, then gives everyone in a room their spot (workers and
+  residents their own; café guests numbered from 0 in id order, however many there are, since P3.1
+  imposes no café capacity) and `room_since` = −1, so they are drawn in place. Nobody else gets a
+  spot. Nothing else changes.
+  Schema 3 saves pass through 3 → 4 → 5 → 6 → 7.
 - **The people and lifts are validated as strictly as the rooms:** each person must belong to an existing
   room that fits who they are, each room must have exactly its number of residents or staff, every route
   must be a connected chain over stairs and lifts that exist, every queue and passenger list must agree with

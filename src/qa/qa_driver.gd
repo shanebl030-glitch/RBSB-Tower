@@ -1,6 +1,6 @@
 ## Automated QA scenarios that run inside the real game build. Activated only by command-line
 ## user arguments (after `--`), never during normal play:
-##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup | p2-lift | p2-rush | p2-queue
+##   --qa=smoke | screenshots | soak | benchmark | hints | people | people-movie | b1-pickup | p2-lift | p2-rush | p2-queue | p3-rooms
 ##   --qa-out=<absolute folder>      where reports and screenshots are written
 ##   --qa-minutes=<n>                soak duration (default 30)
 ##   --qa-seconds=<n>                benchmark duration (default 60)
@@ -104,6 +104,8 @@ func _run() -> void:
 			await _p2_queue()
 		"p2-rush":
 			await _p2_rush()
+		"p3-rooms":
+			await _p3_rooms()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -1621,11 +1623,15 @@ const QUEUE_CAFES: Array[int] = [12, 33, 42]
 ## Each upper floor: a flat, a café and four offices (residents coming home go up from the lobby
 ## while café visitors go down).
 const QUEUE_FLOOR: Array[Array] = [["apartment", 0], ["cafe", 12], ["office", 21], ["office", 29], ["office", 42], ["office", 50]]
-func _p2_queue() -> void:
+## The p2-queue tower, built from an empty plot by mouse like a player: lobbies, B1 cafés beside
+## the shafts, two lifts B1-10, and on every floor a flat, a café and four offices. Returns
+## {ok, built, planned, build_clock, build_hash}.
+func _build_queue_tower() -> Dictionary:
+	var out := {"ok": false, "built": 0, "planned": 0, "build_clock": -1, "build_hash": ""}
 	game.rules.starting_balance = mini(capital if capital > 0 else 7_000_000, GameRules.MAX_MONEY)
 	var start_clock := await _new_game_paused()
 	if start_clock < 0:
-		return
+		return out
 	var planned := 0
 	var built := 0
 	for b: int in RUSH_LOBBIES:
@@ -1663,8 +1669,19 @@ func _p2_queue() -> void:
 	var build_clock := game.state.clock.seconds
 	_expect(build_clock == start_clock, "No game time passed while building (%d -> %d)" % [start_clock, build_clock])
 	var build_hash := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
-	if lifts.size() != RUSH_SHAFTS.size():
+	out.merge({"built": built, "planned": planned, "build_clock": build_clock, "build_hash": build_hash}, true)
+	out["ok"] = lifts.size() == RUSH_SHAFTS.size()
+	return out
+
+
+func _p2_queue() -> void:
+	var tower := await _build_queue_tower()
+	if not tower["ok"]:
 		return
+	var built: int = tower["built"]
+	var planned: int = tower["planned"]
+	var build_clock: int = tower["build_clock"]
+	var build_hash: String = tower["build_hash"]
 	game.run_ticks(maxi(game.sim.day_start(2) + 7 * 3600 - game.state.clock.seconds, 0))
 	var copy := SaveCodec.decode(SaveCodec.encode(game.state, 1, game.sim), game.rules)
 	var at := -1
@@ -1726,3 +1743,100 @@ func _p2_queue() -> void:
 		"boarding_tick": at, "car": at_car, "clip_start_frame": clip_start_frame, "clip_end_frame": clip_end_frame,
 		"clip_start_tick": clip_start_tick, "clip_end_tick": clip_end_tick, "transfers_logged": log.size(),
 		"verify": Array(game.sim.verify())})
+
+
+# --- P3.1 evidence ------------------------------------------------------------------------------
+
+## P3.1 review evidence (run with --write-movie for clips): the p2-queue tower built by mouse, no
+## staging, then real frames of people in their rooms: office arrivals, café lunch, flats in the
+## evening and at night, and the whole tower by day and night with the "N inside" badges. Every
+## capture carries a "provisional artwork" label. Counts for each capture go to p3-rooms.json.
+func _p3_rooms() -> void:
+	var tower := await _build_queue_tower()
+	if not tower["ok"]:
+		return
+	var label := _provisional_label()
+	var sim := game.sim
+	var shots: Array = []
+	var clips: Array = []
+	var floor_ := 3
+	# Office arrivals (close-up, clip), café lunch (close-up, clip), whole tower, flats, night.
+	game.run_ticks(sim.day_start(2) + 8 * 3600 - game.state.clock.seconds)
+	_frame_world(33.0, floor_ + 0.5, 1.7)
+	shots.append(await _p3_shot("p3-office-0800", floor_, [29, 42]))
+	clips.append(await _p3_clip("office arrivals 08:00-08:20", 20 * 60))
+	shots.append(await _p3_shot("p3-office-0820", floor_, [29, 42]))
+	game.run_ticks(sim.day_start(2) + 12 * 3600 + 10 * 60 - game.state.clock.seconds)
+	_frame_world(15.5, floor_ + 0.5, 2.2)
+	shots.append(await _p3_shot("p3-cafe-1210", floor_, [12]))
+	clips.append(await _p3_clip("cafe lunch 12:10-12:25", 15 * 60))
+	shots.append(await _p3_shot("p3-cafe-1225", floor_, [12]))
+	_frame_world(30.0, 4.6, 0.25)
+	shots.append(await _p3_shot("p3-tower-day-far", -99, []))
+	_frame_world(30.0, 4.6, 0.6)
+	shots.append(await _p3_shot("p3-tower-day-mid", -99, []))
+	game.run_ticks(sim.day_start(2) + 18 * 3600 + 30 * 60 - game.state.clock.seconds)
+	_frame_world(9.0, floor_ + 0.5, 1.6)
+	shots.append(await _p3_shot("p3-flat-1830", floor_, [0]))
+	clips.append(await _p3_clip("flats and cafe 18:30-18:45", 15 * 60))
+	game.run_ticks(sim.day_start(2) + 23 * 3600 - game.state.clock.seconds)
+	_frame_world(9.0, floor_ + 0.5, 1.6)
+	shots.append(await _p3_shot("p3-flat-night-2300", floor_, [0]))
+	_frame_world(30.0, 4.6, 0.25)
+	shots.append(await _p3_shot("p3-tower-night-far", -99, []))
+	label.queue_free()
+	_expect(sim.verify().is_empty(), "Simulation consistent at the end: %s" % [sim.verify()])
+	_write_json("p3-rooms%s.json" % _suffix(), {"build_state_sha256": tower["build_hash"],
+		"built_by_mouse": tower["built"], "planned": tower["planned"], "shots": shots, "clips": clips,
+		"note": "Provisional artwork. The game has no day/night lighting yet (P3 proposal G7, a later slice): day and night captures differ only in who is where.",
+		"verify": Array(sim.verify())})
+
+
+func _provisional_label() -> CanvasLayer:
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	var l := Label.new()
+	l.text = "PROVISIONAL ARTWORK · P3.1 review capture · Created By Shane BlackbuRn"
+	l.add_theme_font_size_override("font_size", 18)
+	l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	l.add_theme_constant_override("outline_size", 6)
+	l.position = Vector2(16, 56)
+	layer.add_child(l)
+	add_child(layer)
+	return layer
+
+
+## A still, with who is inside the named rooms (by bay on `floor_`) and what the layer drew.
+func _p3_shot(file_name: String, floor_: int, bays: Array) -> Dictionary:
+	game.hud.toasts.clear()
+	_move(Vector2(5, 5))
+	await _shot(file_name)
+	var sim := game.sim
+	var layer := game.view.sim_layer
+	var rooms: Array = []
+	for b: int in bays:
+		var r := game.state.room_at(b, floor_)
+		if r != null:
+			rooms.append({"room": r.id, "type": r.type_id, "bay": b, "floor": floor_,
+				"inside_now": sim.inside_count(r.id), "inspector": RoomStatus.describe(sim, r)})
+	var t := game.state.clock.seconds
+	return {"file": "%s%s.png" % [file_name, _suffix()], "tick": t,
+		"clock": "day %d %02d:%02d" % [t / 86400 + 1, (t / 3600) % 24, (t / 60) % 60],
+		"screen_scale": layer.screen_scale(), "drawn_in_rooms": layer.drawn_in_rooms,
+		"inside_badge_total": layer.inside_badge_total, "drawn_people": layer.drawn_people, "rooms": rooms}
+
+
+## Plays the game at 1x (one tick a frame when recording at 30 fps) for `ticks`.
+func _p3_clip(what: String, ticks: int) -> Dictionary:
+	game.hud.toasts.clear()
+	_move(Vector2(5, 5))
+	var start_frame := Engine.get_frames_drawn()
+	var start_tick := game.state.clock.seconds
+	game.set_speed(SimClock.Speed.NORMAL)
+	while game.state.clock.seconds < start_tick + ticks:
+		await _frames(1)
+	game.set_speed(SimClock.Speed.PAUSED)
+	return {"what": what, "start_frame": start_frame, "end_frame": Engine.get_frames_drawn(),
+		"start_tick": start_tick, "end_tick": game.state.clock.seconds}
+

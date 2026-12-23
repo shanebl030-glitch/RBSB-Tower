@@ -75,6 +75,10 @@ var _visitor_plan: Array[Array] = [] # [time, cafe_id, index], sorted, for the c
 var _visitor_next: int = 0
 var _visitor_day: int = -1
 var _next_move_in: int = -1
+## P3.1 spots (drawing only): room id -> {spot: person id} for everyone IN_ROOM, and room id ->
+## the ids of the unit's own people (workers or household), ascending, whose rank is their spot.
+var _spot_holders: Dictionary[int, Dictionary] = {}
+var _members: Dictionary[int, Array] = {}
 
 
 ## `restoring`: build an empty simulation for SimRestore to fill (no people are created).
@@ -110,6 +114,17 @@ func _rebuild_after_restore() -> void:
 		car.rebuild_cache(people)
 	_visitor_day = -1
 	_update_next_move_in()
+	_spot_holders.clear()
+	_members.clear()
+	var ids: Array[int] = []
+	ids.assign(people.keys())
+	ids.sort()
+	for pid: int in ids:
+		var p := people[pid]
+		if p.kind != Person.Kind.VISITOR:
+			_add_member(p)
+		if p.state == Person.State.IN_ROOM and p.spot >= 0:
+			_holders(p.room_id)[p.spot] = p.id
 
 
 ## Integer hash used for all per-person variety (stable across runs and platforms).
@@ -270,6 +285,8 @@ func _finish_trip(p: Person) -> void:
 		_schedule(p, _next_arrival(p))
 	else:
 		p.state = Person.State.IN_ROOM
+		_take_spot(p)
+		p.room_since = now()
 		_schedule(p, _next_leave(p))
 
 
@@ -304,9 +321,13 @@ func _depart(p: Person, leaving: bool) -> void:
 	var route := network.find_route(sources, targets) if not sources.is_empty() and not targets.is_empty() else null
 	if route == null:
 		unreachable_rooms[p.room_id] = true
+		if p.state == Person.State.IN_ROOM:
+			p.room_since = now() # drawn walking back in from the door (P3.1, drawing only)
 		_schedule(p, now() + RETRY_TICKS)
 		return
 	unreachable_rooms.erase(p.room_id)
+	if p.state == Person.State.IN_ROOM:
+		_free_spot(p)
 	p.leaving = leaving
 	p.legs = route.legs.duplicate() # routes are cached and shared; each person owns a copy
 	p.leg_index = 0
@@ -664,6 +685,7 @@ func _add_occupants(r: RoomInstance, n: int, arriving: bool) -> void:
 		var p := Person.new(next_person_id, kind, r.id)
 		next_person_id += 1
 		people[p.id] = p
+		_add_member(p)
 		p.state = Person.State.AWAY
 		if arriving and (kind == Person.Kind.RESIDENT or (sod >= STAFF_START_FROM and sod < STAFF_START_UNTIL)):
 			_schedule(p, now() + 1 + i * 20)
@@ -672,6 +694,7 @@ func _add_occupants(r: RoomInstance, n: int, arriving: bool) -> void:
 			var pt := _room_point(r.id)
 			p.floor = pt.x
 			p.x = pt.y
+			_take_spot(p) # already at home: drawn in place (room_since stays -1)
 			_schedule(p, _next_leave(p))
 		else:
 			_schedule(p, _next_arrival(p))
@@ -799,7 +822,101 @@ func _remove_person(p: Person) -> void:
 	for car: LiftCar in cars.values():
 		car.forget_person(p.id)
 	_active.erase(p.id)
+	if p.state == Person.State.IN_ROOM:
+		_free_spot(p)
+	if _members.has(p.room_id):
+		_members[p.room_id].erase(p.id)
+		if _members[p.room_id].is_empty():
+			_members.erase(p.room_id)
 	people.erase(p.id)
+
+
+# --- spots (P3.1: drawing only, no simulation decision reads them) ------------------------------
+
+## Someone in a room holds one legal spot that nobody else there holds (their own, for workers and
+## residents); nobody else holds one; `room_since` is never in the future; the index agrees.
+func _verify_spots() -> PackedStringArray:
+	var out := PackedStringArray()
+	var seen: Dictionary = {}
+	var held_count := 0
+	for p: Person in people.values():
+		if p.state != Person.State.IN_ROOM:
+			if p.spot != -1 or p.room_since != -1:
+				out.append("Person %d holds a spot outside a room." % p.id)
+			continue
+		var r := state.get_room(p.room_id)
+		if r == null:
+			continue # reported elsewhere
+		if not RoomSpots.is_legal(rules.get_type(r.type_id), p.spot):
+			out.append("Person %d holds an invalid spot %d." % [p.id, p.spot])
+			continue
+		var key := Vector2i(p.room_id, p.spot)
+		if seen.has(key):
+			out.append("Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, p.room_id])
+		seen[key] = p.id
+		if p.kind != Person.Kind.VISITOR and p.spot != own_spot(p):
+			out.append("Person %d is not at their own spot." % p.id)
+		if p.room_since > now():
+			out.append("Person %d came into their room in the future." % p.id)
+		if _spot_holders.get(p.room_id, {}).get(p.spot, -1) != p.id:
+			out.append("Person %d's spot is not on record." % p.id)
+	for rid: int in _spot_holders:
+		held_count += (_spot_holders[rid] as Dictionary).size()
+	if held_count != seen.size():
+		out.append("The spot record lists %d spots for %d people in rooms." % [held_count, seen.size()])
+	return out
+
+## How many people are inside a room right now (everyone IN_ROOM there holds one spot).
+func inside_count(room_id: int) -> int:
+	return (_spot_holders[room_id] as Dictionary).size() if _spot_holders.has(room_id) else 0
+
+
+## Rooms with anyone inside: room id -> {spot: person id}. Read-only for drawing.
+func spot_holders() -> Dictionary:
+	return _spot_holders
+
+
+## The spot that belongs to a worker or resident: their rank, by id, within their unit's people.
+func own_spot(p: Person) -> int:
+	var m: Array = _members.get(p.room_id, [])
+	return m.find(p.id)
+
+
+func _add_member(p: Person) -> void:
+	var m: Array = _members.get(p.room_id, [])
+	var i := m.bsearch(p.id)
+	if i >= m.size() or m[i] != p.id:
+		m.insert(i, p.id)
+	_members[p.room_id] = m
+
+
+func _holders(room_id: int) -> Dictionary:
+	if not _spot_holders.has(room_id):
+		_spot_holders[room_id] = {}
+	return _spot_holders[room_id]
+
+
+## On coming in: their own spot, or (café guests) the lowest spot nobody present holds.
+func _take_spot(p: Person) -> void:
+	var held := _holders(p.room_id)
+	if p.kind != Person.Kind.VISITOR:
+		p.spot = own_spot(p)
+	else:
+		var s := 0
+		while held.has(s):
+			s += 1
+		p.spot = s
+	held[p.spot] = p.id
+
+
+func _free_spot(p: Person) -> void:
+	var held := _holders(p.room_id)
+	if held.get(p.spot, -1) == p.id:
+		held.erase(p.spot)
+	if held.is_empty():
+		_spot_holders.erase(p.room_id)
+	p.spot = -1
+	p.room_since = -1
 
 
 # --- snapshot ---------------------------------------------------------------------------------
@@ -820,7 +937,7 @@ func snapshot() -> Dictionary:
 		for l: TransportNetwork.Leg in p.legs:
 			legs.append(l.to_array())
 		ps.append([p.id, int(p.kind), p.room_id, int(p.state), p.floor, p.x, int(p.leaving), p.leg_index,
-			p.timer, p.next_tick, p.wait_since, legs, p.boarded_at, p.trip_since])
+			p.timer, p.next_tick, p.wait_since, legs, p.boarded_at, p.trip_since, p.spot, p.room_since])
 	var cs: Array = []
 	for lid: int in _car_order:
 		var c := cars[lid]
@@ -868,6 +985,7 @@ func average_wait() -> float:
 ## Consistency check for tests and after loading. Returns problems found (empty = OK).
 func verify() -> PackedStringArray:
 	var out := PackedStringArray()
+	out.append_array(_verify_spots())
 	var placed: Dictionary[int, int] = {}
 	var crossers: Dictionary[int, bool] = {}
 	for lid: int in cars:

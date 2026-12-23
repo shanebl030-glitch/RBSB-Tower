@@ -43,6 +43,9 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 		sim.people[p.id] = p
 		if p.kind != Person.Kind.VISITOR:
 			per_room[p.room_id] = per_room.get(p.room_id, 0) + 1
+	var spot_problem := _check_spots(sim)
+	if spot_problem != "":
+		return spot_problem
 	var occupancy: Variant = _tenancy(sim, d.get("tenancy", null), now)
 	if occupancy is String:
 		return occupancy
@@ -83,6 +86,32 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	if not problems.is_empty():
 		return "The simulation failed validation: %s" % problems[0]
 	return sim
+
+
+## P3.1 spots: nobody shares one; workers and residents hold their own (their rank in their unit).
+static func _check_spots(sim: TowerSim) -> String:
+	var members: Dictionary[int, Array] = {}
+	var ids: Array[int] = []
+	ids.assign(sim.people.keys())
+	ids.sort()
+	for pid: int in ids:
+		var p := sim.people[pid]
+		if p.kind != Person.Kind.VISITOR:
+			if not members.has(p.room_id):
+				members[p.room_id] = []
+			members[p.room_id].append(p.id)
+	var seen: Dictionary = {}
+	for pid: int in ids:
+		var p := sim.people[pid]
+		if p.state != Person.State.IN_ROOM:
+			continue
+		var key := Vector2i(p.room_id, p.spot)
+		if seen.has(key):
+			return "Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, p.room_id]
+		seen[key] = p.id
+		if p.kind != Person.Kind.VISITOR and members[p.room_id].find(p.id) != p.spot:
+			return "Person %d is not at their own spot." % p.id
+	return ""
 
 
 ## Occupancy: exactly one entry per unit (room type with occupants), in room id order.
@@ -245,7 +274,7 @@ static func _int_at(a: Array, i: int, lo: int, hi: int) -> JsonInt:
 
 
 static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Variant:
-	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 14:
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 16:
 		return "The simulation has an invalid person entry."
 	var a: Array = raw
 	var rules := sim.rules
@@ -263,9 +292,15 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 	var wait_since := _int_at(a, 10, 0, now)
 	var boarded_at := _int_at(a, 12, -1, now)
 	var trip_since := _int_at(a, 13, -1, now)
+	var spot := _int_at(a, 14, -1, RoomSpots.MAX_SHARED_SPOTS - 1)
+	var room_since := _int_at(a, 15, -1, now)
 	if not (id.ok and kind.ok and room_id.ok and st.ok and fl.ok and x.ok and leaving.ok
 			and leg_index.ok and timer.ok and next_tick.ok and wait_since.ok and boarded_at.ok and trip_since.ok):
 		return "The simulation has a person with invalid fields."
+	if not spot.ok:
+		return "The simulation has a person with an invalid spot."
+	if not room_since.ok:
+		return "The simulation has a person with an invalid room arrival time."
 	var p := Person.new(id.value, kind.value as Person.Kind, room_id.value)
 	p.state = st.value as Person.State
 	p.floor = fl.value
@@ -277,6 +312,11 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 	p.wait_since = wait_since.value
 	p.boarded_at = boarded_at.value
 	p.trip_since = trip_since.value
+	p.spot = spot.value
+	p.room_since = room_since.value
+	# P3.1: a spot (and an arrival time) only while in a room, and then always a legal spot.
+	if p.state != Person.State.IN_ROOM and (p.spot != -1 or p.room_since != -1):
+		return "Person %d holds a spot outside a room." % p.id
 	# Travel times: boarded only while riding, after joining the queue; a trip starts no later
 	# than its lift wait. (-1 = not applicable, or unknown after upgrading an older save.)
 	if p.boarded_at != -1 and (p.state != Person.State.RIDING or p.boarded_at < p.wait_since):
@@ -325,6 +365,8 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 			return "Person %d has no future plans." % p.id
 		if p.state == Person.State.IN_ROOM and Vector2i(p.floor, p.x) != sim._room_point(p.room_id):
 			return "Person %d is in their room but not standing in it." % p.id
+		if p.state == Person.State.IN_ROOM and not RoomSpots.is_legal(t, p.spot):
+			return "Person %d is in their room without a valid spot." % p.id
 		return p
 	if p.next_tick != -1:
 		return "Person %d is travelling and also scheduled to set off." % p.id

@@ -6,6 +6,20 @@ slice needs its own review. Art rollout, audio, purchases, merge, tag and releas
 authorised. Section 9 holds the acceptance contracts that answer the review. Wherever section 9 is
 more specific than sections 1–8, section 9 decides.
 
+**P3.1 implemented on this branch, awaiting James's review before P3.2.** Implementation notes
+(choices made within section 9):
+- Spot rules live in `src/core/sim/room_spots.gd`; spot positions in `RoomArt.spot_place`, from the
+  same numbering and the room's art seed. TowerSim keeps a spot index for drawing
+  (`inside_count`, `spot_holders`); `verify()` and the loader check it.
+- Café: 8 seats = 2 per table (2 tables in a 6-bay café) + 4 counter stools; then standing places
+  along the counter in two staggered rows of 9, which repeat on screen past 18 standing guests
+  (positions overlap; the "N inside" count stays exact). Apartment: 2 sofa places + 1 kitchen
+  place. Office: desks 0–2 front row, 3–5 back row.
+- Sitting down and standing up take 1 tick at the spot (drawing only).
+- The "N inside" badge follows the P2 car-badge rule: it shows below DETAIL_ZOOM, where figures are
+  simple shapes, as well as further out where they are not drawn. It is a bare number with a teal
+  border (a person sign before it read as an extra "1").
+
 Created By Shane BlackbuRn
 
 ## 1. Why: what the game does today (measured or read from the code at 598e6b8)

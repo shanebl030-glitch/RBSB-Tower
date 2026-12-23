@@ -247,6 +247,14 @@ static func _cafe(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 		_chair_side(ci, Vector2(tx - 14, FLOOR_Y), 1.0, Color("355e5a"))
 		_chair_side(ci, Vector2(tx + 14, FLOOR_Y), -1.0, Color("355e5a"))
 		ci.draw_rect(Rect2(tx - 3, FLOOR_Y - 24, 5, 4), Color("f4f1ec"))
+	# Stools along the counter (seats beyond the tables; see cafe_seats).
+	var seats := cafe_seats(s)
+	for i in range(2 * tables, seats.size()):
+		var sx: float = seats[i][0]
+		ci.draw_rect(Rect2(sx - 5, FLOOR_Y - STOOL_SEAT_H - 1, 10, 3), Color("355e5a"))
+		ci.draw_line(Vector2(sx, FLOOR_Y - STOOL_SEAT_H + 2), Vector2(sx, FLOOR_Y), Color("2b2b2b"), 1.5)
+		ci.draw_line(Vector2(sx - 4, FLOOR_Y - 6), Vector2(sx + 4, FLOOR_Y - 6), Color("2b2b2b"), 1.0)
+		ci.draw_rect(Rect2(sx - 4, FLOOR_Y - 1, 8, 1), Color("2b2b2b"))
 	_plant(ci, Vector2(s.x * 0.47, FLOOR_Y - 30), 22, rng, Color("c9734f"))
 	_ceiling_lights(ci, s, 46, Color("ffc982"), 0.2, true)
 
@@ -293,42 +301,23 @@ static func _office(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	ci.draw_line(Vector2(meet.get_center().x, FLOOR_Y - 15), Vector2(meet.get_center().x, FLOOR_Y), Color("50565e"), 2.0)
 	_chair_side(ci, Vector2(meet.get_center().x - 26, FLOOR_Y), 1.0, Color("3d4a57"))
 	_chair_side(ci, Vector2(meet.get_center().x + 26, FLOOR_Y), -1.0, Color("3d4a57"))
-	# Desks with monitors in the open-plan area.
+	# Six desks with monitors in the open-plan area, in two staggered rows of three (the back
+	# row a little higher and darker); desk i is worker spot i (spot_place).
 	var open_start := meet.end.x + 10 if left_meeting else 10.0
 	var open_end := s.x - 10 if left_meeting else meet.position.x - 8
-	var desk_count := maxi(1, int((open_end - open_start) / 46.0))
-	var desk_gap := (open_end - open_start) / desk_count
-	for i in desk_count:
-		var dx := open_start + desk_gap * (i + 0.5)
-		ci.draw_rect(Rect2(dx - 18, FLOOR_Y - 21, 36, 2.5), Color("f4f4f2"))
-		ci.draw_line(Vector2(dx - 16, FLOOR_Y - 19), Vector2(dx - 16, FLOOR_Y), Color("4b5158"), 1.5)
-		ci.draw_line(Vector2(dx + 16, FLOOR_Y - 19), Vector2(dx + 16, FLOOR_Y), Color("4b5158"), 1.5)
-		ci.draw_rect(Rect2(dx - 11, FLOOR_Y - 36, 18, 12), Color("22272e"))
-		ci.draw_rect(Rect2(dx - 3, FLOOR_Y - 24, 2, 3), Color("22272e"))
-		ci.draw_rect(Rect2(dx + 10, FLOOR_Y - 24, 5, 3), Color(accent, 0.9))
-		# Task chair.
-		var cx := dx + 2
-		ci.draw_rect(Rect2(cx - 5, FLOOR_Y - 12, 10, 3), Color("2e3640"))
-		ci.draw_line(Vector2(cx + 5, FLOOR_Y - 24), Vector2(cx + 5, FLOOR_Y - 11), Color("2e3640"), 2.5)
-		ci.draw_line(Vector2(cx, FLOOR_Y - 9), Vector2(cx, FLOOR_Y - 2), Color("6b737c"), 1.2)
-		ci.draw_line(Vector2(cx - 5, FLOOR_Y - 1), Vector2(cx + 5, FLOOR_Y - 1), Color("6b737c"), 1.2)
+	for d: Array in office_desks(open_start, open_end):
+		_desk(ci, d[0], d[1], d[2], accent)
 	_plant(ci, Vector2(open_end - 4 if left_meeting else open_start - 2, FLOOR_Y), 30, rng)
 	_ceiling_lights(ci, s, 54, Color("e9f3ff"), 0.12, false)
 
 
 static func _office_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> void:
-	var rng := Paint.rng_for(seed_value)
-	var meet_w := WorldGrid.BAY_W * 2.6
-	rng.randi() # accent (keep sequence in sync with _office)
-	var left_meeting := rng.randf() < 0.5
-	var meet_x := 4.0 if left_meeting else s.x - meet_w - 4
-	var open_start := meet_x + meet_w + 10 if left_meeting else 10.0
-	var open_end := s.x - 10 if left_meeting else meet_x - 8
-	var desk_count := maxi(1, int((open_end - open_start) / 46.0))
-	var desk_gap := (open_end - open_start) / desk_count
-	for i in desk_count:
-		var dx := open_start + desk_gap * (i + 0.5)
-		var screen := Rect2(dx - 10, FLOOR_Y - 35, 16, 10)
+	var span := _office_open_span(s, seed_value)
+	var desks := office_desks(span.x, span.y)
+	for i in desks.size():
+		var dx: float = desks[i][0]
+		var lift: float = desks[i][1]
+		var screen := Rect2(dx - 9, FLOOR_Y - lift - 33, 14, 9)
 		var hue := 0.52 + 0.05 * sin(seed_value + i)
 		ci.draw_rect(screen, Color.from_hsv(hue, 0.55, 0.55))
 		var scroll := fposmod(t * 3.0 + i * 1.3 + seed_value, 4.0)
@@ -339,6 +328,102 @@ static func _office_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> v
 		if fposmod(t * 2.0 + i * 0.5, 1.0) < 0.5:
 			ci.draw_rect(Rect2(screen.end.x - 3, screen.end.y - 3, 1.5, 2), Color.WHITE)
 		Paint.glow(ci, screen.get_center() + Vector2(0, 2), Vector2(14, 8), Color(0.55, 0.85, 1.0, 0.12), 10)
+
+
+## The open-plan span (x from, x to) of an office, matching _office's random meeting-room side.
+static func _office_open_span(s: Vector2, seed_value: int) -> Vector2:
+	var rng := Paint.rng_for(seed_value)
+	var meet_w := WorldGrid.BAY_W * 2.6
+	rng.randi() # accent (keep sequence in sync with _office)
+	var left_meeting := rng.randf() < 0.5
+	var meet_x := 4.0 if left_meeting else s.x - meet_w - 4
+	return Vector2(meet_x + meet_w + 10, s.x - 10) if left_meeting else Vector2(10.0, meet_x - 8)
+
+
+## Office desks: [centre x, rise above the floor line, shade], front row (spots 0-2) then the
+## back row (spots 3-5), staggered by half a desk pitch.
+static func office_desks(open_start: float, open_end: float) -> Array:
+	var pitch := (open_end - open_start) / 3.0
+	var out: Array = []
+	for i in 3:
+		out.append([open_start + pitch * (i + 0.72), 0.0, 1.0])
+	for i in 3:
+		out.append([open_start + pitch * (i + 0.28), OFFICE_BACK_RISE, OFFICE_BACK_SHADE])
+	return out
+
+
+const OFFICE_BACK_RISE := 5.0
+const OFFICE_BACK_SHADE := 0.82
+## Seat heights above the floor line, for the seated pose.
+const OFFICE_SEAT_H := 12.0
+const SOFA_SEAT_H := 15.0
+const CAFE_SEAT_H := 12.0
+const STOOL_SEAT_H := 18.0
+
+
+static func _desk(ci: Object, dx: float, lift: float, shade: float, accent: Color) -> void:
+	var fy := FLOOR_Y - lift
+	var k := 1.0 - shade
+	ci.draw_rect(Rect2(dx - 15, fy - 21, 30, 2.5), Color("f4f4f2").darkened(k))
+	ci.draw_line(Vector2(dx - 13, fy - 19), Vector2(dx - 13, fy), Color("4b5158").darkened(k), 1.5)
+	ci.draw_line(Vector2(dx + 13, fy - 19), Vector2(dx + 13, fy), Color("4b5158").darkened(k), 1.5)
+	ci.draw_rect(Rect2(dx - 10, fy - 34, 16, 11), Color("22272e"))
+	ci.draw_rect(Rect2(dx - 3, fy - 23, 2, 2), Color("22272e"))
+	ci.draw_rect(Rect2(dx + 8, fy - 24, 5, 3), Color(accent, 0.9).darkened(k))
+	# Task chair on the right of the desk; its sitter faces the screen (spot_place).
+	var cx := dx + 9
+	ci.draw_rect(Rect2(cx - 5, fy - 12, 10, 3), Color("2e3640").darkened(k))
+	ci.draw_line(Vector2(cx + 5, fy - 24), Vector2(cx + 5, fy - 11), Color("2e3640").darkened(k), 2.5)
+	ci.draw_line(Vector2(cx, fy - 9), Vector2(cx, fy - 2), Color("6b737c").darkened(k), 1.2)
+	ci.draw_line(Vector2(cx - 5, fy - 1), Vector2(cx + 5, fy - 1), Color("6b737c").darkened(k), 1.2)
+
+
+## Café seats: [x, facing, seat height]: two per table, then stools along the counter.
+static func cafe_seats(s: Vector2) -> Array:
+	var out: Array = []
+	var tables := maxi(1, int((s.x * 0.5) / 44.0))
+	for i in tables:
+		var tx := 22.0 + i * 44.0
+		out.append([tx - 14.0, 1.0, CAFE_SEAT_H])
+		out.append([tx + 14.0, -1.0, CAFE_SEAT_H])
+	var c0 := s.x * 0.52
+	var cw := s.x * 0.44
+	var stools := maxi(0, RoomSpots.CAFE_SEATS - out.size())
+	for i in stools:
+		out.append([c0 + cw * (i + 0.5) / stools, -1.0 if i % 2 == 0 else 1.0, STOOL_SEAT_H])
+	return out
+
+
+## Where spot `spot` of a room is, in room-local coordinates:
+## [feet Vector2, facing, seat height (0 = standing), shade]. The same numbering as RoomSpots;
+## positions match the furniture drawn for the room (the same seed). Café spots past the seats
+## are standing places along the counter, a little further back, repeating if very crowded.
+static func spot_place(type_id: String, s: Vector2, seed_value: int, spot: int) -> Array:
+	match type_id:
+		"office":
+			var span := _office_open_span(s, seed_value)
+			var desks := office_desks(span.x, span.y)
+			var d: Array = desks[clampi(spot, 0, desks.size() - 1)]
+			return [Vector2(d[0] + 9.0, FLOOR_Y - d[1]), -1.0, OFFICE_SEAT_H, d[2]]
+		"apartment":
+			var bay := WorldGrid.BAY_W
+			match spot:
+				0:
+					return [Vector2(bay * 0.5 + 18.0, FLOOR_Y), 1.0, SOFA_SEAT_H, 1.0]
+				1:
+					return [Vector2(bay * 0.5 + 44.0, FLOOR_Y), 1.0, SOFA_SEAT_H, 1.0]
+				_:
+					return [Vector2(bay * 5.0 + 4.0 + 26.0, FLOOR_Y), -1.0, 0.0, 1.0]
+		"cafe":
+			var seats := cafe_seats(s)
+			if spot < seats.size():
+				var c: Array = seats[spot]
+				return [Vector2(c[0], FLOOR_Y), c[1], c[2], 1.0]
+			var k := spot - seats.size()
+			var c0 := s.x * 0.52
+			var row := (k / 9) % 2
+			return [Vector2(c0 + 6.0 + (k % 9) * 9.0 + row * 4.5, FLOOR_Y - 4.0 - row * 2.0), -1.0, 0.0, 0.88 - row * 0.06]
+	return [Vector2(s.x * 0.5, FLOOR_Y), 1.0, 0.0, 1.0]
 
 
 # --- apartment --------------------------------------------------------------------------------

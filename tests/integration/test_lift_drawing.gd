@@ -82,7 +82,8 @@ func test_each_traveller_drawn_exactly_once_through_the_rush() -> void:
 				dupes.append("t=%d person %d" % [game.state.clock.seconds, pid])
 			seen[pid] = true
 			var p: Person = game.sim.people.get(pid)
-			if (p == null or p.state in [Person.State.AWAY, Person.State.IN_ROOM]) and ghosts.size() < 3:
+			# P3.1: people in their rooms are drawn there (at their spot); nobody else off a trip is.
+			if (p == null or p.state == Person.State.AWAY or (p.state == Person.State.IN_ROOM and p.spot < 0)) and ghosts.size() < 3:
 				ghosts.append("t=%d person %d" % [game.state.clock.seconds, pid])
 		for car: LiftCar in game.sim.cars.values():
 			most = maxi(most, car.passengers.size())
@@ -90,7 +91,7 @@ func test_each_traveller_drawn_exactly_once_through_the_rush() -> void:
 				if not seen.has(pid) and missing.size() < 3:
 					missing.append("t=%d rider %d of %d" % [game.state.clock.seconds, pid, car.passengers.size()])
 	check(dupes.is_empty(), "no person drawn twice in a frame: %s" % [dupes])
-	check(ghosts.is_empty(), "nobody drawn who is not travelling: %s" % [ghosts])
+	check(ghosts.is_empty(), "nobody drawn who is neither travelling nor in their room: %s" % [ghosts])
 	check(missing.is_empty(), "every rider drawn: %s" % [missing])
 	check(most == 16, "the car was full (most %d aboard), every rider drawn" % most)
 	check(frames == 360, "frames drawn")

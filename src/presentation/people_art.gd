@@ -56,40 +56,48 @@ static func look_for(person_id: int, kind: Person.Kind) -> Look:
 ## Draws a person standing with their feet at `foot`. `facing` +1 right / -1 left. `phase` is
 ## the walk-cycle angle (radians); `walking` false gives a standing pose. `detail` false draws
 ## a simplified figure for far zoom. `shade` < 1 darkens (people further back in a lift car).
+## `sit` 0..1 lowers them onto a seat `seat_h` above `foot` (P3.1: desks, café seats, sofa), the
+## hips over `foot`, knees forward and feet on the floor; 0 is standing.
 static func draw_person(ci: Object, foot: Vector2, facing: float, look: Look, phase: float, walking: bool,
-		detail: bool = true, shade: float = 1.0) -> void:
+		detail: bool = true, shade: float = 1.0, sit: float = 0.0, seat_h: float = 0.0) -> void:
 	var h := look.height
 	var top := look.top.darkened(1.0 - shade)
 	var bottom := look.bottom.darkened(1.0 - shade)
 	var skin := look.skin.darkened(1.0 - shade)
-	var hip := Vector2(foot.x, foot.y - h * 0.47)
-	var shoulder_y := foot.y - h * 0.80
-	var head_c := Vector2(foot.x + facing * 0.6, foot.y - h * 0.895)
+	sit = clampf(sit, 0.0, 1.0) if seat_h > 0.0 else 0.0
+	var drop := sit * maxf(h * 0.47 - seat_h, 0.0) # how far the hips (and all above) come down
+	var hip := Vector2(foot.x, foot.y - h * 0.47 + drop)
+	var shoulder_y := foot.y - h * 0.80 + drop
+	var head_c := Vector2(foot.x + facing * 0.6, foot.y - h * 0.895 + drop)
 	var head_r := h * 0.092
 	if not detail:
-		ci.draw_rect(Rect2(foot.x - 2.5, hip.y, 5, foot.y - hip.y), bottom)
+		ci.draw_rect(Rect2(foot.x - 2.5, hip.y, 5 + sit * 4.0, foot.y - hip.y), bottom)
 		ci.draw_rect(Rect2(foot.x - 3.5, shoulder_y, 7, hip.y - shoulder_y + 1), top)
 		ci.draw_rect(Rect2(head_c.x - head_r, head_c.y - head_r, head_r * 2, head_r * 2), skin)
 		return
+	if sit > 0.0:
+		_seated_legs(ci, foot, hip, facing, look, bottom, h, sit, shade)
 	# Contact shadow.
 	Paint.colored_polygon(ci, PackedVector2Array([foot + Vector2(-6, 0.5), foot + Vector2(-3, -1), foot + Vector2(3, -1),
 			foot + Vector2(6, 0.5), foot + Vector2(3, 1.5), foot + Vector2(-3, 1.5)]), Color(0, 0, 0, 0.22 * shade))
-	var swing := sin(phase) if walking else 0.0
+	var swing := sin(phase) if walking and sit <= 0.0 else 0.0
 	var stride := 6.0 * swing
 	# Legs: the far leg first (slightly darker), then the near one.
 	var far_foot := Vector2(foot.x - stride * facing, foot.y)
 	var near_foot := Vector2(foot.x + stride * facing, foot.y)
 	var far_knee := (hip + far_foot) * 0.5 + Vector2(facing * (1.5 + maxf(-swing, 0.0) * 2.0), 0)
 	var near_knee := (hip + near_foot) * 0.5 + Vector2(facing * (1.5 + maxf(swing, 0.0) * 2.0), 0)
-	_limb(ci, hip, far_knee, far_foot - Vector2(0, 1.5), bottom.darkened(0.25), 3.6)
-	ci.draw_rect(Rect2(far_foot.x - 1.5 + facing * 1.5 - 1.5, far_foot.y - 2.5, 5, 2.5), look.shoes.darkened(0.2))
+	if sit <= 0.0:
+		_limb(ci, hip, far_knee, far_foot - Vector2(0, 1.5), bottom.darkened(0.25), 3.6)
+		ci.draw_rect(Rect2(far_foot.x - 1.5 + facing * 1.5 - 1.5, far_foot.y - 2.5, 5, 2.5), look.shoes.darkened(0.2))
 	# Far arm behind the body.
 	var arm_len := h * 0.33
 	var far_hand := Vector2(foot.x - facing * 0.5 + swing * 4.0 * facing, shoulder_y + 2 + arm_len)
 	_limb(ci, Vector2(foot.x - facing * 1.0, shoulder_y + 2), Vector2(foot.x + swing * 2.0 * facing, shoulder_y + arm_len * 0.5 + 2),
 			far_hand, top.darkened(0.3), 2.8)
-	_limb(ci, hip, near_knee, near_foot - Vector2(0, 1.5), bottom, 3.8)
-	ci.draw_rect(Rect2(near_foot.x - 1.5 + facing * 1.5 - 1.5, near_foot.y - 2.5, 5, 2.5), look.shoes)
+	if sit <= 0.0:
+		_limb(ci, hip, near_knee, near_foot - Vector2(0, 1.5), bottom, 3.8)
+		ci.draw_rect(Rect2(near_foot.x - 1.5 + facing * 1.5 - 1.5, near_foot.y - 2.5, 5, 2.5), look.shoes)
 	# Torso: shoulders a little wider than the waist; jacket or top.
 	var torso := PackedVector2Array([
 		Vector2(foot.x - 4.6, shoulder_y + 1.0), Vector2(foot.x - 3.6, shoulder_y - 0.5),
@@ -123,6 +131,21 @@ static func draw_person(ci: Object, foot: Vector2, facing: float, look: Look, ph
 		var bag_col := Color("5a3b26") if look.suit else Color("b5835a")
 		ci.draw_rect(Rect2(near_hand.x - 3.0, near_hand.y + 1.0, 6.0, 5.0), bag_col.darkened(1.0 - shade))
 		ci.draw_line(near_hand + Vector2(-2, 1.5), near_hand + Vector2(0, -0.5), bag_col.darkened(0.3), 0.8)
+
+
+## Seated (or sitting down) legs: thighs swing forward towards level, shins drop to the floor.
+static func _seated_legs(ci: Object, foot: Vector2, hip: Vector2, facing: float, look: Look, bottom: Color,
+		h: float, sit: float, shade: float) -> void:
+	var thigh := h * 0.24
+	var knee := hip + Vector2(facing * thigh * sit, (foot.y - hip.y) * 0.5 * (1.0 - sit) - 1.0 * sit)
+	var heel := Vector2(knee.x + facing * 1.0, foot.y)
+	for k in 2: # far leg (darker, a little behind) then the near one
+		var off := Vector2(-facing * 1.2, 0) if k == 0 else Vector2.ZERO
+		var col := bottom.darkened(0.25) if k == 0 else bottom
+		_limb(ci, hip + off, knee + off, heel + off - Vector2(0, 1.5), col, 3.6 if k == 0 else 3.8)
+		ci.draw_rect(Rect2(heel.x + off.x - 1.5 + facing * 1.5 - 1.5, foot.y - 2.5, 5, 2.5), look.shoes.darkened(0.2 if k == 0 else 0.0))
+	Paint.colored_polygon(ci, PackedVector2Array([foot + Vector2(-5, 0.5), foot + Vector2(facing * thigh, -1),
+			foot + Vector2(facing * thigh, 1.5)]), Color(0, 0, 0, 0.16 * shade))
 
 
 static func _limb(ci: Object, a: Vector2, joint: Vector2, b: Vector2, color: Color, width: float) -> void:

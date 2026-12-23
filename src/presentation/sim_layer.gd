@@ -32,6 +32,10 @@ var drawn_vacant: int = 0
 ## and every person id drawn this frame by any painter (each person must appear at most once).
 var drawn_riders: int = 0
 var badge_total: int = 0
+## P3.1: the sum of the "N inside" room badges drawn (far zoom), and how many people were drawn
+## in their rooms (closer zoom).
+var inside_badge_total: int = 0
+var drawn_in_rooms: int = 0
 var drawn_ids: Array[int] = []
 ## Diagnostic overlay (QA/review aid, never on by default): per car id, floor, direction, doors,
 ## aboard/capacity, getting off and waiting; per person (close zoom) a small id > destination tag.
@@ -55,6 +59,8 @@ func _draw() -> void:
 	drawn_vacant = 0
 	drawn_riders = 0
 	badge_total = 0
+	inside_badge_total = 0
+	drawn_in_rooms = 0
 	drawn_ids.clear()
 	_tags.clear()
 	if state == null:
@@ -67,6 +73,8 @@ func _draw() -> void:
 	_paint_lifts(rec, view, zoom >= DETAIL_ZOOM, zoom >= FAR_ZOOM, zoom)
 	if sim != null and zoom >= FAR_ZOOM:
 		_paint_people(rec, view, zoom >= DETAIL_ZOOM)
+	if sim != null and zoom < DETAIL_ZOOM:
+		_paint_inside_badges(rec, view, zoom)
 	_mesh = rec.build()
 	draw_mesh(_mesh, null)
 	if diagnostics:
@@ -210,18 +218,27 @@ func _paint_lifts(rec: ArtMesh, view: Rect2, detail: bool, people_shown: bool, z
 ## count on the car, sized to stay readable.
 func _paint_badge(rec: ArtMesh, centre: Vector2, n: int, zoom: float) -> void:
 	badge_total += n
+	_paint_count(rec, centre, n, zoom, true)
+
+
+## A readable count badge: "×N" with an amber border (riders in a car), or the bare number with a
+## teal border (people inside a room; a sign before the digits read as an extra "1" when small).
+func _paint_count(rec: ArtMesh, centre: Vector2, n: int, zoom: float, cross_sign: bool) -> void:
 	var h := 11.0 / maxf(zoom, 0.01) # digit height: about 11 screen pixels
 	var text := str(n)
-	var w := h * 0.7 + SevenSeg.advance(h) * text.length() + h * 0.4
+	var lead := h * 0.65 if cross_sign else 0.0
+	var w := h * 0.5 + lead + SevenSeg.advance(h) * text.length() + h * 0.3
 	var box := Rect2(centre.x - w * 0.5, centre.y - h * 0.8, w, h * 1.6)
 	rec.draw_rect(box, Color(0.06, 0.08, 0.11, 0.92))
-	rec.draw_rect(box, Color(1.0, 0.78, 0.35, 0.95), false, h * 0.08)
+	var edge := Color(1.0, 0.78, 0.35, 0.95) if cross_sign else Color(0.35, 0.85, 0.8, 0.95)
+	rec.draw_rect(box, edge, false, h * 0.08)
 	var x0 := box.position.x + h * 0.25
 	var y0 := centre.y - h * 0.25
-	var cross := Color(1.0, 0.85, 0.5)
-	rec.draw_line(Vector2(x0, y0), Vector2(x0 + h * 0.45, y0 + h * 0.5), cross, h * 0.12)
-	rec.draw_line(Vector2(x0 + h * 0.45, y0), Vector2(x0, y0 + h * 0.5), cross, h * 0.12)
-	SevenSeg.draw_text(rec, text, Vector2(x0 + h * 0.65, centre.y - h * 0.5), h, cross)
+	var ink := Color(1.0, 0.85, 0.5) if cross_sign else Color(0.75, 0.97, 0.93)
+	if cross_sign:
+		rec.draw_line(Vector2(x0, y0), Vector2(x0 + h * 0.45, y0 + h * 0.5), ink, h * 0.12)
+		rec.draw_line(Vector2(x0 + h * 0.45, y0), Vector2(x0, y0 + h * 0.5), ink, h * 0.12)
+	SevenSeg.draw_text(rec, text, Vector2(x0 + lead, centre.y - h * 0.5), h, ink)
 
 
 func _tag(p: Person) -> String:
@@ -387,9 +404,66 @@ func queue_places() -> Dictionary:
 ## (a boarder between the queue and their car slot), walkers and climbers (front lane). Riders
 ## are drawn by the car painter; people in rooms or away are not drawn.
 func _paint_people(rec: ArtMesh, view: Rect2, detail: bool) -> void:
-	for e: Array in _layout_entries():
+	for e: Array in _layout_entries(view):
 		var p: Person = sim.people[e[0]]
-		_paint_one(rec, view, p, e[1], e[2], e[3], detail, e[4])
+		var sit: float = e[5] if e.size() > 5 else 0.0
+		var seat_h: float = e[6] if e.size() > 6 else 0.0
+		if _paint_one(rec, view, p, e[1], e[2], e[3], detail, e[4], sit, seat_h) and p.state == Person.State.IN_ROOM:
+			drawn_in_rooms += 1
+
+
+## Below DETAIL_ZOOM (figures are simple shapes, or not drawn): an exact "N inside" count on every
+## room with anyone in it (the P2 car badge rule), the
+## same number as the inspector's "Inside now" (TowerSim.inside_count).
+func _paint_inside_badges(rec: ArtMesh, view: Rect2, zoom: float) -> void:
+	var holders := sim.spot_holders()
+	for rid: int in holders:
+		var n := (holders[rid] as Dictionary).size()
+		var r := state.get_room(rid)
+		if r == null or n <= 0:
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
+		if not rect.intersects(view):
+			continue
+		inside_badge_total += n
+		_paint_count(rec, rect.get_center() + Vector2(0, WorldGrid.FLOOR_H * 0.12), n, zoom, false)
+
+
+# --- in rooms (P3.1) --------------------------------------------------------------------------
+
+## Seconds (ticks) to sit down or stand up once at the spot.
+const SIT_TICKS := 1.0
+
+
+## Where someone in their room is drawn: [feet, facing, moving, shade, sit, seat height], or
+## null. They walk between the room's door point (where trips start and end) and their spot,
+## timed from `room_since` (coming in) and `next_tick` (setting off), so arriving and leaving
+## are continuous with walking in the corridor; `room_since` -1 means already in place.
+func room_view(p: Person) -> Variant:
+	if p.state != Person.State.IN_ROOM or p.spot < 0:
+		return null
+	var place := _spot_world(p.room_id, p.spot)
+	if place.is_empty():
+		return null
+	var spot: Vector2 = place[0]
+	var door := Vector2(x_to_world(p.x), floor_surface_y(p.floor))
+	var since_in := INF if p.room_since < 0 else float(sim.now() - p.room_since) + alpha
+	var until_out := INF if p.next_tick < 0 else float(p.next_tick - sim.now()) - alpha
+	var tin := maxf(minf(since_in, until_out), 0.0)
+	var full := door.distance_to(spot)
+	var d := minf(tin * WALK_PX_PER_TICK, full)
+	var k := d / full if full > 0.0 else 1.0
+	var at := door.lerp(spot, k)
+	var moving := k < 1.0
+	var facing: float = place[1]
+	if moving:
+		var inward := 1.0 if spot.x >= door.x else -1.0
+		facing = inward if since_in <= until_out else -inward
+	var sit := 0.0
+	if place[2] > 0.0:
+		sit = clampf((tin - full / WALK_PX_PER_TICK) / SIT_TICKS, 0.0, 1.0)
+	var shade := lerpf(1.0, place[3], k)
+	return [at, facing, moving, shade, sit, place[2]]
 
 
 ## Queue figures stand in a back lane: this much higher on screen and slightly shaded.
@@ -398,15 +472,16 @@ const QUEUE_SHADE := 0.86
 
 
 func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: float, moving: bool,
-		detail: bool, shade: float) -> void:
+		detail: bool, shade: float, sit: float = 0.0, seat_h: float = 0.0) -> bool:
 	if not view.has_point(foot):
-		return
+		return false
 	var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
-	PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade)
+	PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h)
 	drawn_people += 1
 	drawn_ids.append(p.id)
 	if diagnostics and detail:
 		_tags.append([foot + Vector2(-8, -30), _tag(p)])
+	return true
 
 
 ## Where a boarder crossing the doors is drawn: Vector3(world x, feet y, facing). They move from
@@ -470,9 +545,23 @@ func people_layout() -> Dictionary:
 	return out
 
 
-## Queue, crossing and walker entries: [person id, feet, facing, moving, shade], in draw order.
-func _layout_entries() -> Array:
+## Room, queue, crossing and walker entries: [person id, feet, facing, moving, shade] (room
+## entries add sit and seat height), in draw order: people in rooms first (back row first), then
+## the queue lane, then people crossing doors and walking.
+func _layout_entries(view: Rect2 = Rect2()) -> Array:
 	var out: Array = []
+	var front: Array = []
+	for pid: int in _sorted_room_people(view):
+		var v: Variant = room_view(sim.people[pid])
+		if v == null:
+			continue
+		var rv: Array = v
+		var entry := [pid, rv[0], rv[1], rv[2], rv[3], rv[4], rv[5]]
+		if rv[3] < 1.0:
+			out.append(entry)
+		else:
+			front.append(entry)
+	out.append_array(front)
 	var places := queue_places()
 	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car
 	for lid: int in sim.cars:
@@ -522,6 +611,45 @@ func _layout_entries() -> Array:
 			continue
 		var pv: Vector3 = v
 		out.append([pid, Vector2(pv.x, pv.y), pv.z, true, 1.0])
+	return out
+
+
+## People in rooms, by id; with a view, only rooms that intersect it.
+func _sorted_room_people(view: Rect2 = Rect2()) -> Array[int]:
+	var ids: Array[int] = []
+	var holders := sim.spot_holders()
+	for rid: int in holders:
+		if view.has_area():
+			var r := state.get_room(rid)
+			if r == null or not WorldGrid.room_rect(r.bay, r.floor_index, r.width).intersects(view):
+				continue
+		for pid: int in (holders[rid] as Dictionary).values():
+			ids.append(pid)
+	ids.sort()
+	return ids
+
+
+## Spot positions in world space: [feet, facing, seat height, shade] (RoomArt.spot_place), cached
+## per room and spot; each entry remembers the room it was made for, so a room id reused after an
+## undo never serves a stale position.
+var _spot_cache: Dictionary = {}
+
+
+func _spot_world(room_id: int, spot: int) -> Array:
+	var r := state.get_room(room_id)
+	if r == null:
+		return []
+	var key := Vector2i(room_id, spot)
+	var tag := [r.type_id, r.bay, r.floor_index, r.width]
+	var hit: Variant = _spot_cache.get(key)
+	if hit != null and (hit as Array)[0] == tag:
+		return (hit as Array)[1]
+	if _spot_cache.size() > 16384:
+		_spot_cache.clear()
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
+	var place := RoomArt.spot_place(r.type_id, rect.size, TowerView.seed_for(r), spot)
+	var out := [rect.position + (place[0] as Vector2), place[1], place[2], place[3]]
+	_spot_cache[key] = [tag, out]
 	return out
 
 

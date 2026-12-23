@@ -31,7 +31,7 @@ class_name SaveCodec
 extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
-const SCHEMA_VERSION := 6
+const SCHEMA_VERSION := 7
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -40,7 +40,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6}
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7}
 
 
 class DecodeResult:
@@ -369,6 +369,56 @@ static func _migrate_5_to_6(doc: Dictionary, rules: GameRules) -> Variant:
 		while slots.size() < capacity_of[lid.value]:
 			slots.append(0)
 		a.append_array([0, 0, stop_dir, [], slots])
+	upgraded["checksum"] = checksum(st)
+	return upgraded
+
+
+## Schema 6 -> 7 (P3.1): every person gains `spot` and `room_since`. People in a room get their
+## spot: workers and residents their own (rank by id within their unit's people), café guests the
+## lowest free spot in id order (however many there are: no capacity is imposed). `room_since` is
+## -1 (drawn in place). Nobody else holds a spot. Nothing else changes.
+static func _migrate_6_to_7(doc: Dictionary, rules: GameRules) -> Variant:
+	var old_state: Variant = doc.get("state", null)
+	if typeof(old_state) != TYPE_DICTIONARY or typeof(doc.get("checksum", null)) != TYPE_STRING:
+		return "The save file has no game state."
+	if checksum(old_state) != String(doc["checksum"]):
+		return "The save file failed its integrity check (it was modified or corrupted)."
+	var upgraded: Dictionary = doc.duplicate(true)
+	var st: Dictionary = upgraded["state"]
+	var sim: Variant = st.get("sim", null)
+	if sim == null:
+		return upgraded
+	var bad := "The save file has an invalid structure for its format version."
+	if typeof(sim) != TYPE_DICTIONARY or typeof((sim as Dictionary).get("people", null)) != TYPE_ARRAY:
+		return bad
+	var rows: Array = []
+	for e: Variant in sim["people"]:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 14:
+			return bad
+		var id := JsonInt.to_int(e[0])
+		var kind := JsonInt.to_int(e[1])
+		var room := JsonInt.to_int(e[2])
+		var state_v := JsonInt.to_int(e[3])
+		if not (id.ok and kind.ok and room.ok and state_v.ok):
+			return bad
+		rows.append([id.value, kind.value, room.value, state_v.value, e])
+	rows.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	var members: Dictionary[int, Array] = {}
+	for r: Array in rows:
+		if r[1] != int(Person.Kind.VISITOR):
+			if not members.has(r[2]):
+				members[r[2]] = []
+			members[r[2]].append(r[0])
+	var next_guest_spot: Dictionary[int, int] = {}
+	for r: Array in rows:
+		var spot := -1
+		if r[3] == int(Person.State.IN_ROOM):
+			if r[1] == int(Person.Kind.VISITOR):
+				spot = next_guest_spot.get(r[2], 0)
+				next_guest_spot[r[2]] = spot + 1
+			else:
+				spot = (members[r[2]] as Array).find(r[0])
+		(r[4] as Array).append_array([spot, -1])
 	upgraded["checksum"] = checksum(st)
 	return upgraded
 

@@ -41,6 +41,8 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 			total += 1
 			if p.state == Person.State.IN_ROOM:
 				home += 1
+		if t.occupants > 0 or t.capacity > 0:
+			lines.append("Inside now: %d" % sim.inside_count(room.id))
 		if t.occupants > 0:
 			lines.append(_occupancy(sim, room))
 			if sim.is_let(room.id):

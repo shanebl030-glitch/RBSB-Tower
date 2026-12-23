@@ -403,9 +403,14 @@ func _strip_schema_5_person_fields(doc: Dictionary) -> void:
 
 
 ## Cars as schema 5 and earlier wrote them: 8 fields, no transfer state.
+## Back to the schema 5 layout: cars without the P2 transfer fields, people without the P3.1
+## spot fields (schema 7).
 func _strip_schema_6_car_fields(doc: Dictionary) -> void:
 	for car: Array in doc["state"]["sim"]["cars"]:
 		car.resize(8)
+	for p: Array in doc["state"]["sim"]["people"]:
+		if p.size() > 14:
+			p.resize(14)
 
 
 func _old_person_fields(people: Array) -> Array:

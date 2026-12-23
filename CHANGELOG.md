@@ -7,6 +7,26 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### P3.1: people visible in their rooms (behaviour-neutral; awaiting James's review)
+- Everyone in a room is now drawn there: workers at their own desk (offices redrawn with six desks
+  in two staggered rows of three), residents on the sofa or in the kitchen, café guests on the
+  lowest free seat (four table seats and four counter stools), then standing places along the
+  counter when the seats are full (no café capacity is imposed in P3.1). They sit down at desks,
+  seats and the sofa.
+- Coming in and setting off are walks between the room's door point and the spot at walking
+  speed, timed so they join the corridor walk with no jump. A departure that finds no route walks
+  them back in. These walks are drawing only and take no simulation time.
+- Zoomed out (figures too small to read) each occupied room shows an exact count (teal border; lift
+  cars keep the amber "×N"). The room inspector shows "Inside now: N", the same number.
+- **Behaviour unchanged:** over two natural days of the review tower, every lift transfer, the
+  simulation state (without the new fields), the accounts and the balance are identical to P2
+  (598e6b8), checked by hash in the test suite.
+- **Saves: schema 7** adds `spot` and `room_since` per person, validated on load; schema 6 saves
+  upgrade (see docs/SAVES.md).
+- New QA scenario `--qa=p3-rooms`: the review tower built by mouse, then office arrivals, café
+  lunch, flats in the evening and at night, and the whole tower by day and night, with a
+  "provisional artwork" label. The game has no day/night lighting yet (a later P3 slice).
+
 ### P2 status
 - P2 (truthful lift transport) passed James's independent technical gate at 598e6b8 and was
   accepted by Shano on 2026-12-23. Nothing is released. The next step is `docs/P3-PROPOSAL.md`
