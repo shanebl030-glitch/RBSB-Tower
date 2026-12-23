@@ -50,7 +50,10 @@ Gameplay checklist (please note anything odd, with the time shown in the game)
       kitchen.
   [ ] Lifts: loads look right, people get on and off one at a time, queues move up smoothly.
   [ ] Click a room: "Inside now" matches the people you can see in it.
-  [ ] Zoom out (mouse wheel): rooms show a teal number equal to "Inside now"; cars show amber "xN".
+  [ ] Zoom out (mouse wheel): once figures become simple shapes, rooms show a teal number equal
+      to "Inside now" and cars an amber "xN". On a full 2560x1600 window the furthest zoom still
+      draws full figures, so no numbers appear there (expected); in a smaller window (for example
+      ./play-test-profile.sh --resolution 1600x900) zooming right out shows them.
   [ ] Pause: everyone freezes mid-step. 1x / 3x / 10x: movement speeds up, stays smooth.
   [ ] Save mid-morning, load it again: everyone is in the same place and carries on.
   [ ] Window resize, fullscreen (F11 or Settings) and UI scale at 2560x1600.
