@@ -1,6 +1,7 @@
 # P2 design: truthful lift boarding, alighting and rider counts
 
-Status: **cleared by James (7940961896); implemented, awaiting independent review.** Simulation and
+Status: **complete. Technical gate PASS by James at 598e6b8 (PR #3 comment 7983929044); accepted
+by Shano on 2026-12-23.** Design cleared by James (7940961896). Simulation and
 schema 6 (sections 2, 7.1–7.4) and drawing (section 3, 7.2 painters) are in. One deviation, found while
 capturing evidence:
 - **The count badge (3.2):** the camera's minimum zoom (25 %) and the minimum window (1024×720) mean

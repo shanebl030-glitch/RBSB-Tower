@@ -7,6 +7,11 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### P2 status
+- P2 (truthful lift transport) passed James's independent technical gate at 598e6b8 and was
+  accepted by Shano on 2026-12-23. Nothing is released. The next step is `docs/P3-PROPOSAL.md`
+  (room life, routines, occupancy truth), which awaits Shano's approval.
+
 ### Fixed (P2 review 7980106966)
 - **Saves:** loading now rejects a lift car whose `crossing` is someone who could not be crossing
   (a never-issued id, someone in their room, on another floor, in another car or queued), and a
