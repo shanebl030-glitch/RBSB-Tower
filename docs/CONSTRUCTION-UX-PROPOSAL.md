@@ -235,3 +235,44 @@ GPU measurements on Shano's laptop remain a separate gate.
   indexing, support, undo/redo, saves, painting of a lobby and lift together with their
   footpaths, cost and route identity.
 
+
+## 9. U1 implementation notes (started after James's P3.1 gate PASS, comment 8004886623)
+- **Layout:**
+  - top bar;
+  - tower area;
+  - inspector column docked on the right, 280 logical px: the room/tool panel in a vertical
+    scroll area, then the cursor position, clock and speeds at its foot;
+  - construction strip docked along the bottom, holding every tool.
+
+  All docked areas are opaque. The first version kept the clock in the strip. The real-input QA
+  run at 1024×720 then showed Lift Shaft and Demolish hidden under it (and Demolish at
+  2560×1600), so the clock moved into the column and the layout test was tightened to require
+  every tool fully visible.
+- **Logical sizes.** The project stretches canvas items with a 1024×720 base, so the layout
+  works in logical pixels:
+  - 1024×720 at the minimum window;
+  - 1280×720 at 1600×900 and 3840×2160;
+  - 1152×720 at 2560×1600;
+  - 1720×720 at 3440×1440;
+  - interface sizes 0.9 and 0.8 enlarge it.
+
+  Full tool labels fit from 1024 px. A compact one-line form and a visible scroll bar remain as
+  fallbacks.
+- **Camera.**
+  - `CameraController.view_source` returns `Hud.world_rect()`;
+  - clamping, Home, keyboard and scripted zoom, and resize/fullscreen/UI-scale recentring use
+    that area;
+  - `position` still means the world point at the window centre, so the screen↔world mapping is
+    the canvas transform (tested against it).
+- **Gestures:**
+  - Select: left press past 6 logical px pans, and a still press inspects on release;
+  - Space + left drag pans in every tool;
+  - Space tap toggles pause on release (Pause key unchanged);
+  - middle/right drag, keys and wheel unchanged;
+  - presses, wheel steps and touchpad gestures outside the tower area never reach the world.
+    Before U1, a wheel step over a HUD panel zoomed the tower; that is fixed.
+- **No simulation, rules or save change.** The P3.1 neutrality test (transfer log, snapshot,
+  accounts, balance hashes) runs unchanged in the suite.
+- **Not testable here:** a physical touchpad (Linux usually sends two-finger scrolling as wheel
+  steps, which zoom; pinch and pan gestures are handled only if the system delivers them), a
+  real window manager's fullscreen (Xvfb has none), and GPU rendering. These need Shano's laptop.
