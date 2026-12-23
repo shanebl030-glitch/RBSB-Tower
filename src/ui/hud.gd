@@ -467,7 +467,7 @@ func set_active_tool(tool_id: String) -> void:
 	else:
 		var t := rules.get_type(tool_id)
 		if t.is_lift():
-			show_info(t.display_name, "%s\n\nCost: %s + %s per floor\n%d bays · %d to %d floors · %s\n\nPress on one end floor, drag to the other, release (a click builds %d floors). Esc cancels.\nThe car stays parked until lift service arrives (later stage)." % [
+			show_info(t.display_name, "%s\n\nCost: %s + %s per floor\n%d bays · %d to %d floors · %s\n\nPress on one end floor, drag to the other, release (a click builds %d floors). Esc cancels.\nOne car serves every floor the shaft spans; extend or shorten it later from the inspector." % [
 				t.description, Money.format(t.cost), Money.format(t.cost_per_floor), t.width_bays, t.min_height, t.max_height,
 				t.floor_rule_text(), t.min_height], false)
 		elif t.is_stairs():
