@@ -4,10 +4,16 @@ Created By Shane BlackbuRn
 
 THIS IS A TEST CANDIDATE, NOT A RELEASE. It was built automatically from commit
 @COMMIT@ for owner acceptance testing. It has not been approved for release.
+Read TEST-NOTES.txt first: what this build is for, how to keep your saves safe, a checklist and
+the known limitations.
 
 What is in this folder
   RBSB-Tower.x86_64   the game (native Linux executable, Godot @ENGINE@)
   RBSB-Tower.pck      the game data; must stay next to the executable
+  play-test-profile.sh   start the game with separate test saves/settings (see TEST-NOTES.txt)
+  TEST-NOTES.txt      what to test, known limitations, packaged assets
+  THIRD-PARTY-NOTICES.txt   engine and font licences (Godot MIT, Open Sans OFL 1.1, ...)
+  PCK-CONTENTS.txt    every file inside RBSB-Tower.pck, as listed by the engine
   bench-this-pc.sh    optional hardware benchmark for this computer (see below)
   install-desktop-entry.sh   optional: add the game to your application menu (see below)
   rbsb-tower.svg      the game's icon (used by the menu entry)
@@ -19,7 +25,7 @@ Requirements
   and a GPU/driver with OpenGL 3.3 support. No internet connection, account or installer needed.
 
 Check the download (optional but recommended)
-  cd RBSB-Tower-@VERSION@-candidate-@COMMIT@-linux-x86_64
+  cd RBSB-Tower-@VERSION@-@CANDIDATE@-@COMMIT@-linux-x86_64
   sha256sum -c SHA256SUMS.txt          (every line must say OK)
 
 Run
@@ -40,6 +46,7 @@ Application menu entry (optional)
 
 Saves and settings
   ~/.local/share/RBSB-Tower/   (saves/ holds slot_N.rbsbsave and its .bak backup)
+  ./play-test-profile.sh uses ./test-profile/RBSB-Tower/ in this folder instead.
   Before trying a new build, copy that folder somewhere safe if you want to keep your saves.
 
 Roll back

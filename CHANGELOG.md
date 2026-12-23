@@ -27,6 +27,17 @@ released, and these entries describe work in progress.
   lunch, flats in the evening and at night, and the whole tower by day and night, with a
   "provisional artwork" label. The game has no day/night lighting yet (a later P3 slice).
 
+### Packaging (P3.1 private test candidate; game files unchanged from 3b514ec)
+- `play-test-profile.sh` starts the game with its own saves, settings and logs in
+  `./test-profile` inside the package folder, so testing never touches the normal saves.
+- The package now ships `THIRD-PARTY-NOTICES.txt` (Godot's MIT licence and every bundled
+  component's licence, including Open Sans under SIL OFL 1.1, written from the engine itself) and
+  `PCK-CONTENTS.txt` (the engine's listing of every file inside the game data), plus
+  `TEST-NOTES.txt` with a checklist and known limitations. Every file is in `SHA256SUMS.txt`.
+- Asset gate: Godot packs are now checked through that listing (media and engine imports inside
+  must be listed in-game assets) instead of being flagged and left unchecked. CI checks the
+  launcher's isolation and runs the asset gate on the extracted package.
+
 ### P2 status
 - P2 (truthful lift transport) passed James's independent technical gate at 598e6b8 and was
   accepted by Shano on 2026-12-23. Nothing is released. The next step is `docs/P3-PROPOSAL.md`

@@ -139,6 +139,15 @@ jobs:
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./RBSB-Tower.x86_64 --resolution 1280x720 \
             -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
           grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
+          # The test-profile launcher keeps all game data inside the package folder.
+          HOME=/tmp/profile-home timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./play-test-profile.sh --resolution 1280x720 \
+            -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke/profile" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/profile-log.txt"
+          grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/profile-log.txt"
+          test -d test-profile/RBSB-Tower/qa_runs
+          test ! -e /tmp/profile-home/.local/share/RBSB-Tower
+          grep -q "SIL Open Font License" THIRD-PARTY-NOTICES.txt && grep -q "Godot Engine contributors" THIRD-PARTY-NOTICES.txt
+          rm -rf test-profile
+          python3 "$GITHUB_WORKSPACE/tools/asset_inventory_check.py" --root "$GITHUB_WORKSPACE" --package .
 
       - name: Packaged benchmark script against the real game (software rendering must be reported as FAIL)
         run: |

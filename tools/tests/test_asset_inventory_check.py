@@ -117,6 +117,30 @@ expect(not has(probs, "missing: art/my sprite sheet.png"), "package check: shipp
 expect(has(probs, "unlisted media stray.ogg"), "package check: unlisted media")
 expect(has(probs, "recorded as not shipping"), "package check: listed but not-shipping file in the package")
 
+# Godot packs: checked through the engine's listing of their contents (PCK-CONTENTS.txt).
+pk = tempfile.mkdtemp(prefix="aic_pck_")
+open(os.path.join(pk, "icon.png"), "wb").write(PNG)
+pck = os.path.join(pk, "Game.pck")
+open(pck, "wb").write(b"GDPC" + b"\0" * 60)
+probs, _ = aic.check(root, {"schema": 2, "assets": ship}, package_dir=pk)
+expect(has(probs, "no PCK-CONTENTS.txt listing"), "pack check: a pack without a listing is not passed unchecked")
+def listing(lines, digest=None):
+    with open(os.path.join(pk, "PCK-CONTENTS.txt"), "w") as f:
+        f.write("# Files inside Game.pck\n# sha256 %s\n" % (digest or aic.sha256(pck)))
+        f.write("".join(l + "\t1\n" for l in lines))
+listing(["src/a.gdc"], digest="0" * 64)
+probs, _ = aic.check(root, {"schema": 2, "assets": ship}, package_dir=pk)
+expect(has(probs, "sha256 mismatch"), "pack check: a listing of another pack is refused")
+shipped = ship[0]["path"]
+base = os.path.basename(shipped)
+listing(["src/a.gdc", shipped, ".godot/imported/%s-0123abcd.ctex" % base, ".godot/exported/1/export-x-main.scn"])
+probs, _ = aic.check(root, {"schema": 2, "assets": ship}, package_dir=pk)
+expect(not has(probs, "Game.pck"), "pack check: listed asset, its import and an exported scene pass: %s" % probs)
+listing(["src/a.gdc", "audio/hidden.ogg", ".godot/imported/other.png-99.ctex"])
+probs, _ = aic.check(root, {"schema": 2, "assets": ship}, package_dir=pk)
+expect(has(probs, "contains unlisted media audio/hidden.ogg"), "pack check: unlisted audio inside a pack is caught")
+expect(has(probs, "import of unlisted media other.png"), "pack check: an import of an unlisted source is caught")
+
 probs, _ = aic.check(root, {"schema": 1, "assets": complete})
 expect(has(probs, "schema must be 2"), "old schema is refused")
 

@@ -1,0 +1,87 @@
+RBSB-Tower @VERSION@ - P3.1 playable development/test candidate (PRIVATE)
+Created By Shane BlackbuRn
+==========================================================================
+
+For Shano's hands-on testing only. NOT a public beta, NOT a release, no tag, nothing merged.
+Built from the reviewed P3.1 game code (@GAMECOMMIT@): the game files are the same as an
+export of that commit (see "Exact revision" below).
+
+What P3.1 is
+  People are now visible inside their rooms: workers at their own desk, residents on the sofa or
+  in the kitchen, café guests on seats and then standing along the counter. They walk in from the
+  door to their place and back out when they leave. Zoomed out, each room shows how many people
+  are inside (teal number); lift cars keep the amber "xN". The room inspector says "Inside now".
+  Game behaviour (who goes where, lifts, money) is unchanged from P2.
+
+Protect your saves - use the test profile
+  Start the game with:      ./play-test-profile.sh
+  This keeps this build's saves, settings and logs in ./test-profile inside this folder, so your
+  normal saves in ~/.local/share/RBSB-Tower/ are never read or changed. To start afresh, quit the
+  game and delete ./test-profile.
+  If you run ./RBSB-Tower.x86_64 directly instead, it uses your normal saves: this build saves in
+  format 7, which older builds cannot open (they refuse with a "newer version" message; nothing is
+  damaged). Back up ~/.local/share/RBSB-Tower/ first if you do that.
+  Want to try an existing save in the test profile? Copy it, do not move it:
+    mkdir -p test-profile/RBSB-Tower/saves
+    cp ~/.local/share/RBSB-Tower/saves/slot_1.rbsbsave test-profile/RBSB-Tower/saves/
+  An older-format save is upgraded when loaded; the copy is only rewritten when you save.
+
+Extract and launch (Linux Mint 22.3 Cinnamon)
+  tar -xzf RBSB-Tower-@VERSION@-p3.1-test-@COMMIT@-linux-x86_64.tar.gz
+  cd RBSB-Tower-@VERSION@-p3.1-test-@COMMIT@-linux-x86_64
+  sha256sum -c SHA256SUMS.txt                 (every line must say OK)
+  ./play-test-profile.sh                      (add --fullscreen for fullscreen)
+  On the RTX 4060 (NVIDIA PRIME offload, this run only):
+    __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ./play-test-profile.sh
+  Menu > About > System report shows which GPU and driver the game actually used.
+  Renderer: Compatibility (OpenGL 3.3), the game's only supported renderer. Settings offers
+  fullscreen, vsync, frame cap, UI scale, grid and FPS display.
+
+Roll back
+  Quit the game and delete this folder (and ./test-profile with it). Your normal saves were not
+  touched if you used ./play-test-profile.sh. Run the previous build's folder as before.
+
+Gameplay checklist (please note anything odd, with the time shown in the game)
+  [ ] Build a lobby, a lift or stairs, then offices, a café and a flat (or load a tower).
+  [ ] Morning (08:00-09:00, 1x or 3x): workers arrive and walk from the door to a desk and sit.
+      Nobody jumps or appears/disappears inside a room.
+  [ ] Lunch (12:00-13:00): café guests take seats; when it is busy, others stand by the counter.
+  [ ] Evening: workers stand up, walk to the door and leave; residents come home to the sofa or
+      kitchen.
+  [ ] Lifts: loads look right, people get on and off one at a time, queues move up smoothly.
+  [ ] Click a room: "Inside now" matches the people you can see in it.
+  [ ] Zoom out (mouse wheel): rooms show a teal number equal to "Inside now"; cars show amber "xN".
+  [ ] Pause: everyone freezes mid-step. 1x / 3x / 10x: movement speeds up, stays smooth.
+  [ ] Save mid-morning, load it again: everyone is in the same place and carries on.
+  [ ] Window resize, fullscreen (F11 or Settings) and UI scale at 2560x1600.
+  [ ] Note your FPS (Settings > Show frame rate) at close zoom and zoomed out, on Intel Arc and on the
+      RTX 4060, and any ERROR lines if you start it from a terminal.
+
+Known limitations (honest status)
+  - ALL ROOM ARTWORK IS PROVISIONAL (procedural placeholder art, not final graphics).
+  - No day/night lighting yet: rooms look the same at night (planned for a later slice).
+  - People only sit or stand at their place: no in-room activities yet (desk/meeting/printer,
+    cooking, sleeping - planned for P3.3). Residents stay on the sofa at night.
+  - A very crowded café: standing figures overlap after 18 people standing (the count is exact).
+  - Someone on a counter stool looks almost standing at this size.
+  - No sound or music in this build.
+  - GPU performance on real hardware (Intel Arc, RTX 4060), Linux Mint desktop and 2560x1600 has
+    NOT been measured by the developers; only software rendering in a cloud container.
+
+What is in the package (assets and licences)
+  - RBSB-Tower.x86_64 / RBSB-Tower.pck: the game. All artwork is drawn by the game's own code
+    (project-original, rights cleared; visual approval of final art is a later gate). No
+    third-party images, audio or music are included.
+  - Interface font: Open Sans, bundled inside the Godot engine (SIL OFL 1.1).
+  - Engine: Godot @ENGINE@ (MIT). Full notices: THIRD-PARTY-NOTICES.txt.
+  - rbsb-tower.svg: the menu icon (project-owned; your visual approval is still pending).
+  - PCK-CONTENTS.txt lists every file inside RBSB-Tower.pck (compiled scripts, the rules and
+    asset-inventory data, and the menu icon - nothing else).
+  - Scripts: play-test-profile.sh, install-desktop-entry.sh, bench-this-pc.sh (plain text,
+    readable before running; none needs sudo).
+
+Exact revision
+  Package built from commit @COMMIT@ (P3.1 game code @GAMECOMMIT@ plus packaging-only changes;
+  the game files are byte-identical to an export of @GAMECOMMIT@). Engine Godot @ENGINE@.
+
+Report findings on PR #3 or tell Claude/James directly.

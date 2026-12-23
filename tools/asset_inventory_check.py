@@ -187,9 +187,60 @@ def check(root, inv, release=False, package_dir=None):
     return problems, len(media)
 
 
+PCK_LISTING = "PCK-CONTENTS.txt"
+
+
+def check_pck(records, pck_path, listing_path, seen):
+    """A Godot pack is checked through PCK-CONTENTS.txt, the engine's own listing of the files
+    inside it (tools/package/pck_contents.gd), which must name this exact pack by SHA-256. Every
+    media file inside must be a listed in-game asset; an engine import (.godot/imported/NAME-HASH.ext)
+    counts as its source NAME, which must itself be listed in-game. Exported scenes are allowed
+    only when their source scene in the repository references no unlisted media."""
+    p = []
+    rel = os.path.basename(pck_path)
+    if not os.path.isfile(listing_path):
+        return ["package: %s has no %s listing, so its contents were not checked" % (rel, PCK_LISTING)]
+    with open(listing_path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    want = "# sha256 " + sha256(pck_path)
+    if want not in lines:
+        return ["package: %s does not list this %s (sha256 mismatch)" % (PCK_LISTING, rel)]
+    in_game = {k: a for k, a in records.items() if a.get("in_game_package") is True}
+    by_base = {}
+    for k in in_game:
+        by_base.setdefault(os.path.basename(k), k)
+    for line in lines:
+        if not line or line.startswith("#"):
+            continue
+        path = line.split("\t", 1)[0]
+        ext = os.path.splitext(path)[1].lower()
+        if path.startswith(".godot/imported/"):
+            # Imports carry engine extensions (.ctex, .sample, .fontdata, ...): judge the source.
+            base = os.path.basename(path)
+            src = base.rsplit("-", 1)[0] if "-" in base else base
+            if os.path.splitext(src)[1].lower() not in MEDIA_EXTS:
+                p.append("package: %s contains an import of unknown kind %s" % (rel, base))
+            elif src in by_base:
+                seen.add(by_base[src])
+            else:
+                p.append("package: %s contains an import of unlisted media %s" % (rel, src))
+        elif ext not in MEDIA_EXTS:
+            continue
+        elif path.startswith(".godot/exported/") and ext in (".scn", ".res"):
+            continue  # derived from a scene in the repository; its media are checked as files
+        elif path in in_game:
+            seen.add(path)
+        elif path in records:
+            p.append("package: %s contains %s, recorded as not shipping" % (rel, path))
+        else:
+            p.append("package: %s contains unlisted media %s" % (rel, path))
+    return p
+
+
 def check_package(root, records, package_dir):
     """Manifest vs package: every media file in the unpacked package is a listed in-game asset
-    with the same checksum, and every listed in-game asset is present."""
+    with the same checksum, every Godot pack's contents are listed (check_pck), and every listed
+    in-game asset is present."""
     p = []
     by_hash = {a.get("sha256"): a for a in records.values()}
     seen = set()
@@ -198,6 +249,9 @@ def check_package(root, records, package_dir):
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, package_dir)
             if not is_media(full):
+                continue
+            if name.lower().endswith(".pck"):
+                p += check_pck(records, full, os.path.join(dirpath, PCK_LISTING), seen)
                 continue
             a = by_hash.get(sha256(full))
             if a is None:
