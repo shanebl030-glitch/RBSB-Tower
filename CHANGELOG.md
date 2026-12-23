@@ -7,6 +7,27 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### U1: docked construction UI and natural panning (Shano's Linux Mint feedback; awaiting James's review)
+- The construction tools, cursor position, clock and speed buttons live in a full-width strip
+  docked along the bottom, and the room inspector in a column docked on the right (Shano's
+  choice, D1). Both, and the top bar, are opaque and reserve their space: the tower is shown only
+  in the area left over and is never hidden behind them. The inspector scrolls inside its column;
+  in a narrow window the tools drop their second line (key and price stay in the hover hint).
+- The camera works on that tower area: every edge of the plot and the deepest basement can be
+  dragged into view above the strip and left of the inspector, Home centres the tower area, zoom
+  stays on the point under the cursor, and the view keeps its centre through resize, fullscreen
+  and interface-size changes.
+- **Panning:** in the Select tool, press and drag with the left button (a press that moves less
+  than 6 px is still a click and inspects). With any tool, hold Space and drag with the left
+  button; nothing is built or demolished. Tapping Space still pauses and resumes (on release).
+  Middle or right drag, WASD and the arrow keys still pan, and the wheel still zooms. Build,
+  demolish and lift-drag clicks are unchanged.
+- Fix: mouse wheel steps over the HUD no longer zoom the tower; presses over docked UI never reach
+  the world.
+- New QA scenario `--qa=u1-ui` drives every gesture through the engine's input with real events,
+  at any resolution, plus all interface sizes and fullscreen.
+- No simulation, rule or save change: the P3.1 behaviour-neutrality hashes are unchanged.
+
 ### P3.1: people visible in their rooms (behaviour-neutral; awaiting James's review)
 - Everyone in a room is now drawn there: workers at their own desk (offices redrawn with six desks
   in two staggered rows of three), residents on the sofa or in the kitchen, café guests on the

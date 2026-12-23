@@ -475,10 +475,11 @@ func _tick_until(want: Callable, limit: int) -> bool:
 	return want.call()
 
 
+## Centres the given world point in the visible tower area (U1: not under the docked HUD).
 func _frame_world(center_bay: float, center_floor: float, zoom: float) -> void:
 	game.camera.set_zoom_level(zoom)
 	game.camera.zoom = Vector2(zoom, zoom)
-	game.camera.position = Vector2(center_bay * WorldGrid.BAY_W, -center_floor * WorldGrid.FLOOR_H)
+	game.camera.centre_on(Vector2(center_bay * WorldGrid.BAY_W, -center_floor * WorldGrid.FLOOR_H))
 
 
 ## Frames the whole demo block.

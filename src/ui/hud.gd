@@ -2,8 +2,8 @@
 ## The HUD only reports user intent through signals; GameController applies the changes.
 ##
 ## Layout (U1, approved by Shano): a top bar, the tower view area, an inspector column docked
-## on the right and a construction strip (tools, cursor position, clock, speeds) docked along
-## the bottom. The docked areas reserve their space: they never cover the view area, and the
+## on the right (room/tool panel, then cursor position, clock and speeds at its foot) and a
+## construction strip with every tool docked along the bottom. The docked areas reserve their space: they never cover the view area, and the
 ## camera frames, clamps and zooms within world_rect().
 class_name Hud
 extends Control
@@ -132,16 +132,26 @@ func _build_right_column(parent: Control) -> void:
 	right_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_column.mouse_filter = Control.MOUSE_FILTER_STOP
 	parent.add_child(right_column)
+	var col := _ignore(VBoxContainer.new())
+	col.add_theme_constant_override("separation", 6)
+	right_column.add_child(col)
 	info_scroll = ScrollContainer.new()
 	info_scroll.name = "InfoScroll"
 	info_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_column.add_child(info_scroll)
+	col.add_child(info_scroll)
 	_build_info_panel(info_scroll)
+	col.add_child(HSeparator.new())
+	_coords = UiTheme.label("", "DimLabel", HORIZONTAL_ALIGNMENT_RIGHT)
+	_coords.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+	_coords.clip_text = true
+	_coords.custom_minimum_size = Vector2(1, 0)
+	col.add_child(_coords)
+	_build_time_panel(col)
 
 
-## Construction strip: every tool on the left (scrollable as a last resort), then the cursor
-## position, the clock and the speed buttons on the right.
+## Construction strip: every tool, in one row across the full window width. If even the compact
+## form cannot fit, a scroll bar appears so no tool is ever out of reach.
 func _build_bottom_strip(parent: Control) -> void:
 	bottom_strip = PanelContainer.new()
 	bottom_strip.name = "BottomStrip"
@@ -154,21 +164,10 @@ func _build_bottom_strip(parent: Control) -> void:
 	_tool_scroll = ScrollContainer.new()
 	_tool_scroll.name = "ToolScroll"
 	_tool_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_tool_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_tool_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_tool_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_tool_scroll)
 	_build_tool_bar(_tool_scroll)
-	var right := _ignore(VBoxContainer.new())
-	right.name = "StripRight"
-	right.add_theme_constant_override("separation", 0)
-	right.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(right)
-	_coords = UiTheme.label("", "DimLabel", HORIZONTAL_ALIGNMENT_RIGHT)
-	_coords.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
-	_coords.clip_text = true
-	_coords.custom_minimum_size = Vector2(1, 0)
-	right.add_child(_coords)
-	_build_time_panel(right)
 	_tool_scroll.resized.connect(_update_compact)
 	_update_compact.call_deferred()
 
@@ -236,24 +235,24 @@ func _build_top_bar(parent: Control) -> void:
 	menu_button = _bar_button(row, "Menu", "Pause menu (Esc)", menu_pressed)
 
 
-## Clock and time controls: at the right end of the construction strip, under the cursor position.
+## Clock and time controls: at the foot of the inspector column, under the cursor position.
 func _build_time_panel(parent: Control) -> void:
 	time_panel = PanelContainer.new()
 	time_panel.name = "TimePanel"
 	time_panel.theme_type_variation = "Flat"
-	time_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	parent.add_child(time_panel)
+	var rows := _ignore(VBoxContainer.new())
+	rows.add_theme_constant_override("separation", 4)
+	time_panel.add_child(rows)
 	var row := _ignore(HBoxContainer.new())
-	row.add_theme_constant_override("separation", 10)
-	time_panel.add_child(row)
+	rows.add_child(row)
 	clock_label = _stat(row, "TIME")
 	clock_label.name = "ClockLabel"
 	clock_label.custom_minimum_size = Vector2(118, 0)
 	var speeds := _ignore(HBoxContainer.new())
 	speeds.name = "SpeedButtons"
-	speeds.add_theme_constant_override("separation", 2)
-	speeds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(speeds)
+	speeds.add_theme_constant_override("separation", 4)
+	rows.add_child(speeds)
 	var hints := {
 		SimClock.Speed.PAUSED: "Pause time (Space)",
 		SimClock.Speed.NORMAL: "Normal speed: 30 game seconds per second ([ or , to slow down)",
@@ -267,6 +266,7 @@ func _build_time_panel(parent: Control) -> void:
 		b.button_group = _speed_group
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(36, 0)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		HoverTip.set_hint(b, hints[sp])
 		var value := sp
 		b.pressed.connect(func() -> void: speed_selected.emit(value))

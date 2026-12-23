@@ -58,8 +58,12 @@ input ──► GameController ──► ConstructionHistory ──► TowerStat
 - **Persistence boundary:** the codec works on plain dictionaries and constructs a `TowerState` via
   `restore_room`, which applies the same geometry rules as building.
 - **Input safety:** HUD panels and modal dialogs consume mouse events; the world only acts on unhandled input,
-  the controller additionally checks the pointer is not over a HUD panel, and all world input is ignored while
-  any dialog is open.
+  the controller additionally ignores presses, wheel steps and gestures outside the tower view area
+  (`Hud.world_rect()`), and all world input is ignored while any dialog is open.
+- **Docked HUD (U1):** top bar, inspector column (right) and construction strip (bottom) reserve their space;
+  the camera's `view_source` returns the remaining tower area, and clamping, Home and zoom without a cursor
+  are computed for it. `CameraController.position` keeps Camera2D's meaning (world point at the window
+  centre), so screen↔world conversion is the canvas transform.
 
 ## Placement rules (v0.1.0)
 

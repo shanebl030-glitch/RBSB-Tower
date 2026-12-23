@@ -160,12 +160,19 @@ func test_docked_areas_never_cover_the_world_view_at_any_size_or_scale() -> void
 				check(not _overlap(r, world), "%s: %s does not cover the tower area (%s vs %s)" % [label, c.name, r, world])
 			check(not _overlap(game.hud.right_column.get_global_rect(), game.hud.bottom_strip.get_global_rect()),
 					"%s: inspector column and strip do not overlap" % label)
+			# Every tool fully visible: inside the strip and the visible part of its row (not
+			# scrolled out of sight), and not under any other control such as the clock.
 			var strip := game.hud.bottom_strip.get_global_rect().grow(0.5)
+			var row := game.hud._tool_scroll.get_global_rect().grow(0.5)
+			var time_rect := game.hud.time_panel.get_global_rect()
 			for id: String in game.hud.tool_buttons:
 				var r := game.hud.tool_buttons[id].get_global_rect()
-				check(strip.encloses(r), "%s: tool %s fully inside the strip (%s)" % [label, id, r])
+				check(strip.encloses(r) and row.encloses(r), "%s: tool %s fully visible in the strip (%s, row %s)" % [label, id, r, row])
+				check(not _overlap(r, time_rect), "%s: tool %s not under the clock (%s vs %s)" % [label, id, r, time_rect])
 			for sp: int in game.hud.speed_buttons:
-				check(strip.encloses(game.hud.speed_buttons[sp].get_global_rect()), "%s: speed %d in the strip" % [label, sp])
+				check(vp.encloses(game.hud.speed_buttons[sp].get_global_rect()), "%s: speed %d inside the window" % [label, sp])
+				check(not _overlap(game.hud.speed_buttons[sp].get_global_rect(), world), "%s: speed %d outside the tower area" % [label, sp])
+			check(not _overlap(time_rect, world), "%s: clock outside the tower area" % label)
 			check(game.hud.right_column.get_global_rect().grow(0.5).encloses(game.hud.info_scroll.get_global_rect()),
 					"%s: inspector inside its column" % label)
 			check(game.camera.view_rect.is_equal_approx(world), "%s: camera uses the tower area (%s vs %s)" % [label, game.camera.view_rect, world])
