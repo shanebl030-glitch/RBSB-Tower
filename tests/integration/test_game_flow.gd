@@ -429,8 +429,9 @@ func test_camera_zoom_and_reset() -> void:
 	for i in 40:
 		_wheel(tree.root.get_visible_rect().size * 0.5, true)
 	check_eq(game.camera.target_zoom(), CameraController.MAX_ZOOM, "zoom clamps at maximum")
+	# A corner of the tower view area (U1: wheel steps over the docked HUD no longer zoom).
 	for i in 80:
-		_wheel(Vector2(10, 10), false)
+		_wheel(game.hud.world_rect().position + Vector2(10, 10), false)
 	check_eq(game.camera.target_zoom(), CameraController.MIN_ZOOM, "zoom clamps at minimum")
 	await wait_frames(60)
 	check(game.camera.zoom.x >= CameraController.MIN_ZOOM - 0.001, "actual zoom within range")

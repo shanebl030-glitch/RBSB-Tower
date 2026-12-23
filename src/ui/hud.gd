@@ -1,5 +1,10 @@
 ## In-game heads-up display: money, tools, context information, cursor tooltip and toasts.
 ## The HUD only reports user intent through signals; GameController applies the changes.
+##
+## Layout (U1, approved by Shano): a top bar, the tower view area, an inspector column docked
+## on the right and a construction strip (tools, cursor position, clock, speeds) docked along
+## the bottom. The docked areas reserve their space: they never cover the view area, and the
+## camera frames, clamps and zooms within world_rect().
 class_name Hud
 extends Control
 
@@ -18,8 +23,12 @@ signal speed_selected(speed: int)
 const TOOL_SELECT := "select"
 const TOOL_DEMOLISH := "demolish"
 ## Tool buttons size to their text, never narrower than this. All tools must fit one row in the
-## 1024-pixel minimum layout width (checked by test_tool_bar_fits_the_minimum_window).
+## 1024-pixel minimum layout width (checked by test_tool_bar_fits_the_minimum_window); when the
+## strip is too narrow for full labels the buttons drop their second line (compact mode).
 const TOOL_MIN_WIDTH := 92.0
+const TOOL_COMPACT_MIN_WIDTH := 64.0
+## Width of the docked inspector column (logical pixels).
+const COLUMN_WIDTH := 280.0
 
 var rules: GameRules
 var toasts: ToastStack
@@ -32,6 +41,14 @@ var menu_button: Button
 var top_bar: PanelContainer
 var build_bar: PanelContainer
 var info_panel: PanelContainer
+## Docked areas (U1).
+var right_column: PanelContainer
+var bottom_strip: PanelContainer
+var info_scroll: ScrollContainer
+var _world_area: Control
+var _tool_scroll: ScrollContainer
+var _tool_subtitles: Array[Label] = []
+var compact_tools: bool = false
 
 ## Time controls by SimClock.Speed value.
 var speed_buttons: Dictionary[int, Button] = {}
@@ -69,47 +86,119 @@ func setup(p_rules: GameRules) -> void:
 	column.add_theme_constant_override("separation", 0)
 	add_child(column)
 	_build_top_bar(column)
-	var middle := _ignore(MarginContainer.new())
-	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	for side: String in ["left", "right", "top", "bottom"]:
-		middle.add_theme_constant_override("margin_" + side, 12)
-	column.add_child(middle)
 	var middle_row := _ignore(HBoxContainer.new())
-	middle.add_child(middle_row)
-	var left := _ignore(VBoxContainer.new())
-	left.name = "LeftColumn"
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle_row.add_child(left)
-	# Toasts float in the left column. The area is a plain Control, so
-	# the toasts never add to the layout's minimum size (tall messages once pushed the tool bar
-	# out of the window); the stack drops its oldest toasts when they don't fit.
+	middle_row.name = "MiddleRow"
+	middle_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle_row.add_theme_constant_override("separation", 0)
+	column.add_child(middle_row)
+	# The tower view area: transparent and click-through, so the world receives its input.
+	_world_area = _ignore(Control.new())
+	_world_area.name = "WorldArea"
+	_world_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_world_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle_row.add_child(_world_area)
+	# Toasts float at the top left of the view area. They are transient and click-through; the
+	# area is a plain Control, so they never add to the layout's minimum size, and the stack
+	# drops its oldest toasts when they don't fit.
 	var toast_area := _ignore(Control.new())
 	toast_area.name = "ToastArea"
-	toast_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	toast_area.custom_minimum_size = Vector2(330, 0)
+	toast_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	toast_area.offset_left = 12
+	toast_area.offset_top = 12
+	toast_area.offset_right = -12
+	toast_area.offset_bottom = -12
 	toast_area.clip_contents = true
-	left.add_child(toast_area)
+	_world_area.add_child(toast_area)
 	toasts = ToastStack.new()
 	toasts.name = "Toasts"
 	toast_area.add_child(toasts)
 	toasts.attach_to(toast_area)
-	var right := _ignore(VBoxContainer.new())
-	right.name = "RightColumn"
-	middle_row.add_child(right)
-	_build_info_panel(right)
-	var right_spacer := _ignore(Control.new())
-	right_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(right_spacer)
-	_build_time_panel(right)
-	_coords = UiTheme.label("", "DimLabel", HORIZONTAL_ALIGNMENT_RIGHT)
-	right.add_child(_coords)
-	var bottom := _ignore(MarginContainer.new())
-	bottom.add_theme_constant_override("margin_bottom", 10)
-	column.add_child(bottom)
-	var center := _ignore(CenterContainer.new())
-	bottom.add_child(center)
-	_build_tool_bar(center)
+	_build_right_column(middle_row)
+	_build_bottom_strip(column)
 	_build_overlays()
+
+
+## The part of the window where the tower is shown (viewport coordinates).
+func world_rect() -> Rect2:
+	return _world_area.get_global_rect() if _world_area != null else get_viewport_rect()
+
+
+## Inspector column: the room/tool panel in a vertical scroll area filling the column.
+func _build_right_column(parent: Control) -> void:
+	right_column = PanelContainer.new()
+	right_column.name = "RightColumn"
+	right_column.theme_type_variation = "DockColumn"
+	right_column.custom_minimum_size = Vector2(COLUMN_WIDTH, 0)
+	right_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_column.mouse_filter = Control.MOUSE_FILTER_STOP
+	parent.add_child(right_column)
+	info_scroll = ScrollContainer.new()
+	info_scroll.name = "InfoScroll"
+	info_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_column.add_child(info_scroll)
+	_build_info_panel(info_scroll)
+
+
+## Construction strip: every tool on the left (scrollable as a last resort), then the cursor
+## position, the clock and the speed buttons on the right.
+func _build_bottom_strip(parent: Control) -> void:
+	bottom_strip = PanelContainer.new()
+	bottom_strip.name = "BottomStrip"
+	bottom_strip.theme_type_variation = "DockStrip"
+	bottom_strip.mouse_filter = Control.MOUSE_FILTER_STOP
+	parent.add_child(bottom_strip)
+	var row := _ignore(HBoxContainer.new())
+	row.add_theme_constant_override("separation", 10)
+	bottom_strip.add_child(row)
+	_tool_scroll = ScrollContainer.new()
+	_tool_scroll.name = "ToolScroll"
+	_tool_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tool_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_tool_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_tool_scroll)
+	_build_tool_bar(_tool_scroll)
+	var right := _ignore(VBoxContainer.new())
+	right.name = "StripRight"
+	right.add_theme_constant_override("separation", 0)
+	right.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(right)
+	_coords = UiTheme.label("", "DimLabel", HORIZONTAL_ALIGNMENT_RIGHT)
+	_coords.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+	_coords.clip_text = true
+	_coords.custom_minimum_size = Vector2(1, 0)
+	right.add_child(_coords)
+	_build_time_panel(right)
+	_tool_scroll.resized.connect(_update_compact)
+	_update_compact.call_deferred()
+
+
+## Drops the tools' second line (key and price, still in their hover hints) when the strip is
+## too narrow for full labels, and restores it when there is room again.
+func _update_compact() -> void:
+	if _tool_scroll == null:
+		return
+	var want := _tools_width(false) > _tool_scroll.size.x
+	if want != compact_tools:
+		_set_compact(want)
+
+
+func _tools_width(compact: bool) -> float:
+	var was := compact_tools
+	_set_compact(compact)
+	var w := build_bar.get_combined_minimum_size().x
+	_set_compact(was)
+	return w
+
+
+func _set_compact(on: bool) -> void:
+	compact_tools = on
+	for l: Label in _tool_subtitles:
+		l.visible = not on
+	for id: String in tool_buttons:
+		var b := tool_buttons[id]
+		var content := b.get_child(0) as Control
+		b.custom_minimum_size.x = maxf(TOOL_COMPACT_MIN_WIDTH if on else TOOL_MIN_WIDTH, content.get_combined_minimum_size().x + 10.0)
 
 
 static func _ignore(c: Control) -> Control:
@@ -147,10 +236,11 @@ func _build_top_bar(parent: Control) -> void:
 	menu_button = _bar_button(row, "Menu", "Pause menu (Esc)", menu_pressed)
 
 
-## Clock and time controls: a compact panel at the bottom right, above the cursor coordinates.
+## Clock and time controls: at the right end of the construction strip, under the cursor position.
 func _build_time_panel(parent: Control) -> void:
 	time_panel = PanelContainer.new()
 	time_panel.name = "TimePanel"
+	time_panel.theme_type_variation = "Flat"
 	time_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	parent.add_child(time_panel)
 	var row := _ignore(HBoxContainer.new())
@@ -211,6 +301,8 @@ func _bar_button(row: HBoxContainer, text: String, tip: String, sig: Signal) -> 
 func _build_tool_bar(parent: Control) -> void:
 	build_bar = PanelContainer.new()
 	build_bar.name = "BuildBar"
+	build_bar.theme_type_variation = "Flat"
+	build_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	parent.add_child(build_bar)
 	var row := _ignore(HBoxContainer.new())
 	row.add_theme_constant_override("separation", 4)
@@ -253,12 +345,13 @@ func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: Str
 	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text.add_child(tl)
 	text.add_child(sl)
+	_tool_subtitles.append(sl)
 	content.add_child(text)
 	b.add_child(content)
 	# Size the button to its content so labels are never clipped (re-evaluated whenever the
 	# content's minimum size changes, e.g. once fonts are resolved).
 	var fit := func() -> void:
-		b.custom_minimum_size.x = maxf(TOOL_MIN_WIDTH, content.get_combined_minimum_size().x + 10.0)
+		b.custom_minimum_size.x = maxf(TOOL_COMPACT_MIN_WIDTH if compact_tools else TOOL_MIN_WIDTH, content.get_combined_minimum_size().x + 10.0)
 	content.minimum_size_changed.connect(fit)
 	fit.call_deferred()
 	b.pressed.connect(func() -> void: tool_selected.emit(tool_id))
@@ -269,8 +362,8 @@ func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: Str
 func _build_info_panel(parent: Control) -> void:
 	info_panel = PanelContainer.new()
 	info_panel.name = "InfoPanel"
-	info_panel.custom_minimum_size = Vector2(264, 0)
-	info_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	info_panel.theme_type_variation = "Flat"
+	info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(info_panel)
 	var col := _ignore(VBoxContainer.new())
 	col.add_theme_constant_override("separation", 6)
@@ -279,7 +372,7 @@ func _build_info_panel(parent: Control) -> void:
 	col.add_child(_info_title)
 	_info_body = UiTheme.label("")
 	_info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info_body.custom_minimum_size = Vector2(240, 0)
+	_info_body.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
 	_info_body.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 	col.add_child(_info_body)
 	_info_demolish = UiTheme.button("Demolish this room", "DangerButton")
@@ -368,7 +461,7 @@ func set_active_tool(tool_id: String) -> void:
 	for id: String in tool_buttons:
 		tool_buttons[id].set_pressed_no_signal(id == tool_id)
 	if tool_id == TOOL_SELECT:
-		show_info("Select", "Click a room to inspect it.\n\nMouse wheel: zoom · Middle/right drag or WASD/arrows: pan · Home: reset view · F1: all controls.", false)
+		show_info("Select", "Click a room to inspect it.\n\nDrag to pan the view (also middle/right drag, WASD or arrows; hold Space and drag with any tool) · Mouse wheel: zoom · Home: reset view · F1: all controls.", false)
 	elif tool_id == TOOL_DEMOLISH:
 		show_info("Demolish", "Click a room to remove it. You receive a %d%% refund of its construction cost.\n\nRooms that support other rooms cannot be removed until those rooms are gone (the rooms above, or for a basement, the levels below it)." % rules.refund_percent, false)
 	else:
@@ -513,12 +606,12 @@ func toast(message: String, kind: ToastStack.Kind = ToastStack.Kind.INFO) -> voi
 	toasts.push(message, kind)
 
 
-## True when the pointer is over an interactive HUD element (so the world must ignore it).
+## True when the pointer is outside the tower view area (over the top bar, the inspector column
+## or the construction strip), so the world must ignore it.
 func is_pointer_over_ui(screen_pos: Vector2) -> bool:
-	for c: Control in [top_bar, build_bar, info_panel, time_panel]:
-		if c.visible and c.get_global_rect().has_point(screen_pos):
-			return true
-	return false
+	if not is_visible_in_tree():
+		return false
+	return not world_rect().has_point(screen_pos)
 
 
 ## "Ground floor", "Floor 7", "Basement B2" for status lines.

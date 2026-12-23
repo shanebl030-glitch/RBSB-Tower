@@ -309,6 +309,8 @@ class HelpDialog extends ModalDialog:
 		for pair: Array in [
 				["Left click", "Build / select / demolish (depending on tool)"],
 				["Right click or Esc", "Cancel the current tool"],
+				["Left drag (Select tool)", "Pan the view (a click without moving inspects)"],
+				["Hold Space + left drag", "Pan the view with any tool (nothing is built)"],
 				["Right or middle drag", "Pan the view"],
 				["W A S D / arrow keys", "Pan the view"],
 				["Mouse wheel / + and -", "Zoom in and out"],
@@ -317,7 +319,7 @@ class HelpDialog extends ModalDialog:
 				["1 – 4", "Room tools"],
 				["5 / 6", "Stairs / lift shaft (drag over the floors to serve)"],
 				["X or Delete", "Demolish tool"],
-				["Space", "Pause / resume time"],
+				["Space (tap)", "Pause / resume time"],
 				["[ and ]  (or , and .)", "Slower / faster (1×, 3×, 10×)"],
 				["Ctrl+Z / Ctrl+Y", "Undo / redo"],
 				["Ctrl+S / Ctrl+O", "Save / load"],

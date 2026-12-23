@@ -44,6 +44,16 @@ var saved_clock: int = 0
 var _right_down: bool = false
 var _right_press_pos: Vector2 = Vector2.ZERO
 var _right_dragged: bool = false
+## U1 left-button panning: in the Select tool a press that moves past PAN_THRESHOLD pans and a
+## still press inspects (on release); with Space held, a left drag pans in any tool.
+const PAN_THRESHOLD := 6.0
+var _left_down: bool = false
+var _left_press_pos: Vector2 = Vector2.ZERO
+var _left_panning: bool = false
+var _space_down: bool = false
+## Space was used as a pan modifier while held, so its release does not toggle pause.
+var _space_used: bool = false
+var _cursor_shape: int = Input.CURSOR_ARROW
 ## Lift shaft drag: the floor where the left button went down, or NO_DRAG.
 const NO_DRAG := -(1 << 30)
 var _lift_anchor_floor: int = NO_DRAG
@@ -130,6 +140,9 @@ func _build_scene() -> void:
 	hud = Hud.new()
 	hud.name = "Hud"
 	root.add_child(hud)
+	# The camera frames the tower in the HUD's view area (the whole window when the HUD is hidden).
+	camera.view_source = func() -> Rect2:
+		return hud.world_rect() if hud.is_visible_in_tree() else Rect2()
 	modal_host = Control.new()
 	modal_host.name = "Modals"
 	modal_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -604,6 +617,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if mode != Mode.PLAYING or has_modal():
+		_end_left_pan()
+		_space_down = false
+		return
+	if event is InputEventKey and (event as InputEventKey).physical_keycode == KEY_SPACE and not event.is_echo() \
+			and not (event as InputEventKey).ctrl_pressed:
+		_handle_space(event as InputEventKey)
+		get_viewport().set_input_as_handled()
+		return
+	if _over_docked_ui(event):
+		return
+	if _handle_left_pan(event):
+		get_viewport().set_input_as_handled()
 		return
 	if camera.handle_input(event):
 		get_viewport().set_input_as_handled()
@@ -653,6 +678,97 @@ func _handle_mouse_button(mb: InputEventMouseButton) -> void:
 		begin_lift_drag(world_pos)
 	else:
 		click_world(world_pos)
+
+
+## Presses, wheel steps and touchpad gestures over the docked HUD (top bar, inspector column,
+## construction strip) never reach the world: no zoom, pan start, build or selection there.
+## Releases and motion still pass, so a drag that began in the world always ends cleanly.
+func _over_docked_ui(event: InputEvent) -> bool:
+	var pos := Vector2(-1, -1)
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		pos = (event as InputEventMouseButton).position
+	elif event is InputEventGesture:
+		pos = (event as InputEventGesture).position
+	else:
+		return false
+	return hud.is_pointer_over_ui(pos)
+
+
+## Space: a tap toggles pause (on release); held, it turns a left drag into panning in any tool.
+func _handle_space(e: InputEventKey) -> void:
+	if e.pressed:
+		if not _space_down:
+			_space_down = true
+			_space_used = false
+		_update_cursor()
+		return
+	var was_down := _space_down
+	_space_down = false
+	if was_down and not _space_used and not _left_panning:
+		toggle_pause()
+	_update_cursor()
+
+
+## Left-button panning (Select tool, or any tool with Space held). Returns true when it used the
+## event. A press over docked UI never starts it; build, demolish and lift-drag presses without
+## Space are left to the normal handlers.
+func _handle_left_pan(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return false
+		if mb.pressed:
+			if (current_tool != Hud.TOOL_SELECT and not _space_down) or hud.is_pointer_over_ui(mb.position):
+				return false
+			_left_down = true
+			_left_panning = false
+			_left_press_pos = mb.position
+			if _space_down:
+				_space_used = true
+			return true
+		if not _left_down:
+			return false
+		var click := not _left_panning and not _space_down and current_tool == Hud.TOOL_SELECT
+		_end_left_pan()
+		if click:
+			click_world(camera.screen_to_world(_left_press_pos))
+		return true
+	if event is InputEventMouseMotion and _left_down:
+		var mm := event as InputEventMouseMotion
+		if (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			# The release never reached the game (over a docked panel, focus lost): stop here.
+			# Both must say "up": a synthetic pointer warp reports no buttons while one is held.
+			_end_left_pan()
+			return false
+		if not _left_panning and mm.position.distance_to(_left_press_pos) > PAN_THRESHOLD:
+			_left_panning = true
+			# Catch up the movement below the threshold so the grabbed point stays under the pointer.
+			camera.position -= (mm.position - mm.relative - _left_press_pos) / camera.zoom.x
+			_update_cursor()
+		if _left_panning:
+			camera.position -= mm.relative / camera.zoom.x
+			camera.clamp_now()
+		return true
+	return false
+
+
+func _end_left_pan() -> void:
+	_left_down = false
+	if _left_panning:
+		_left_panning = false
+		_update_cursor()
+
+
+## True while any pan gesture is moving the view.
+func is_panning() -> bool:
+	return _left_panning or camera.is_dragging() or _right_dragged
+
+
+func _update_cursor() -> void:
+	var want := Input.CURSOR_DRAG if (_left_panning or _space_down) else Input.CURSOR_ARROW
+	if want != _cursor_shape:
+		_cursor_shape = want
+		Input.set_default_cursor_shape(want as Input.CursorShape)
 
 
 ## Lift tool: the left button went down. The shaft's bay is fixed here; dragging up or down
@@ -782,7 +898,7 @@ func _update_hover(screen_pos: Vector2) -> void:
 	var cell := WorldGrid.cell_at(world_pos)
 	var inside := cell.x >= 0 and cell.x < rules.plot_width and rules.has_floor(cell.y)
 	hud.set_cursor_cell(cell, inside, camera.zoom.x)
-	if has_modal() or not vp.has_point(screen_pos) or hud.is_pointer_over_ui(screen_pos) or camera.is_dragging() or _right_dragged:
+	if has_modal() or not vp.has_point(screen_pos) or hud.is_pointer_over_ui(screen_pos) or is_panning() or _space_down:
 		view.preview.hide_preview()
 		hud.hide_cursor_tip()
 		return

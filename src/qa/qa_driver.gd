@@ -106,6 +106,8 @@ func _run() -> void:
 			await _p2_rush()
 		"p3-rooms":
 			await _p3_rooms()
+		"u1-ui":
+			await _u1_ui()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -680,7 +682,7 @@ func _layout_check(label: String) -> void:
 		if not vp.grow(0.5).encloses(r):
 			report.append("%s '%s' %s outside viewport %s" % [c.get_class(), c.name, r, vp.size])
 	if game.mode == GameController.Mode.PLAYING and not game.has_modal():
-		var regions: Array[Control] = [game.hud.top_bar, game.hud.build_bar, game.hud.info_panel]
+		var regions: Array[Control] = [game.hud.top_bar, game.hud.right_column, game.hud.bottom_strip]
 		for i in regions.size():
 			for j in range(i + 1, regions.size()):
 				if regions[i].visible and regions[j].visible and regions[i].get_global_rect().intersects(regions[j].get_global_rect()):
@@ -962,10 +964,7 @@ func _wheel(pos: Vector2, up: bool) -> void:
 
 
 func _over_hud(p: Vector2) -> bool:
-	for c: Control in [game.hud.top_bar, game.hud.build_bar, game.hud.info_panel]:
-		if c.is_visible_in_tree() and c.get_global_rect().grow(4).has_point(p):
-			return true
-	return false
+	return not game.hud.world_rect().grow(-4).has_point(p)
 
 
 ## Hover-hint matrix on the real exported build: for every HUD button with a hint, rest the mouse
@@ -1792,11 +1791,11 @@ func _p3_rooms() -> void:
 		"verify": Array(sim.verify())})
 
 
-func _provisional_label() -> CanvasLayer:
+func _provisional_label(caption: String = "P3.1 review capture") -> CanvasLayer:
 	var layer := CanvasLayer.new()
 	layer.layer = 100
 	var l := Label.new()
-	l.text = "PROVISIONAL ARTWORK · P3.1 review capture · Created By Shane BlackbuRn"
+	l.text = "PROVISIONAL ARTWORK · %s · Created By Shane BlackbuRn" % caption
 	l.add_theme_font_size_override("font_size", 18)
 	l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0))
@@ -1804,7 +1803,22 @@ func _provisional_label() -> CanvasLayer:
 	l.position = Vector2(16, 56)
 	layer.add_child(l)
 	add_child(layer)
+	_place_label(layer)
 	return layer
+
+
+## Keeps the capture label inside the tower area's bottom-left corner (wrapped to its width),
+## clear of the docked inspector, after any resize, UI-scale or fullscreen change.
+func _place_label(layer: CanvasLayer) -> void:
+	if not game.hud.is_visible_in_tree() or layer.get_child_count() == 0:
+		return
+	var l := layer.get_child(0) as Label
+	var area := game.hud.world_rect()
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(area.size.x - 24.0, 0)
+	l.size = Vector2(area.size.x - 24.0, 0)
+	l.reset_size()
+	l.position = Vector2(area.position.x + 12.0, area.end.y - l.get_combined_minimum_size().y - 8.0)
 
 
 ## A still, with who is inside the named rooms (by bay on `floor_`) and what the layer drew.
@@ -1839,4 +1853,231 @@ func _p3_clip(what: String, ticks: int) -> Dictionary:
 	game.set_speed(SimClock.Speed.PAUSED)
 	return {"what": what, "start_frame": start_frame, "end_frame": Engine.get_frames_drawn(),
 		"start_tick": start_tick, "end_tick": game.state.clock.seconds}
+
+
+# --- U1: docked strip and inspector column, pan gestures (real input through Input) --------
+
+## Mouse event in window pixels from a canvas position, through the engine's input pipeline.
+func _u1_mouse(pos: Vector2, prev: Vector2, button: MouseButton, pressed: Variant, mask: int) -> void:
+	var xf := get_viewport().get_final_transform()
+	var e: InputEventMouse
+	if pressed == null:
+		var m := InputEventMouseMotion.new()
+		m.relative = xf.basis_xform(pos - prev)
+		m.button_mask = mask
+		e = m
+	else:
+		var b := InputEventMouseButton.new()
+		b.button_index = button
+		b.pressed = pressed
+		b.button_mask = mask
+		b.factor = 1.0
+		e = b
+	e.position = xf * pos
+	e.global_position = e.position
+	# Warping the X pointer emits its own motion event; mid-drag that would move the view twice.
+	if mask == 0:
+		get_viewport().warp_mouse(pos)
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func _u1_key(code: Key, pressed: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = pressed
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+## A left drag of `delta` (canvas pixels) over `frames` frames; returns how far the grabbed
+## world point ended from the pointer (world pixels).
+func _u1_drag(from: Vector2, delta: Vector2, frames: int = 18) -> float:
+	var grabbed := game.camera.screen_to_world(from)
+	_u1_mouse(from, from, MOUSE_BUTTON_LEFT, null, 0)
+	_u1_mouse(from, from, MOUSE_BUTTON_LEFT, true, MOUSE_BUTTON_MASK_LEFT)
+	await _frames(1)
+	var at := from
+	for i in frames:
+		var next := from + delta * float(i + 1) / float(frames)
+		_u1_mouse(next, at, MOUSE_BUTTON_LEFT, null, MOUSE_BUTTON_MASK_LEFT)
+		at = next
+		await _frames(1)
+	_u1_mouse(at, at, MOUSE_BUTTON_LEFT, false, 0)
+	await _frames(2)
+	return game.camera.screen_to_world(at).distance_to(grabbed)
+
+
+func _u1_rects() -> Dictionary:
+	var out := {}
+	for pair: Array in [["window_px", Rect2(Vector2.ZERO, Vector2(get_window().size))],
+			["viewport", get_viewport().get_visible_rect()], ["tower_area", game.hud.world_rect()],
+			["top_bar", game.hud.top_bar.get_global_rect()], ["inspector_column", game.hud.right_column.get_global_rect()],
+			["construction_strip", game.hud.bottom_strip.get_global_rect()]]:
+		var r: Rect2 = pair[1]
+		out[pair[0]] = [snappedf(r.position.x, 0.1), snappedf(r.position.y, 0.1), snappedf(r.size.x, 0.1), snappedf(r.size.y, 0.1)]
+	out["compact_tools"] = game.hud.compact_tools
+	return out
+
+
+func _u1_check_area(label: String) -> void:
+	var area := game.hud.world_rect()
+	for c: Control in [game.hud.top_bar, game.hud.right_column, game.hud.bottom_strip]:
+		var i := c.get_global_rect().intersection(area)
+		_expect(i.size.x < 0.5 or i.size.y < 0.5, "[%s] %s covers the tower area" % [label, c.name])
+	_expect(game.camera.view_rect.is_equal_approx(area), "[%s] camera uses the tower area" % label)
+	_layout_check(label)
+
+
+func _u1_ui() -> void:
+	var tower := await _build_queue_tower()
+	if not tower["ok"]:
+		return
+	var label := _provisional_label("U1 review capture · software renderer (llvmpipe), not a GPU measurement")
+	var sim := game.sim
+	var steps: Array = []
+	var shots: Array = []
+	game.set_tool(Hud.TOOL_SELECT)
+	# Same clock and framing as the P3.1 "tower day mid" capture, for a like-for-like comparison.
+	game.run_ticks(sim.day_start(2) + 12 * 3600 + 25 * 60 - game.state.clock.seconds)
+	var clock_before := game.state.clock.seconds
+	var state_before := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	_frame_world(30.0, 4.6, 0.6)
+	game.hud.toasts.clear()
+	_move(Vector2(5, 5))
+	await _shot("u1-tower-day-mid")
+	shots.append("u1-tower-day-mid")
+	_u1_check_area("u1-windowed")
+	steps.append({"step": "windowed layout", "rects": _u1_rects()})
+	var gestures_start_frame := Engine.get_frames_drawn()
+	# Select: left drag in all four directions at three zooms; the grabbed point follows the pointer.
+	for z: float in [0.45, 1.0, 2.0]:
+		game.camera.set_zoom_level(z)
+		game.camera.zoom = Vector2.ONE * z
+		# From the middle of the plot, with drags short enough (in world terms) never to reach the
+		# clamp: this measures the gesture, not the plot edge (the edges are checked below).
+		game.camera.centre_on(Vector2(game.rules.plot_width * WorldGrid.BAY_W * 0.5, -6.0 * WorldGrid.FLOOR_H))
+		await _frames(2)
+		var k := minf(1.0, z)
+		for d: Vector2 in [Vector2(160, 0) * k, Vector2(-160, 0) * k, Vector2(0, 110) * k, Vector2(0, -110) * k]:
+			var start := game.hud.world_rect().get_center()
+			var err: float = await _u1_drag(start, d)
+			_expect(err < 1.0, "Select drag %s at zoom %.2f: grabbed point %.2f px from the pointer" % [d, z, err])
+			_expect(game.selected_room_id == -1, "Select drag %s at zoom %.2f did not inspect" % [d, z])
+			steps.append({"step": "select left drag", "zoom": z, "delta": [d.x, d.y], "grab_error_world_px": snappedf(err, 0.01)})
+		await _shot("u1-after-drags-zoom-%.2f" % z)
+		shots.append("u1-after-drags-zoom-%.2f" % z)
+	# A still click inspects (office on floor 3).
+	_frame_world(33.0, 3.5, 1.2)
+	await _frames(2)
+	var office_at := _cell_screen(33, 3)
+	_u1_mouse(office_at, office_at, MOUSE_BUTTON_LEFT, null, 0)
+	_u1_mouse(office_at, office_at, MOUSE_BUTTON_LEFT, true, MOUSE_BUTTON_MASK_LEFT)
+	_u1_mouse(office_at + Vector2(2, 1), office_at, MOUSE_BUTTON_LEFT, null, MOUSE_BUTTON_MASK_LEFT)
+	_u1_mouse(office_at + Vector2(2, 1), office_at, MOUSE_BUTTON_LEFT, false, 0)
+	await _frames(3)
+	var picked := game.state.get_room(game.selected_room_id)
+	_expect(picked != null, "A still click (2 px jitter) inspects the office")
+	steps.append({"step": "still click inspects", "room": picked.type_id if picked != null else ""})
+	_move(office_at + Vector2(0, 60))
+	await _shot("u1-inspector-docked")
+	shots.append("u1-inspector-docked")
+	# Build and demolish tools: Space + left drag pans and changes nothing; Space does not pause.
+	for tool: String in ["lobby", "office", "lift", Hud.TOOL_DEMOLISH]:
+		game.set_tool(tool)
+		await _frames(2)
+		var speed := game.speed
+		var h := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+		_u1_key(KEY_SPACE, true)
+		await _frames(1)
+		var err: float = await _u1_drag(_cell_screen(33, 3), Vector2(-120, -70))
+		_u1_key(KEY_SPACE, false)
+		await _frames(2)
+		var same := SaveCodec.encode(game.state, 1, game.sim).sha256_text() == h
+		_expect(same, "Space+drag with %s changed nothing" % tool)
+		_expect(err < 1.0, "Space+drag with %s panned (%.2f px)" % [tool, err])
+		_expect(game.speed == speed, "Space used to pan with %s did not toggle pause" % tool)
+		steps.append({"step": "space + left drag", "tool": tool, "state_unchanged": same, "grab_error_world_px": snappedf(err, 0.01), "speed_unchanged": game.speed == speed})
+		_frame_world(33.0, 3.5, 1.2)
+	game.set_tool(Hud.TOOL_SELECT)
+	# Wheel zoom anchored at the cursor, next to the inspector column and above the strip.
+	var area := game.hud.world_rect()
+	game.camera.centre_on(Vector2(30 * WorldGrid.BAY_W, -6.0 * WorldGrid.FLOOR_H))
+	await _frames(2)
+	for cursor: Vector2 in [Vector2(area.end.x - 40, area.get_center().y), Vector2(area.get_center().x, area.end.y - 40)]:
+		for up: bool in [true, false]:
+			var anchor := game.camera.screen_to_world(cursor)
+			_u1_mouse(cursor, cursor, MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN, true, 0)
+			_u1_mouse(cursor, cursor, MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN, false, 0)
+			await _frames(40)
+			var drift := game.camera.screen_to_world(cursor).distance_to(anchor)
+			_expect(drift < 1.0, "Wheel %s at %s stays anchored (%.2f px)" % ["in" if up else "out", cursor, drift])
+			steps.append({"step": "wheel zoom at cursor", "in": up, "cursor": [cursor.x, cursor.y], "drift_world_px": snappedf(drift, 0.01)})
+	# Wheel over docked UI does not zoom the world.
+	var z0 := game.camera.target_zoom()
+	for p: Vector2 in [game.hud.right_column.get_global_rect().get_center(), game.hud.bottom_strip.get_global_rect().get_center()]:
+		_u1_mouse(p, p, MOUSE_BUTTON_WHEEL_UP, true, 0)
+		_u1_mouse(p, p, MOUSE_BUTTON_WHEEL_UP, false, 0)
+	await _frames(2)
+	_expect(is_equal_approx(game.camera.target_zoom(), z0), "Wheel over docked UI leaves the zoom alone")
+	# Drag to the deepest basement and to the right edge: both stop inside the tower area.
+	var plot := WorldGrid.plot_rect(game.rules.plot_width, game.rules.floor_count, game.rules.basement_floors)
+	game.camera.set_zoom_level(1.0)
+	game.camera.zoom = Vector2.ONE
+	game.camera.centre_on(Vector2(30 * WorldGrid.BAY_W, -2.0 * WorldGrid.FLOOR_H))
+	for i in 6:
+		await _u1_drag(game.hud.world_rect().get_center(), Vector2(0, -150), 8)
+	var bottom_y := game.camera.world_to_screen(Vector2(0, plot.end.y)).y
+	_expect(bottom_y <= game.hud.world_rect().end.y + 0.5, "Deepest basement edge (y %.1f) above the strip (%.1f)" % [bottom_y, game.hud.world_rect().end.y])
+	steps.append({"step": "drag to deepest basement", "basement_edge_screen_y": snappedf(bottom_y, 0.1), "tower_area_bottom": snappedf(game.hud.world_rect().end.y, 0.1)})
+	_move(Vector2(5, 5))
+	await _shot("u1-deepest-basement")
+	shots.append("u1-deepest-basement")
+	for i in 8:
+		await _u1_drag(game.hud.world_rect().get_center(), Vector2(-200, 0), 8)
+	var right_x := game.camera.world_to_screen(Vector2(plot.end.x, 0)).x
+	_expect(right_x <= game.hud.world_rect().end.x + 0.5, "Right plot edge (x %.1f) left of the inspector (%.1f)" % [right_x, game.hud.world_rect().end.x])
+	steps.append({"step": "drag to right edge", "plot_right_screen_x": snappedf(right_x, 0.1), "tower_area_right": snappedf(game.hud.world_rect().end.x, 0.1)})
+	await _shot("u1-right-edge")
+	shots.append("u1-right-edge")
+	# UI scales and fullscreen.
+	_frame_world(30.0, 4.6, 0.6)
+	for sc: float in SettingsStore.UI_SCALES:
+		game.settings.ui_scale = sc
+		game._apply_settings()
+		await _frames(8)
+		_place_label(label)
+		await _frames(2)
+		_u1_check_area("u1-scale-%.1f" % sc)
+		steps.append({"step": "ui scale", "scale": sc, "rects": _u1_rects()})
+		await _shot("u1-scale-%.1f" % sc)
+		shots.append("u1-scale-%.1f" % sc)
+	game.settings.ui_scale = 1.0
+	game._apply_settings()
+	await _frames(8)
+	game._apply_settings()
+	await _frames(8)
+	game.toggle_fullscreen()
+	await _frames(25)
+	_place_label(label)
+	_u1_check_area("u1-fullscreen")
+	steps.append({"step": "fullscreen", "window_mode": DisplayServer.window_get_mode(), "rects": _u1_rects()})
+	await _u1_drag(game.hud.world_rect().get_center(), Vector2(-140, 60))
+	await _shot("u1-fullscreen")
+	shots.append("u1-fullscreen")
+	game.toggle_fullscreen()
+	await _frames(25)
+	_u1_check_area("u1-windowed-again")
+	# Gestures never ran the clock or changed the tower (only the selection and the view moved).
+	_expect(game.state.clock.seconds == clock_before, "No game time passed during the gestures")
+	var state_after := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	_expect(state_after == state_before, "Tower and simulation unchanged by the gestures")
+	label.queue_free()
+	_expect(sim.verify().is_empty(), "Simulation consistent at the end: %s" % [sim.verify()])
+	_write_json("u1-ui%s.json" % _suffix(), {"build_state_sha256": tower["build_hash"], "built_by_mouse": tower["built"],
+		"state_before_gestures": state_before, "state_after_gestures": state_after, "steps": steps,
+		"gestures_frames": [gestures_start_frame, Engine.get_frames_drawn()],
+		"shots": shots.map(func(n: String) -> String: return "%s%s.png" % [n, _suffix()]),
+		"note": "Real input through Input.parse_input_event. Software renderer under Xvfb: not a GPU or physical-display measurement."})
 

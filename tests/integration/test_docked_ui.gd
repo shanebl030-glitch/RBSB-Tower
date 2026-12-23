@@ -324,7 +324,7 @@ func test_space_drag_pans_in_build_tools_without_building_or_pausing() -> void:
 		game.build_at("lobby", 20, 0)
 		game.set_tool(tool)
 		await wait_frames(1)
-		var speed := game.state.clock.speed
+		var speed: int = game.speed
 		var before := _state_json()
 		var start := _cell_screen(22, 0)
 		var world_before := game.camera.screen_to_world(start)
@@ -334,7 +334,7 @@ func test_space_drag_pans_in_build_tools_without_building_or_pausing() -> void:
 		await wait_frames(2)
 		check_eq(_state_json(), before, "%s: Space+drag builds or demolishes nothing" % tool)
 		check(game.camera.screen_to_world(start + Vector2(-90, -50)).distance_to(world_before) < 0.6, "%s: Space+drag pans" % tool)
-		check_eq(game.state.clock.speed, speed, "%s: Space used for panning does not toggle pause" % tool)
+		check_eq(game.speed, speed, "%s: Space used for panning does not toggle pause" % tool)
 		check(not game.is_dragging_lift(), "%s: no lift drag left behind" % tool)
 		check_eq(game.current_tool, tool, "%s: tool kept" % tool)
 		game.camera.centre_on(Vector2(24 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.0))
@@ -342,15 +342,15 @@ func test_space_drag_pans_in_build_tools_without_building_or_pausing() -> void:
 
 func test_space_tap_still_toggles_pause_and_panning_works_while_paused() -> void:
 	await _start()
-	check_eq(game.state.clock.speed, SimClock.Speed.PAUSED, "starts paused")
+	check_eq(game.speed, SimClock.Speed.PAUSED, "starts paused")
 	_key_event(KEY_SPACE, true)
 	_key_event(KEY_SPACE, false)
 	await wait_frames(1)
-	check(game.state.clock.speed != SimClock.Speed.PAUSED, "a Space tap unpauses")
+	check(game.speed != SimClock.Speed.PAUSED, "a Space tap unpauses")
 	_key_event(KEY_SPACE, true)
 	_key_event(KEY_SPACE, false)
 	await wait_frames(1)
-	check_eq(game.state.clock.speed, SimClock.Speed.PAUSED, "a second tap pauses")
+	check_eq(game.speed, SimClock.Speed.PAUSED, "a second tap pauses")
 	var t0 := game.state.clock.seconds
 	game.set_tool(Hud.TOOL_SELECT)
 	var start := game.hud.world_rect().get_center()
@@ -365,10 +365,11 @@ func test_build_tools_keep_left_click_building_and_never_pan() -> void:
 	await _start()
 	game.set_tool("lobby")
 	var cam := game.camera.position
-	var target := _cell_screen(10, 0)
+	var target := _cell_screen(18, 0)
+	check(game.hud.world_rect().has_point(target), "target cell inside the tower area")
 	_drag(target, Vector2(40, 0))
 	await wait_frames(1)
-	check(game.state.room_at(10, 0) != null, "a left press with the lobby tool still builds where it was pressed")
+	check(game.state.room_at(18, 0) != null, "a left press with the lobby tool still builds where it was pressed")
 	check(game.camera.position.is_equal_approx(cam), "a left drag in a build tool does not pan")
 
 
@@ -395,6 +396,8 @@ func test_wheel_over_the_inspector_column_does_not_zoom_the_world() -> void:
 	var z := game.camera.target_zoom()
 	var column := game.hud.right_column.get_global_rect()
 	_wheel(column.get_center(), true)
+	check_eq(game.camera.target_zoom(), z, "wheel over the inspector column leaves the world zoom alone")
 	_wheel(game.hud.bottom_strip.get_global_rect().get_center(), true)
-	await wait_frames(2)
-	check_eq(game.camera.target_zoom(), z, "wheel over docked UI leaves the world zoom alone")
+	check_eq(game.camera.target_zoom(), z, "wheel over the construction strip leaves the world zoom alone")
+	_wheel(game.hud.top_bar.get_global_rect().get_center(), true)
+	check_eq(game.camera.target_zoom(), z, "wheel over the top bar leaves the world zoom alone")
