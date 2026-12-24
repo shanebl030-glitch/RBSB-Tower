@@ -1,0 +1,24 @@
+{
+	"adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+	"adapter_vendor": "Mesa",
+	"api": "4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5",
+	"cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+	"cpu_threads": 4,
+	"distro": "Ubuntu 24.04.5 LTS",
+	"engine": "4.7.2-stable (official)",
+	"failures": [],
+	"game_version": "0.2.0-dev",
+	"logical_size": [
+		1280.0,
+		720.0
+	],
+	"os": "Linux",
+	"os_version": "24.04",
+	"passed": true,
+	"renderer": "gl_compatibility",
+	"scenario": "u1-zoom-pan",
+	"window_size": [
+		1600,
+		900
+	]
+}

@@ -1,0 +1,31 @@
+Godot Engine v4.7.2.stable.nixpkgs.ed1daf0bf - https://godotengine.org
+
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+  PASS  test_docked_ui::test_a_tall_inspector_scrolls_inside_its_column (5 checks)
+  PASS  test_docked_ui::test_build_tools_keep_left_click_building_and_never_pan (4 checks)
+  PASS  test_docked_ui::test_clicks_on_docked_areas_never_build_or_select (9 checks)
+  PASS  test_docked_ui::test_docked_areas_never_cover_the_world_view_at_any_size_or_scale (586 checks)
+  PASS  test_docked_ui::test_every_edge_of_the_plot_can_be_brought_into_the_tower_area (81 checks)
+  PASS  test_docked_ui::test_keyboard_pan_during_wheel_zoom_is_not_undone (4 checks)
+  FAIL  test_docked_ui::test_middle_and_right_drags_during_wheel_zoom_keep_the_pan
+        - button 3 drag: grabbed point still under the pointer after the zoom settled (8.019 px)
+        - button 2 drag: grabbed point still under the pointer after the zoom settled (120.804 px)
+  PASS  test_docked_ui::test_resizing_keeps_the_view_centred_on_the_same_world_point (4 checks)
+  PASS  test_docked_ui::test_screen_world_mapping_matches_the_canvas_transform (25 checks)
+  FAIL  test_docked_ui::test_select_drag_during_wheel_zoom_keeps_the_pan
+        - Select drag: grabbed point still under the pointer after the zoom settled (111.359 px)
+  PASS  test_docked_ui::test_select_drag_released_over_the_strip_ends_the_pan (3 checks)
+  PASS  test_docked_ui::test_select_left_drag_pans_in_all_directions_and_a_still_click_inspects (27 checks)
+  FAIL  test_docked_ui::test_space_drag_in_a_build_tool_during_wheel_zoom_keeps_the_pan
+        - Space+drag: grabbed point still under the pointer after the zoom settled (94.058 px)
+  PASS  test_docked_ui::test_space_drag_pans_in_build_tools_without_building_or_pausing (21 checks)
+  PASS  test_docked_ui::test_space_tap_still_toggles_pause_and_panning_works_while_paused (6 checks)
+  FAIL  test_docked_ui::test_touchpad_pan_gesture_during_wheel_zoom_keeps_the_pan
+        - touchpad pan: grabbed point still under the pointer after the zoom settled (62.705 px)
+  PASS  test_docked_ui::test_wheel_only_zoom_still_anchors_at_the_cursor (3 checks)
+  PASS  test_docked_ui::test_wheel_over_the_inspector_column_does_not_zoom_the_world (4 checks)
+  PASS  test_docked_ui::test_zoom_keeps_the_point_under_the_cursor_and_home_centres_the_area (16 checks)
+
+RESULT: 15 passed, 4 failed, 0 skipped, 825 checks, 15.0s
