@@ -77,6 +77,11 @@ func bind_sim(p_sim: TowerSim) -> void:
 	sim_layer.sim = p_sim
 
 
+## The lobby join flags a room is drawn with (RoomArt.JOIN_*); 0 for other rooms.
+func lobby_joins(_room_id: int) -> int:
+	return 0
+
+
 func visual_count() -> int:
 	return _visuals.size()
 

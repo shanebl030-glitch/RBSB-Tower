@@ -16,11 +16,15 @@ const SLAB_COLOR := Color("4a4f57")
 const SLAB_EDGE := Color("6b717a")
 const CEILING_COLOR := Color("2d3138")
 const FRAME := Color("1d232b")
+## Lobby sections joined to a neighbouring section of the same connected lobby (slice L): the
+## joined side gets no end wall, so the lobby reads as one continuous room.
+const JOIN_LEFT := 1
+const JOIN_RIGHT := 2
 
 const ACCENTS: Array[Color] = [Color("e8a33d"), Color("3cb4a4"), Color("d9654f"), Color("6c8ed8"), Color("9fbf5a"), Color("c77dba")]
 
 
-static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomNumberGenerator) -> void:
+static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomNumberGenerator, joins: int = 0) -> void:
 	# Transport structures span several storeys and have their own artwork (no glass shell).
 	match type_id:
 		"lift":

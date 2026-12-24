@@ -434,6 +434,14 @@ func info_text() -> String:
 	return _info_body.text
 
 
+func info_title_text() -> String:
+	return _info_title.text
+
+
+func info_demolish_button() -> Button:
+	return _info_demolish
+
+
 ## Office staff and residents living or working in the tower (visitors not counted).
 func set_population(n: int) -> void:
 	var text := str(n)

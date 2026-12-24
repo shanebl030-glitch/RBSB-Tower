@@ -47,6 +47,20 @@ func show_target(rect: Rect2, valid: bool, demolish: bool) -> void:
 	queue_redraw()
 
 
+## What the preview currently targets (tests and QA).
+func target_rect() -> Rect2:
+	return _rect if _mode >= 2 else Rect2()
+
+
+func target_valid() -> bool:
+	return _valid
+
+
+func blocker_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	return out
+
+
 func _process(delta: float) -> void:
 	if _mode != 0:
 		_pulse = fposmod(_pulse + delta * 2.2, TAU)
