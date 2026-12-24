@@ -112,7 +112,7 @@ func _draw_handle(rect: Rect2, end: int, hot: bool, px: float) -> void:
 	var up := end == ShaftResizePlan.End.TOP
 	var tip := c + Vector2(0, -w * 0.6 if up else w * 0.6)
 	var base := c.y + (w * 0.5 if up else -w * 0.5)
-	draw_colored_polygon(PackedVector2Array([tip, Vector2(c.x - w, base), Vector2(c.x + w, base)]), Color(0.08, 0.1, 0.13, 0.95))
+	Paint.colored_polygon(self, PackedVector2Array([tip, Vector2(c.x - w, base), Vector2(c.x + w, base)]), Color(0.08, 0.1, 0.13, 0.95))
 
 
 func _floor_rect(shaft: Rect2, floor_index: int) -> Rect2:
