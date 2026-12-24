@@ -804,3 +804,9 @@ confirm.
 | Simulation | Neutrality hashes on existing towers; live trips through add, resize and remove over a centre; nobody arrives inside a shaft; save every tick and replay; overlap removal restores original points |
 | Saves | Version kept through validation; tampered schema 7 overlap refused; 7 when no overlap and back to 7 after the last one; the `.v7` copy; real old-executable loading of 7 and clean refusal of 8 |
 | Drawing | Transport above lobby; door on the first entrance span; furniture outside shaft spans; redraw on shaft changes |
+
+#### 12.16 Owner decision U3-E (Shano, 24 Dec, in the Claude Code session)
+Shano: "Approve U3-E". A shaft build, a shaft extension into the lobby floor, or a lobby
+section laid over shafts is refused if it would leave any connected lobby with no entrance span
+(2 free adjacent bays). Nothing changes on refusal. U3-A to U3-D are unchanged. Implementation
+still waits for James's clearance of §12.15.
