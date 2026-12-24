@@ -145,6 +145,8 @@ func summary(display_name: String) -> String:
 		var n := absi(height - old_height)
 		lines.append("%s %s to floors %s–%s (%d floor%s): %s" % [verb, display_name, Floors.label(bottom),
 				Floors.label(top()), n, "" if n == 1 else "s", Money.format_signed(money_delta)])
+	elif not partial():
+		lines.append("%s: floors %s–%s. Drag up or down to change them." % [display_name, Floors.label(bottom), Floors.label(top())])
 	else:
 		lines.append("%s stays at floors %s–%s" % [display_name, Floors.label(bottom), Floors.label(top())])
 	if partial():

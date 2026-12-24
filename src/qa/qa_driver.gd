@@ -2249,6 +2249,26 @@ func _u2_handles() -> void:
 	await _frames(6)
 	_expect(game.selected_room_id == lift.id, "clicking the lift selects it")
 	await _shot("u2-selected")
+	# James 8026574033: a click on either grip's outer grab margin, no motion, changes nothing.
+	var clicks: Array = []
+	game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.5))
+	await _frames(6)
+	for end: int in [ShaftResizePlan.End.TOP, ShaftResizePlan.End.BOTTOM]:
+		var gr := game.shaft_handles.handle_screen_rect(end)
+		var gp := Vector2(roundf(gr.get_center().x), ceilf(gr.position.y - 3.5) if end == ShaftResizePlan.End.TOP else floorf(gr.end.y + 3.5))
+		_u1_mouse(gp, gp, MOUSE_BUTTON_LEFT, null, 0)
+		await _frames(4)
+		var grabs := game.shaft_handles.end_at(gp) == end
+		var h0: String = hash_of.call()
+		_u1_mouse(gp, gp, MOUSE_BUTTON_LEFT, true, MOUSE_BUTTON_MASK_LEFT)
+		await _frames(3)
+		_u1_mouse(gp, gp, MOUSE_BUTTON_LEFT, false, 0)
+		await _frames(4)
+		var same: bool = hash_of.call() == h0 and not game.history.can_undo()
+		_expect(grabs, "margin click end %d: the point grabs the grip" % end)
+		_expect(same, "margin click end %d: no resize, no charge, no undo step" % end)
+		clicks.append({"end": "top" if end == ShaftResizePlan.End.TOP else "bottom", "point": [gp.x, gp.y],
+			"grip_rect": [gr.position.x, gr.position.y, gr.size.x, gr.size.y], "grabs_grip": grabs, "state_unchanged_no_undo": same})
 	var cases: Array = [
 		["extend-up", ShaftResizePlan.End.TOP, 8, func() -> void: pass],
 		["blocked", ShaftResizePlan.End.TOP, 9, func() -> void:
@@ -2342,7 +2362,7 @@ func _u2_handles() -> void:
 	game.set_speed(SimClock.Speed.PAUSED)
 	await _shot("u2-live-after")
 	_write_json("u2-handles%s.json" % _suffix(), {"zoom": snappedf(z, 0.001), "tower_area": [area.position.x, area.position.y, area.size.x, area.size.y],
-		"steps": steps, "live": {"car_before_drag": car_before, "car_at_release": car_mid, "car_after": car_after, "kept": kept,
+		"margin_clicks": clicks, "steps": steps, "live": {"car_before_drag": car_before, "car_at_release": car_mid, "car_after": car_after, "kept": kept,
 		"consistent": consistent is TowerSim},
 		"note": "Real input via Input.parse_input_event; preview read while the button was held. Software renderer (llvmpipe/Xvfb)."})
 	label.queue_free()

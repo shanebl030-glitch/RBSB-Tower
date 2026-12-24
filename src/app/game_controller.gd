@@ -59,6 +59,14 @@ var _handle_room: int = -1
 var _handle_end: int = ShaftResizePlan.End.TOP
 ## Last pointer position seen by the handle drag (re-planned each frame as the camera moves).
 var _handle_pointer: Vector2 = Vector2.ZERO
+## Where the handle was pressed (screen), and whether the pointer has since moved deliberately
+## (beyond PAN_THRESHOLD). Until it has, the plan is "no change" (James 8026574033).
+var _handle_press: Vector2 = Vector2.ZERO
+var _handle_intent: bool = false
+## World-y distance from the press point to the nearest point of the grabbed end floor: a press
+## on the grab margin outside that floor is treated as a press on its edge, so it never adds or
+## removes a floor by itself.
+var _handle_offset: float = 0.0
 
 ## Lift-shaft end handles and their resize preview (drawn by the tower view).
 var shaft_handles: ShaftHandles:
@@ -581,6 +589,9 @@ func request_quit() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		# The release may never arrive: a handle drag never survives losing focus.
+		_cancel_shaft_drag("")
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if mode == Mode.FATAL or not is_unsaved():
 			settings.save_settings()
@@ -787,6 +798,14 @@ func _handle_shaft_drag(event: InputEvent) -> bool:
 			return false
 		_handle_room = view.shaft_handles.room_id
 		_handle_end = end
+		_handle_press = press.position
+		_handle_intent = false
+		var grabbed := state.get_room(_handle_room)
+		var end_floor := grabbed.top_floor() if end == ShaftResizePlan.End.TOP else grabbed.floor_index
+		var wy := camera.screen_to_world(press.position).y
+		var band_top := -(end_floor + 1) * WorldGrid.FLOOR_H + 1.0
+		var band_bottom := -end_floor * WorldGrid.FLOOR_H - 1.0
+		_handle_offset = wy - clampf(wy, band_top, band_bottom)
 		_update_shaft_plan(press.position)
 		_update_cursor()
 		return true
@@ -820,8 +839,18 @@ func is_resizing_shaft() -> bool:
 	return _handle_room != -1
 
 
+## The plan for the pointer at `screen_pos`. Before deliberate motion (more than PAN_THRESHOLD
+## from the press, measured on screen so wheel zoom alone never counts) the target is the end
+## floor itself: nothing changes. After it, the floor under the pointer, corrected by the grab
+## offset.
 func _shaft_plan_at(screen_pos: Vector2) -> ShaftResizePlan:
-	var target := WorldGrid.cell_at(camera.screen_to_world(screen_pos)).y
+	var room := state.get_room(_handle_room)
+	var target := room.top_floor() if _handle_end == ShaftResizePlan.End.TOP else room.floor_index
+	if not _handle_intent and screen_pos.distance_to(_handle_press) > PAN_THRESHOLD:
+		_handle_intent = true
+	if _handle_intent:
+		var wy := camera.screen_to_world(screen_pos).y - _handle_offset
+		target = WorldGrid.cell_at(Vector2(0.0, wy)).y
 	return ShaftResizePlan.make(state, _handle_room, _handle_end as ShaftResizePlan.End, target)
 
 
