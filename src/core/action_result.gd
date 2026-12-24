@@ -20,6 +20,8 @@ enum Code {
 	## The action is valid but would push a money value past GameRules.MAX_MONEY, making the
 	## game unsaveable. Rejected without changing anything.
 	ACCOUNT_LIMIT,
+	## U3-E: the change would leave a connected lobby without an entrance (2 free adjacent bays).
+	NO_ENTRANCE,
 }
 
 var code: Code = Code.OK

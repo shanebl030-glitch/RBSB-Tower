@@ -203,14 +203,14 @@ func test_a_refund_past_the_money_limit_refuses_the_whole_lobby_before_any_chang
 	check_eq(_lobby_count(), 2, "both sections still there")
 
 
-func test_lifts_and_stairs_cannot_stand_inside_a_lobby_today_and_are_never_removed_with_it() -> void:
-	# L3: with today's one-room-per-cell layout a shaft or stairs cannot occupy lobby cells at all,
-	# so the overlap refusal comes with U3. What can be checked now: placement inside is refused,
-	# and a shaft next to a lobby is a separate group that lobby demolition never touches.
+func test_stairs_cannot_stand_inside_a_lobby_and_neighbours_are_never_removed_with_it() -> void:
+	# L3 with U3 (owner decisions U3-A to U3-E): a lift shaft may now stand inside a lobby (and then
+	# blocks its demolition: see test_u3_layers); stairs still cannot, and a shaft or stairs
+	# beside a lobby is a separate group that lobby demolition never touches.
 	_b("lobby", 0, 0)
 	_b("lobby", 6, 0)
-	check_eq(state.check_build("lift", 3, 0, 3).code, ActionResult.Code.OVERLAP, "a lift cannot be built inside the lobby")
-	check_eq(state.check_build("stairs", 3, 0, 2).code, ActionResult.Code.OVERLAP, "nor stairs")
+	check_eq(state.check_build("stairs", 3, 0, 2).code, ActionResult.Code.OVERLAP, "stairs cannot be built inside the lobby")
+	check(state.check_build("lift", 3, 0, 3).is_ok(), "a lift can (U3)")
 	var lift := _b("lift", 12, 0, 4)
 	var stairs := _b("stairs", 15, 0, 2)
 	check(history.demolish(state, state.room_at(0, 0).id).is_ok(), "lobby demolished")

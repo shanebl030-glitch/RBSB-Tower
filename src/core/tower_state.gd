@@ -82,6 +82,47 @@ func room_at(bay: int, floor_index: int) -> RoomInstance:
 	return _rooms[_cells[key]]
 
 
+## U3 scaffold (red): one layer only, today's behaviour.
+var _shaft_cells: Dictionary[Vector2i, int] = {}
+
+
+func base_at(bay: int, floor_index: int) -> RoomInstance:
+	return room_at(bay, floor_index)
+
+
+func shaft_at(_bay: int, _floor_index: int) -> RoomInstance:
+	return null
+
+
+func rooms_at(bay: int, floor_index: int) -> Array[RoomInstance]:
+	var out: Array[RoomInstance] = []
+	var r := room_at(bay, floor_index)
+	if r != null:
+		out.append(r)
+	return out
+
+
+func has_overlap() -> bool:
+	return false
+
+
+func entrance_span(section: RoomInstance) -> Vector2i:
+	return Vector2i(section.bay, section.width)
+
+
+func entrance_point(section: RoomInstance) -> int:
+	return TransportNetwork.bay_center_x(section.bay, section.width)
+
+
+func lobby_groups_for_shaft(_shaft_id: int) -> Array:
+	return []
+
+
+func shafts_in_group(_group: Array[RoomInstance]) -> Array[RoomInstance]:
+	var out: Array[RoomInstance] = []
+	return out
+
+
 func is_occupied(bay: int, floor_index: int) -> bool:
 	return _cells.has(Vector2i(bay, floor_index))
 

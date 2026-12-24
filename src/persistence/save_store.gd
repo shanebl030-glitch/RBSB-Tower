@@ -21,6 +21,8 @@ var rules: GameRules
 var fail_after_step: int = -1
 ## Size in bytes of the largest save file this store has read (diagnostics and tests).
 var largest_read_bytes: int = 0
+## Test hook (U3): make the pre-format-8 copy fail.
+var fail_pre_upgrade_copy: bool = false
 
 
 class SlotInfo:
@@ -61,6 +63,15 @@ func slot_path(slot: int) -> String:
 
 func backup_path(slot: int) -> String:
 	return slot_path(slot) + ".bak"
+
+
+## U3 scaffold (red): no copies yet.
+func pre_upgrade_copies(_slot: int) -> PackedStringArray:
+	return PackedStringArray()
+
+
+func pre_upgrade_path(_slot: int) -> String:
+	return ""
 
 
 func temp_path(slot: int) -> String:

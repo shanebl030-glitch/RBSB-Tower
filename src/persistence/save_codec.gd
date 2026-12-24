@@ -51,6 +51,8 @@ class DecodeResult:
 	var sim: TowerSim = null
 	var saved_at_unix: int = 0
 	var game_version: String = ""
+	## The file's own schema_version, before any upgrade.
+	var schema_version: int = -1
 
 
 static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = null) -> String:
