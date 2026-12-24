@@ -112,6 +112,8 @@ func _run() -> void:
 			await _u1_zoom_pan()
 		"u2-handles":
 			await _u2_handles()
+		"l-lobbies":
+			await _l_lobbies()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -2366,4 +2368,191 @@ func _u2_handles() -> void:
 		"consistent": consistent is TowerSim},
 		"note": "Real input via Input.parse_input_event; preview read while the button was held. Software renderer (llvmpipe/Xvfb)."})
 	label.queue_free()
+
+
+# --- L: connected lobbies (owner requirement 8026795012, L1–L3 approved 8028307342) ---------------
+# Real input through the engine: lobby sections merge as they are built (with the build hint), a
+# bridge joins two lobbies, demolition previews and refuses the whole lobby while anything stands
+# on it (blockers outlined and named), succeeds as one step once they are gone, and one undo
+# restores every section. Joins are probed in the rendered frame for leftover end walls.
+# The new preview hooks are called dynamically so the same scenario also runs on the pre-L build
+# for before/after evidence.
+
+func _l_canvas_to_window(p: Vector2) -> Vector2:
+	return get_viewport().get_final_transform() * p
+
+
+## Rendered colour at a world point (frame captured after drawing).
+func _l_pixel(img: Image, world: Vector2) -> Color:
+	var w := _l_canvas_to_window(game.camera.world_to_screen(world))
+	return img.get_pixel(clampi(int(w.x), 0, img.get_width() - 1), clampi(int(w.y), 0, img.get_height() - 1))
+
+
+func _l_hover(world: Vector2) -> Vector2:
+	var p := game.camera.world_to_screen(world)
+	_u1_mouse(p, p, MOUSE_BUTTON_LEFT, null, 0)
+	return p
+
+
+func _l_click(world: Vector2) -> void:
+	var p := _l_hover(world)
+	await _frames(2)
+	_u1_mouse(p, p, MOUSE_BUTTON_LEFT, true, MOUSE_BUTTON_MASK_LEFT)
+	_u1_mouse(p, p, MOUSE_BUTTON_LEFT, false, 0)
+	await _frames(4)
+
+
+func _l_cell(bay: float, floor_index: int) -> Vector2:
+	return Vector2(bay * WorldGrid.BAY_W, -(floor_index + 0.5) * WorldGrid.FLOOR_H)
+
+
+func _l_preview() -> Dictionary:
+	var pv := game.view.preview
+	var out := {}
+	if pv.has_method("target_rect"):
+		var r: Rect2 = pv.call("target_rect")
+		out["target_bays"] = [roundi(r.position.x / WorldGrid.BAY_W), roundi(r.end.x / WorldGrid.BAY_W) - 1]
+		out["valid"] = pv.call("target_valid")
+		var blockers: Array = []
+		for b: Rect2 in pv.call("blocker_rects"):
+			blockers.append([roundi(b.position.x / WorldGrid.BAY_W), roundi(b.end.x / WorldGrid.BAY_W) - 1, -roundi(b.end.y / WorldGrid.FLOOR_H)])
+		out["blockers"] = blockers
+	out["tip"] = game.hud.cursor_tip_text()
+	return out
+
+
+func _l_lobbies() -> void:
+	game.rules.starting_balance = 7_000_000
+	if await _new_game_paused() < 0:
+		return
+	var label := _provisional_label("Slice L: connected lobbies · software renderer, not a GPU measurement")
+	_expect(DemoTowers.people_tower(game.build_at) == "", "demo tower builds")
+	game.close_all_modals()
+	game.history.clear()
+	var area := game.hud.world_rect()
+	var z := clampf(area.size.x / (WorldGrid.BAY_W * 56.0), 0.3, 1.0)
+	game.camera.set_zoom_level(z)
+	game.camera.zoom = Vector2.ONE * z
+	game.camera.centre_on(Vector2(37.0 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.2))
+	await _frames(10)
+	_place_label(label)
+	var steps: Array = []
+	var hash_of := func() -> String: return SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	var hold := 24
+	# 1. Merge: a section at 57, a separate one at 45, then a bridge at 51.
+	game.set_tool("lobby")
+	for bay: int in [57, 45]:
+		_l_hover(_l_cell(bay + 3.0, 0))
+		await _frames(hold)
+		game.hud.toasts.clear()
+		await _l_click(_l_cell(bay + 3.0, 0))
+		_expect(game.state.room_at(bay, 0) != null, "lobby section built at bay %d" % bay)
+	await _shot("l-1-two-separate-lobbies")
+	steps.append({"step": "two separate lobbies", "groups": [_l_group_bays(45), _l_group_bays(57)]})
+	_l_hover(_l_cell(54.0, 0))
+	await _frames(hold)
+	var bridge_tip := game.hud.cursor_tip_text()
+	await _shot("l-2-bridge-preview")
+	steps.append({"step": "bridge preview", "tip": bridge_tip})
+	_expect(bridge_tip.contains("Joins the lobbies at bays 45–50 and 57–62 into one (bays 45–62)"), "the bridge preview says it joins both lobbies: %s" % bridge_tip)
+	var balance := game.state.balance
+	await _l_click(_l_cell(54.0, 0))
+	_expect(balance - game.state.balance == game.rules.get_type("lobby").cost, "the bridge costs one section")
+	game.set_tool(Hud.TOOL_SELECT)
+	_l_hover(_l_cell(30.0, 4))
+	await _frames(hold)
+	await _shot("l-3-merged-lobby")
+	var merged := _l_group_bays(45)
+	steps.append({"step": "merged", "group": merged, "bridge_cost": balance - game.state.balance})
+	_expect(merged == [45, 62], "one lobby at bays 45–62: %s" % [merged])
+	# Join probe: the rendered stone wall continues across each join (no dark end walls).
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var probes: Array = []
+	var y := -WorldGrid.FLOOR_H + 41.0
+	for jb: int in [51, 57]:
+		var x := jb * WorldGrid.BAY_W
+		for dx: float in [-1.0, 0.0]:
+			var c := _l_pixel(img, Vector2(x + dx, y))
+			probes.append({"bay_edge": jb, "dx": dx, "rgb": [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)], "luminance": snappedf(c.get_luminance(), 0.001)})
+			_expect(c.get_luminance() > 0.45, "no dark end wall at the join at bay %d (luminance %.3f)" % [jb, c.get_luminance()])
+	var wall := _l_pixel(img, Vector2(48 * WorldGrid.BAY_W, y))
+	steps.append({"step": "join probe", "probes": probes, "reference_mid_section_luminance": snappedf(wall.get_luminance(), 0.001),
+		"frame_colour_luminance": snappedf(RoomArt.FRAME.get_luminance(), 0.001)})
+	# 2. Refused: the demo lobby at bays 16–27 under the offices, from both sections.
+	game.set_tool(Hud.TOOL_DEMOLISH)
+	for bay: float in [17.5, 25.5]:
+		game.hud.toasts.clear()
+		_l_hover(_l_cell(bay, 0))
+		await _frames(hold)
+		var pv := _l_preview()
+		await _shot("l-4-refused-preview-bay%d" % int(bay))
+		var h0: String = hash_of.call()
+		var n0 := game.history.undo_count()
+		game.hud.toasts.clear()
+		await _l_click(_l_cell(bay, 0))
+		var toast := game.hud.toasts.latest_text()
+		await _shot("l-5-refused-click-bay%d" % int(bay))
+		var same: bool = hash_of.call() == h0 and game.history.undo_count() == n0
+		_expect(same, "refused demolition from bay %.1f changes nothing" % bay)
+		_expect(toast.begins_with("Cannot demolish this lobby"), "player told why from bay %.1f: %s" % [bay, toast])
+		_expect(pv.get("target_bays", []) == [16, 27] and not pv.get("valid", true), "whole lobby previewed as refused from bay %.1f: %s" % [bay, pv])
+		steps.append({"step": "refused (demo lobby)", "from_bay": bay, "preview": pv, "toast": toast, "state_unchanged_no_undo": same})
+	# 3. A blocker over only the right part of the merged lobby refuses it from the far left end.
+	game.set_tool("office")
+	await _l_click(_l_cell(57.0, 1))
+	var office := game.state.room_at(53, 1)
+	_expect(office != null, "office built over bays 53–60")
+	game.set_tool(Hud.TOOL_DEMOLISH)
+	game.hud.toasts.clear()
+	_l_hover(_l_cell(46.0, 0))
+	await _frames(hold)
+	var far := _l_preview()
+	await _shot("l-6-refused-from-far-section")
+	var h1: String = hash_of.call()
+	var undo_n := game.history.undo_count()
+	await _l_click(_l_cell(46.0, 0))
+	_expect(hash_of.call() == h1 and game.history.undo_count() == undo_n, "refused from the far section: nothing changes")
+	_expect(far.get("blockers", []) == [[53, 60, 1]], "the office is outlined from the far section: %s" % [far])
+	steps.append({"step": "refused from a section the office is not over", "preview": far, "toast": game.hud.toasts.latest_text()})
+	# 4. Remove the blocker, then the whole lobby goes in one step; one undo brings it all back.
+	await _l_click(_l_cell(57.0, 1))
+	_expect(game.state.room_at(53, 1) == null, "office removed")
+	game.hud.toasts.clear()
+	_l_hover(_l_cell(46.0, 0))
+	await _frames(hold)
+	var ok_pv := _l_preview()
+	await _shot("l-7-whole-lobby-preview")
+	var before_json := JSON.stringify(SaveCodec.state_to_dict(game.state))
+	balance = game.state.balance
+	var undo_before := game.history.undo_count()
+	await _l_click(_l_cell(46.0, 0))
+	var removed := game.state.room_at(45, 0) == null and game.state.room_at(51, 0) == null and game.state.room_at(57, 0) == null
+	var refund := game.state.balance - balance
+	game.set_tool(Hud.TOOL_SELECT)
+	_l_hover(_l_cell(30.0, 4))
+	await _frames(hold)
+	await _shot("l-8-whole-lobby-removed")
+	_expect(removed, "every section removed")
+	_expect(refund == 3 * game.rules.refund_for("lobby", 1), "exact summed refund (%d)" % refund)
+	_expect(game.history.undo_count() == undo_before + 1, "one history entry")
+	_key(KEY_Z, true)
+	await _frames(hold)
+	await _shot("l-9-undo-restores-all")
+	var restored := JSON.stringify(SaveCodec.state_to_dict(game.state)) == before_json
+	_expect(restored, "one undo restores every section, ids and money")
+	steps.append({"step": "removed and undone", "preview": ok_pv, "removed_all": removed, "refund": refund, "one_entry": game.history.undo_count() == undo_before, "undo_exact": restored})
+	_write_json("l-lobbies%s.json" % _suffix(), {"zoom": snappedf(z, 0.001), "tower_area": [area.position.x, area.position.y, area.size.x, area.size.y], "steps": steps})
+
+
+func _l_group_bays(bay: int) -> Array:
+	var r := game.state.room_at(bay, 0)
+	if r == null:
+		return []
+	if not game.state.has_method("lobby_group"):
+		return [r.bay, r.end_bay() - 1]
+	var g: Array = game.state.call("lobby_group", r.id)
+	var first: RoomInstance = g[0]
+	var last: RoomInstance = g[g.size() - 1]
+	return [first.bay, last.end_bay() - 1]
 

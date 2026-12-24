@@ -103,18 +103,26 @@ func _draw() -> void:
 			draw_rect(_rect.grow(1.0), Color(1, 1, 1, 0.55 * a), false, 2.0)
 
 
-## A structure in the way: amber tint, dashed outline and a warning mark at its top-left corner.
+## A structure in the way: amber diagonal hatch, a thick dashed outline and a warning mark at its
+## top-left corner, so it stands out from the (plainly tinted) refused target.
 func _blocker_outline(r: Rect2, a: float) -> void:
-	var c := Color(1.0, 0.75, 0.3)
-	draw_rect(r, Color(c, 0.16))
+	var c := Color(1.0, 0.72, 0.22)
+	draw_rect(r, Color(c, 0.12))
+	var x := r.position.x - r.size.y
+	while x < r.end.x:
+		var p0 := Vector2(maxf(x, r.position.x), r.end.y - maxf(0.0, r.position.x - x))
+		var p1 := Vector2(minf(x + r.size.y, r.end.x), r.position.y + maxf(0.0, x + r.size.y - r.end.x))
+		draw_line(p0, p1, Color(c, 0.45), 3.0)
+		x += 18.0
 	var edges := [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.end.x, r.position.y), r.end],
 			[r.end, Vector2(r.position.x, r.end.y)], [Vector2(r.position.x, r.end.y), r.position]]
 	for e: Array in edges:
-		draw_dashed_line(e[0], e[1], Color(c, a), 2.5, 8.0)
-	var m := r.position + Vector2(10, 10)
-	draw_circle(m, 8.0, Color(c, a))
-	draw_rect(Rect2(m.x - 1.0, m.y - 5.0, 2.0, 6.0), Color("2a1a08"))
-	draw_rect(Rect2(m.x - 1.0, m.y + 2.5, 2.0, 2.0), Color("2a1a08"))
+		draw_dashed_line(e[0], e[1], Color(c, a), 4.0, 12.0)
+	var m := r.position + Vector2(18, 18)
+	draw_circle(m, 14.0, Color("2a1a08"))
+	draw_circle(m, 12.0, Color(c, 1.0))
+	draw_rect(Rect2(m.x - 2.0, m.y - 8.0, 4.0, 10.0), Color("2a1a08"))
+	draw_rect(Rect2(m.x - 2.0, m.y + 4.0, 4.0, 4.0), Color("2a1a08"))
 
 
 func _corner_ticks(r: Rect2, c: Color) -> void:
