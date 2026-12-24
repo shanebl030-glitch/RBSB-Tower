@@ -108,6 +108,8 @@ func _run() -> void:
 			await _p3_rooms()
 		"u1-ui":
 			await _u1_ui()
+		"u1-zoom-pan":
+			await _u1_zoom_pan()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -2098,4 +2100,70 @@ func _u1_ui() -> void:
 		"gestures_frames": [gestures_start_frame, Engine.get_frames_drawn()],
 		"shots": shots.map(func(n: String) -> String: return "%s%s.png" % [n, _suffix()]),
 		"note": "Real input through Input.parse_input_event. Software renderer under Xvfb: not a GPU or physical-display measurement."})
+
+
+## James's U1 review case through real input: wheel up, then immediately pan while the zoom is
+## still easing, with each pan kind. Measures, after the zoom settles, how far the point grabbed
+## at the press ended from the pointer (0 = the pan was kept), and how far the view is from where
+## it would be if the pan had been erased. Writes u1-zoom-pan.json.
+func _u1_zoom_pan() -> void:
+	game.rules.starting_balance = 7_000_000
+	if await _new_game_paused() < 0:
+		return
+	var label := _provisional_label("U1 review: pan during wheel zoom · software renderer, not a GPU measurement")
+	for b: int in [24, 30, 36, 42, 48]:
+		game.build_at("lobby", b, 0)
+	game.build_at("cafe", 30, -1)
+	var results: Array = []
+	for kind: String in ["select drag", "space drag (office tool)", "middle drag", "right drag (lobby tool)"]:
+		game.set_tool(Hud.TOOL_SELECT if kind == "select drag" or kind == "middle drag" else ("office" if kind.begins_with("space") else "lobby"))
+		game.camera.set_zoom_level(1.0)
+		game.camera.zoom = Vector2.ONE
+		game.camera.centre_on(Vector2(39 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.5))
+		await _frames(20)
+		var c := game.hud.world_rect().get_center()
+		var before := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+		_u1_mouse(c, c, MOUSE_BUTTON_LEFT, null, 0)
+		await _frames(2)
+		_u1_mouse(c, c, MOUSE_BUTTON_WHEEL_UP, true, 0)
+		_u1_mouse(c, c, MOUSE_BUTTON_WHEEL_UP, false, 0)
+		await _frames(2)
+		var zoom_at_press := game.camera.zoom.x
+		var grabbed := game.camera.screen_to_world(c)
+		var button := MOUSE_BUTTON_LEFT
+		var mask := MOUSE_BUTTON_MASK_LEFT
+		if kind == "middle drag":
+			button = MOUSE_BUTTON_MIDDLE
+			mask = MOUSE_BUTTON_MASK_MIDDLE
+		elif kind.begins_with("right"):
+			button = MOUSE_BUTTON_RIGHT
+			mask = MOUSE_BUTTON_MASK_RIGHT
+		if kind.begins_with("space"):
+			_u1_key(KEY_SPACE, true)
+		var d := Vector2(100, 80)
+		_u1_mouse(c, c, button, true, mask)
+		var at := c
+		for i in 12:
+			var next := c + d * float(i + 1) / 12.0
+			_u1_mouse(next, at, button, null, mask)
+			at = next
+			await _frames(1)
+		_u1_mouse(at, at, button, false, 0)
+		if kind.begins_with("space"):
+			_u1_key(KEY_SPACE, false)
+		await _frames(60)
+		var grab_err := game.camera.screen_to_world(at).distance_to(grabbed)
+		# Where the view would be if the pan had been erased: the wheel anchor kept at c.
+		var erased_err := game.camera.screen_to_world(c).distance_to(grabbed)
+		var unchanged := SaveCodec.encode(game.state, 1, game.sim).sha256_text() == before
+		_expect(grab_err < 1.0, "%s during zoom: grabbed point %.2f px from the pointer after the zoom settled" % [kind, grab_err])
+		_expect(absf(game.camera.zoom.x - 1.15) < 0.001, "%s: zoom settled at 1.15 (%.4f)" % [kind, game.camera.zoom.x])
+		_expect(unchanged, "%s: nothing built or changed" % kind)
+		results.append({"gesture": kind, "zoom_at_press": snappedf(zoom_at_press, 0.0001), "zoom_final": snappedf(game.camera.zoom.x, 0.0001),
+				"grabbed_point_error_world_px": snappedf(grab_err, 0.01), "distance_from_erased_view_world_px": snappedf(erased_err, 0.01),
+				"state_unchanged": unchanged})
+		await _shot("u1-zoom-pan-%s" % kind.get_slice(" ", 0))
+	label.queue_free()
+	_write_json("u1-zoom-pan%s.json" % _suffix(), {"results": results,
+		"note": "grabbed_point_error 0 = the pan was kept; distance_from_erased_view 0 = the whole pan was undone. Real input via Input.parse_input_event."})
 
