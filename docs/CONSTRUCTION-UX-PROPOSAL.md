@@ -415,3 +415,22 @@ GPU measurements on Shano's laptop remain a separate gate.
 - **Evidence:** real in-game stills and short clips showing a merge, the whole-group preview, a
   refused demolition with the blockers named, and a successful whole-lobby removal. Captures at
   1024×720, 1600×900, 2560×1600 and 3840×2160 (software proxy).
+
+### 11.7 Approved (PR #3 comments 8028010396 and 8028307342)
+- James supports L before U3, with derived maximal groups that keep section ids.
+- Shano: "You have my approval." The decisions are:
+  - **L1:** whole connected lobby demolition only, with no trimming;
+  - **L2:** adjoining 6-bay sections, grouped automatically;
+  - **L3:** an overlapping lift or stairs blocks lobby demolition, with an explicit reason and no
+    silent removal of infrastructure.
+- The whole demolition is refused while anything remains above any part of the lobby, or would
+  otherwise be left unsupported.
+- **James's extra checks:**
+  - monetary bounds are checked before any change;
+  - all-or-nothing refusal, commit, history and undo, including support below;
+  - real old-save fixtures load;
+  - routes reconnect without duplicating or dropping people;
+  - an overhead room over one section blocks demolition from every other section;
+  - bridge build, split on undo, and independent components;
+  - rejections leave the simulation, ledger and history identical.
+
