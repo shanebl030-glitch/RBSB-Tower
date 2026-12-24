@@ -380,6 +380,13 @@ func _build_info_panel(parent: Control) -> void:
 	_info_body.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
 	_info_body.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 	col.add_child(_info_body)
+	# U3 links to related structures, straight under the description so they are visible as the
+	# inspector opens (above the lift buttons and their reasons).
+	_links = VBoxContainer.new()
+	_links.name = "InspectorLinks"
+	_links.add_theme_constant_override("separation", 4)
+	_links.visible = false
+	col.add_child(_links)
 	_info_demolish = UiTheme.button("Demolish this room", "DangerButton")
 	_info_demolish.name = "InfoDemolishButton"
 	_info_demolish.focus_mode = Control.FOCUS_NONE
@@ -406,11 +413,6 @@ func _build_info_panel(parent: Control) -> void:
 	_lift_reasons.add_theme_color_override("font_color", UiTheme.NEGATIVE.lightened(0.2))
 	_lift_reasons.visible = false
 	col.add_child(_lift_reasons)
-	_links = VBoxContainer.new()
-	_links.name = "InspectorLinks"
-	_links.add_theme_constant_override("separation", 4)
-	_links.visible = false
-	col.add_child(_links)
 	col.add_child(_info_demolish)
 
 
@@ -532,7 +534,7 @@ func _set_links(links: Array[Array]) -> void:
 		var b := UiTheme.button(link[0])
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.clip_text = true
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART # long titles wrap, never clip
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var id: int = link[1]
 		b.pressed.connect(func() -> void: select_room_pressed.emit(id))

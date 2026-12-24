@@ -7,6 +7,35 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### U3: lift shafts inside lobbies (design §12/§12.15, owner decisions U3-A to U3-E; design cleared by James 8043626329; awaiting James's review)
+- A **lift shaft may stand inside a lobby**, in either build order (a lobby section can also be
+  laid over a shaft). Both keep their own ids, prices and refunds. It is the only shared cell:
+  stairs, rooms and other shafts still cannot overlap anything.
+- **Every connected lobby keeps an entrance (U3-E):** a free run of at least 2 adjacent bays. A
+  shaft build, an extension into the lobby floor, a lobby laid over shafts, an undo, a redo or
+  an undone demolition that would leave a lobby without one is refused with "This would block
+  every entrance of Lobby, bays a–b: leave 2 free bays." Nothing changes on refusal.
+- **Where people arrive and leave:** a lobby section without a shaft over its centre keeps
+  exactly its old entrance point, so towers without a shaft in a lobby route exactly as before. A
+  covered centre moves to the middle of the nearest free 2-bay run, and a fully covered section
+  is no entrance. People re-plan when a shaft is added, resized or removed, and nobody arrives or
+  leaves inside a shaft.
+- **Pointing and inspecting:** a shared cell targets the shaft (hover, inspect, demolish). The
+  shaft's inspector has a link to every lobby it stands in (one shaft can touch two across an
+  empty bay), and a lobby's inspector links to each shaft in it, directly under the description.
+  A click on a lift's end grip without dragging now opens that lift (nothing changes), so a short
+  shaft whose grips cover it at low zoom can still be inspected.
+- **Structure:** support is judged on the layout after the change (a cell the lobby still holds
+  keeps supporting); a lobby cannot be demolished while a shaft stands in it, and the shaft is
+  named and outlined (L3).
+- **Drawing:** shafts are drawn above lobbies and below people. A lobby with a shaft is furnished
+  only outside the shaft spans, with the revolving door on its first real entrance and a glazed
+  entry with a green sign on every other entrance. Lobbies without a shaft look exactly as before.
+- **Saves:** format **8** is written only while a shaft stands in a lobby, otherwise format 7, so
+  such towers still open in the previous build (checked with the exact `eaaffed7d29f` export). The
+  first format 8 save over an older-format slot first keeps a verified copy,
+  `slot_N.v7-K.rbsbsave`, that is never overwritten. See docs/SAVES.md.
+
 ### L: connected lobbies and whole-lobby demolition (Shano's 8026795012, L1–L3 approved 8028307342; awaiting James's review)
 - Lobby sections built end to end form **one connected lobby**, whatever the order or direction
   they were built in. A section between two lobbies joins them, undoing it splits them again,

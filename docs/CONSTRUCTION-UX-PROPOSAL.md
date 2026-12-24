@@ -810,3 +810,26 @@ Shano: "Approve U3-E". A shaft build, a shaft extension into the lobby floor, or
 section laid over shafts is refused if it would leave any connected lobby with no entrance span
 (2 free adjacent bays). Nothing changes on refusal. U3-A to U3-D are unchanged. Implementation
 still waits for James's clearance of §12.15.
+
+
+#### 12.17 Implementation notes (U3 implemented after James's clearance 8043626329)
+- As designed in §12.15, with James's acceptance details: U3-E is evaluated on the resulting
+  connected groups of every mutation and on load; every entrance point lies in a free run of at
+  least 2 bays (an uncovered centre is kept only when both bays it touches are free); a section
+  without such a run contributes no point; every entrance of a lobby group with a shaft has a
+  visible cue (revolving door on the first, glazed entry with a sign on the others).
+- **One refinement to R4:** the pre-upgrade copy is numbered, `slot_N.v7-K.rbsbsave`, not a single
+  `slot_N.v7.rbsbsave`. This follows James's request that a copy from a different or earlier
+  tower is preserved but not presented as the current snapshot. Each upgrade gets its own copy,
+  none is ever overwritten, and the highest K is the current one.
+- **Found while capturing evidence:** at low zoom a 2-floor shaft is covered by its end grips, so a
+  click could not open it. A grip click without a drag now opens the shaft (nothing changes),
+  with a test. This touches U2's behaviour only for a click that previously did nothing.
+- **Found by a test:** `rooms()` and the save checksum ordered rooms by floor and bay only. A
+  shaft and a lobby can now share a first cell, so the room id breaks the tie. No two rooms could
+  share a first cell before, so existing saves and checksums are unchanged.
+- **Cross-version check:** the exact `eaaffed7d29f` export cannot run an external script (a
+  release template ignores `--script`). Its `.pck` was therefore run on the same 4.7.2 engine with
+  the checker script. It loaded format 7 saves from the U3 build (mid-journey, and after
+  removing the last interior shaft) with identical state, snapshot and 600-tick replay hashes,
+  and refused format 8 cleanly, leaving the file untouched.

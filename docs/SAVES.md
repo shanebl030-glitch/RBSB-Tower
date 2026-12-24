@@ -24,7 +24,28 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
 ## Format and safety
 
 - Connected lobbies (slice L) are derived from the saved rooms and add nothing to the file; schema 7 is unchanged and every older save groups its touching lobby sections on load.
-- UTF-8 JSON with `format`, `schema_version` (currently **7**), `game_version`, `saved_at_unix`, the
+- **Lifts inside lobbies (U3) and format 8.** Format **8** is written only while at least one lift
+  shaft stands inside a lobby; any other tower is written as format **7**, exactly as before, so it
+  still opens in the previous build. Removing the last such shaft makes the next save format 7
+  again. Format 8 adds no fields: it only allows a shaft and a lobby to share cells. The file's own
+  format is kept through validation, so a file that declares 7 or older is refused if it has a
+  shared cell, even with a recomputed checksum. Every loaded layout must also give every connected
+  lobby an entrance (2 free adjacent bays).
+- **Copy before the first format 8 save.** When a slot holds a valid format 7 (or older) save and
+  the game is about to replace it with a format 8 save, it first copies the old file to
+  `slot_N.v7-K.rbsbsave` (K = 1, 2, …) in the same folder, reads the copy back and compares it
+  byte for byte. If that copy cannot be made or checked, the save is refused and the slot is not
+  touched. These copies are **never overwritten or deleted by the game**. Re-using a slot for
+  another tower, or going 8 → 7 → 8, adds a new numbered copy; the highest number is the one made
+  for the latest upgrade, and older numbers belong to earlier towers or upgrades. A retry with
+  the same old file reuses the identical newest copy instead of adding one. To go back to the
+  previous build with a tower that has a shaft in a lobby, remove those shafts and save (format
+  7), or copy a `slot_N.v7-K.rbsbsave` file over `slot_N.rbsbsave` with the game closed. The game
+  has no restore button for these copies yet; the planned safe updater (Beta 2 stage 6) is where
+  one belongs.
+- **Limit:** the previous build (format 7) cannot open a tower that still has a shaft inside a
+  lobby. It refuses the file with "made by a newer version" and leaves it untouched.
+- UTF-8 JSON with `format`, `schema_version` (**7**, or **8** while a lift stands inside a lobby), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the
   plot, the game clock, and lifetime operating income/expenses to the ledger). **3** = adds an optional

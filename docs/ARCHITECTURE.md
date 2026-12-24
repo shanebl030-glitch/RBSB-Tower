@@ -74,6 +74,20 @@ input ──► GameController ──► ConstructionHistory ──► TowerStat
   same group for the hover/demolish preview (`PlacementPreview.show_target(..., blockers)`) and
   the inspector; `TowerView` gives each lobby `RoomVisual` its join flags (`RoomArt.JOIN_*`) and
   redraws neighbours when a section is added or removed.
+- **Lifts inside lobbies (U3):** `TowerState` keeps two cell indexes, the base layer
+  (`_cells`, every structure but lifts) and the shaft layer (`_shaft_cells`). `base_at`,
+  `shaft_at` and `rooms_at` read them; `room_at` is the pointer target (shaft first). Insert and
+  erase touch only a room's own layer. `_check_geometry` allows exactly one shared cell, a lift
+  over a lobby, except when restoring a save older than format 8. Support is "held by another
+  structure" (`_held_by_other`), and `_dependents_on_cells(removing, cells)` only reports a
+  dependent whose support cell would be left empty. `_entrance_check(removing, adding)`
+  evaluates U3-E on the layout that would result from any mutation (build, resize,
+  `apply_resize`, `revert_build`, `revert_demolish_group`, redo through `check_build`) and in
+  `verify_integrity` (load). `entrance_point(section)` feeds `TransportNetwork.lobby_points`.
+  Presentation: lift visuals live in `TowerView.shafts_root` (between rooms and people), and
+  each lobby section has a `RoomArt.LobbyLayout` (shaft spans, entry x, door) when a shaft
+  stands in its group, else null for the classic drawing. `Hud` builds inspector links from
+  `lobby_groups_for_shaft` / `shafts_in_group`.
 - **Lift-shaft handles (U2):** `ShaftResizePlan` (core, read-only) plans a drag of one shaft end:
   the largest span `TowerState.check_resize` allows towards the requested floor, its price,
   the first blocked floor, a plain reason and the blocking room. `ShaftHandles` (presentation)

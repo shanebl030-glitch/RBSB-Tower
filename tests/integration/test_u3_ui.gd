@@ -261,6 +261,12 @@ func test_inspector_links_fit_the_minimum_window() -> void:
 	for b: Button in game.hud.inspector_link_buttons():
 		check(b.is_visible_in_tree(), "%s is shown" % b.text)
 		check(view.encloses(b.get_global_rect()), "%s fits the 1024×720 window: %s" % [b.text, b.get_global_rect()])
+		# Visible without scrolling: inside the inspector's scroll area as it opens.
+		var clip: Control = b.get_parent()
+		while clip != null and not clip is ScrollContainer:
+			clip = clip.get_parent() as Control
+		if clip != null:
+			check(clip.get_global_rect().encloses(b.get_global_rect()), "%s is visible in the inspector without scrolling: %s in %s" % [b.text, b.get_global_rect(), clip.get_global_rect()])
 
 
 # --- build preview ------------------------------------------------------------------------------
@@ -331,3 +337,33 @@ func test_joins_across_a_covered_edge_bay_are_kept() -> void:
 	var right := game.state.base_at(58, 0)
 	check(game.view.lobby_joins(left.id) & RoomArt.JOIN_RIGHT != 0, "the left section still joins right")
 	check(game.view.lobby_joins(right.id) & RoomArt.JOIN_LEFT != 0, "the right section still joins left")
+
+
+func test_a_click_on_a_short_shafts_grip_selects_it_without_changing_anything() -> void:
+	# At low zoom a 2-floor shaft is mostly covered by its two end grips; a click there (no drag)
+	# must still reach the shaft's inspector, and its links, without resizing it.
+	var t := await _u3_tower()
+	var bridge: RoomInstance = t["bridge"]
+	game.camera.set_zoom_level(0.47)
+	game.camera.zoom = Vector2.ONE * 0.47
+	game.camera.centre_on(Vector2(51.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H))
+	await wait_frames(2)
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = -1
+	var grip := Vector2(-1, -1)
+	var rect := WorldGrid.room_rect(bridge.bay, bridge.floor_index, bridge.width, bridge.height)
+	for i in 41:
+		var p := game.camera.world_to_screen(Vector2(rect.get_center().x, rect.position.y + rect.size.y * i / 40.0))
+		game._update_hover(p)
+		if game.view.shaft_handles.end_at(p) != -1:
+			grip = p
+			break
+	check(grip.x >= 0, "found a grip on the short shaft")
+	if grip.x < 0:
+		return
+	var before := _state_json()
+	_click(grip)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "nothing changed")
+	check_eq(game.selected_room_id, bridge.id, "the shaft is selected")
+	check_eq(game.hud.inspector_link_buttons().size(), 2, "its lobby links are reachable")

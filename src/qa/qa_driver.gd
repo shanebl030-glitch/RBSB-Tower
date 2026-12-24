@@ -114,6 +114,8 @@ func _run() -> void:
 			await _u2_handles()
 		"l-lobbies":
 			await _l_lobbies()
+		"u3-shafts":
+			await _u3_shafts()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -2558,3 +2560,183 @@ func _l_group_bays(bay: int) -> Array:
 	var last: RoomInstance = g[g.size() - 1]
 	return [first.bay, last.end_bay() - 1]
 
+
+
+# --- U3: lift shafts inside lobbies (design §12/§12.15, U3-A to U3-E, clearance 8043626329) ---------
+
+## Real input on the demo tower: a shaft built inside lobby A (bays 22-27, over its centre), two
+## free lobbies at 45-50 / 52-57 bridged by a shaft over 50-52, the U3-E refusal, the inspector
+## links both ways, the L3 refusal with the shaft outlined, people walking in front of the shaft to
+## the moved entrance, and removing the shaft (lobby drawn as before) plus undo. Writes
+## u3-shafts.json. Created By Shane BlackbuRn
+func _u3_shafts() -> void:
+	game.rules.starting_balance = 7_000_000
+	if await _new_game_paused() < 0:
+		return
+	var label := _provisional_label("Slice U3: lifts inside lobbies · software renderer, not a GPU measurement")
+	_expect(DemoTowers.people_tower(game.build_at) == "", "demo tower builds")
+	game.close_all_modals()
+	game.history.clear()
+	var area := game.hud.world_rect()
+	var z := clampf(area.size.x / (WorldGrid.BAY_W * 50.0), 0.3, 1.0)
+	game.camera.set_zoom_level(z)
+	game.camera.zoom = Vector2.ONE * z
+	game.camera.centre_on(Vector2(38.0 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.6))
+	await _frames(10)
+	_place_label(label)
+	var steps: Array = []
+	var hash_of := func() -> String: return SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	var hold := 75 if tag == "movie" else 24
+	# 1. A shaft inside lobby A, over its centre: preview, then a click (B1-G, the shortest shaft).
+	game.set_tool("lift")
+	_l_hover(_l_cell(25.5, -1))
+	await _frames(hold)
+	var pv1 := _l_preview()
+	await _shot("u3-1-preview-inside-lobby")
+	_expect(pv1.get("valid", false), "a shaft inside the lobby is previewed as allowed: %s" % [pv1])
+	await _l_click(_l_cell(25.5, -1))
+	var inner := game.state.shaft_at(25, 0)
+	_expect(inner != null and inner.bay == 24, "shaft built at bays 24-26 inside the lobby")
+	var lobby_a := game.state.base_at(22, 0)
+	_expect(lobby_a != null and lobby_a.type_id == "lobby", "the lobby keeps its cells")
+	var point := game.state.entrance_point(lobby_a)
+	steps.append({"step": "shaft inside lobby", "preview": pv1, "shaft": [inner.bay, inner.floor_index, inner.height] if inner != null else [],
+		"entrance_span": [game.state.entrance_span(lobby_a).x, game.state.entrance_span(lobby_a).y], "entrance_x": point,
+		"old_centre_x": TransportNetwork.bay_center_x(22, 6)})
+	_expect(point == 230, "the covered section's entrance moved to bays 22-23 (x 230): %d" % point)
+	game.set_tool(Hud.TOOL_SELECT)
+	_l_hover(_l_cell(34.0, 4))
+	await _frames(hold)
+	await _shot("u3-2-shaft-in-lobby")
+	# 2. Two free lobbies and a shaft bridging them across the empty bay 51.
+	game.set_tool("lobby")
+	for bay: int in [45, 52]:
+		await _l_click(_l_cell(bay + 3.0, 0))
+	game.set_tool("lift")
+	await _l_click(_l_cell(51.5, 0))
+	var bridge := game.state.shaft_at(51, 0)
+	_expect(bridge != null and bridge.bay == 50, "bridging shaft at bays 50-52")
+	# 3. U3-E: a shaft that would wall lobby 45-50 off is refused, and the tip says why.
+	_l_hover(_l_cell(47.5, 0))
+	await _frames(hold)
+	var pv3 := _l_preview()
+	await _shot("u3-3-entrance-refusal")
+	var h3: String = hash_of.call()
+	var n3 := game.history.undo_count()
+	await _l_click(_l_cell(47.5, 0))
+	_expect(hash_of.call() == h3 and game.history.undo_count() == n3, "the refused shaft changes nothing")
+	_expect(String(pv3.get("tip", "")).contains("leave 2 free bays"), "the tip explains the entrance rule: %s" % [pv3])
+	steps.append({"step": "U3-E refusal", "preview": pv3, "toast": game.hud.toasts.latest_text(), "unchanged": hash_of.call() == h3})
+	# 4. Inspector links: shaft -> both lobbies -> back to the shaft.
+	game.set_tool(Hud.TOOL_SELECT)
+	await _l_click(_l_cell(51.5, 1))
+	await _frames(hold)
+	var shaft_links: Array = []
+	for b: Button in game.hud.inspector_link_buttons():
+		shaft_links.append(b.text)
+	await _shot("u3-4-shaft-inspector-links")
+	_expect(shaft_links == ["Select Lobby, bays 45–50 (1 section)", "Select Lobby, bays 52–57 (1 section)"], "shaft links both lobbies: %s" % [shaft_links])
+	var links := game.hud.inspector_link_buttons()
+	if links.size() == 2:
+		_press_button(links[1])
+		await _frames(hold)
+	var lobby_links: Array = []
+	for b: Button in game.hud.inspector_link_buttons():
+		lobby_links.append(b.text)
+	await _shot("u3-5-lobby-inspector-link")
+	_expect(game.selected_room_id == game.state.base_at(52, 0).id, "the link selected the right-hand lobby")
+	_expect(lobby_links == ["Select Lift Shaft, floors G–1, bays 50–52"], "the lobby links back: %s" % [lobby_links])
+	steps.append({"step": "inspector links", "shaft": shaft_links, "lobby": lobby_links})
+	# 5. L3: the lobby cannot be demolished while the shaft stands in it; the shaft is outlined.
+	game.set_tool(Hud.TOOL_DEMOLISH)
+	_l_hover(_l_cell(46.5, 0))
+	await _frames(hold)
+	var pv5 := _l_preview()
+	await _shot("u3-6-l3-refusal")
+	var h5: String = hash_of.call()
+	await _l_click(_l_cell(46.5, 0))
+	_expect(hash_of.call() == h5, "the refused lobby demolition changes nothing")
+	_expect(not pv5.get("valid", true) and (pv5.get("blockers", []) as Array).has([50, 52, 0]), "refused, shaft outlined: %s" % [pv5])
+	steps.append({"step": "L3 refusal", "preview": pv5, "toast": game.hud.toasts.latest_text()})
+	# 6. Make the bridging shaft a working one: extend it to G-3 with the inspector's buttons (U2
+	# on a shaft inside lobbies), add a lobby section at 58 and offices on floors 1-3 over bays
+	# 53-60. Their staff walk through the shaft span on the lobby floor and queue at its stop.
+	game.set_tool(Hud.TOOL_SELECT)
+	await _l_click(_l_cell(51.5, 1))
+	for i in 2:
+		_press_button(game.hud.lift_buttons["extend_up"])
+		await _frames(4)
+	_expect(bridge.id == game.state.shaft_at(51, 3).id if game.state.shaft_at(51, 3) != null else false, "the bridging shaft now reaches floor 3")
+	_expect(game.build_at("lobby", 58, 0).is_ok(), "lobby section at 58")
+	for f in range(1, 4):
+		_expect(game.build_at("office", 53, f).is_ok(), "office on floor %d over bays 53-60" % f)
+	game.close_all_modals()
+	game.camera.set_zoom_level(1.0)
+	game.camera.zoom = Vector2.ONE
+	game.camera.centre_on(Vector2(53.0 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.2))
+	game.sim.stage_full_occupancy()
+	var span := Vector2i(500, 530) # the bridging shaft's lobby storey, in sim x
+	var near_shaft := func() -> int:
+		var n := 0
+		for p: Person in game.sim.people.values():
+			if p.floor == 0 and p.x >= span.x and p.x <= span.y and p.state in [Person.State.WALKING, Person.State.WAITING]:
+				n += 1
+		return n
+	var found_at := -1
+	for t in 4 * 3600: # forward to the first moment someone is on the shaft's lobby storey
+		game.run_ticks(1)
+		if near_shaft.call() > 0:
+			found_at = game.state.clock.seconds
+			break
+	_expect(found_at >= 0, "people walk across or queue at the shaft inside the lobbies")
+	var in_front := 0
+	var covered_points := 0
+	game.set_speed(SimClock.Speed.NORMAL)
+	for i in (240 if tag == "movie" else 90):
+		await _frames(1)
+		in_front += near_shaft.call()
+		for lp: Vector2i in game.sim.network.lobby_points:
+			if game.state.shaft_at(lp.y / TransportNetwork.X_UNITS_PER_BAY, lp.x) != null:
+				covered_points += 1
+		if i == 6:
+			await _shot("u3-7-people-at-the-shaft")
+	game.set_speed(SimClock.Speed.PAUSED)
+	_expect(covered_points == 0, "no entrance point ever lies under a shaft")
+	game.camera.centre_on(Vector2(26.0 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 0.9))
+	await _frames(hold)
+	await _shot("u3-7b-moved-entrance-cue")
+	steps.append({"step": "people", "first_seen_at_clock": found_at, "near_shaft_frame_samples": in_front, "covered_entrance_samples": covered_points,
+		"lobby_points": Array(game.sim.network.lobby_points).map(func(v: Vector2i) -> Array: return [v.x, v.y]),
+		"layout_lobby_a_covered_section": _u3_layout(lobby_a.id), "layout_lobby_a_first_section": _u3_layout(game.state.base_at(16, 0).id),
+		"layout_bridge_lobbies": [_u3_layout(game.state.base_at(45, 0).id), _u3_layout(game.state.base_at(52, 0).id), _u3_layout(game.state.base_at(58, 0).id)]})
+	# 7. Remove the inner shaft from its shared cell: the lobby goes back to today's drawing; undo.
+	game.camera.set_zoom_level(z)
+	game.camera.zoom = Vector2.ONE * z
+	game.camera.centre_on(Vector2(38.0 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.6))
+	game.set_tool(Hud.TOOL_DEMOLISH)
+	_l_hover(_l_cell(25.5, 0))
+	await _frames(hold)
+	var pv7 := _l_preview()
+	await _l_click(_l_cell(25.5, 0))
+	var gone := game.state.shaft_at(25, 0) == null and game.state.get_room(lobby_a.id) != null
+	game.set_tool(Hud.TOOL_SELECT)
+	_l_hover(_l_cell(34.0, 4))
+	await _frames(hold)
+	await _shot("u3-8-shaft-removed")
+	_expect(gone, "the shaft is removed and the lobby stays")
+	_expect(game.view.lobby_layout(lobby_a.id) == null, "lobby A is drawn as before")
+	_expect(game.state.entrance_point(lobby_a) == TransportNetwork.bay_center_x(22, 6), "its entrance is the centre again")
+	_key(KEY_Z, true)
+	await _frames(hold)
+	await _shot("u3-9-undo-restores-shaft")
+	_expect(game.state.shaft_at(25, 0) != null, "undo restores the shaft")
+	steps.append({"step": "remove and undo", "preview": pv7, "removed_lobby_kept": gone, "undo_restored": game.state.shaft_at(25, 0) != null,
+		"save_format_now": SaveCodec.version_for(game.state)})
+	_write_json("u3-shafts%s.json" % _suffix(), {"zoom": snappedf(z, 0.001), "tower_area": [area.position.x, area.position.y, area.size.x, area.size.y], "steps": steps})
+
+
+func _u3_layout(room_id: int) -> Dictionary:
+	var l := game.view.lobby_layout(room_id)
+	if l == null:
+		return {"classic": true}
+	return {"cover_px": l.cover.map(func(v: Vector2) -> Array: return [v.x, v.y]), "entry_x_px": l.entry_x, "door": l.door}

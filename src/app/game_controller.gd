@@ -913,10 +913,17 @@ func _finish_shaft_drag(screen_pos: Vector2) -> void:
 	var room := state.get_room(_handle_room)
 	var plan := _shaft_plan_at(screen_pos) if room != null else null
 	var room_id := _handle_room
+	var clicked := not _handle_intent # released without deliberate motion
 	_cancel_shaft_drag("")
 	if plan == null:
 		return
 	var name := rules.get_type(room.type_id).display_name
+	if clicked and not plan.changed:
+		# A click on a grip (no drag) changes nothing but opens the shaft, so a short shaft whose
+		# grips cover it at low zoom can still be inspected (and its lobby links reached, U3).
+		selected_room_id = room_id
+		_show_selected_info()
+		return
 	if plan.changed:
 		var result := resize_lift(room_id, plan.bottom, plan.height)
 		if result.is_ok() and plan.partial():
