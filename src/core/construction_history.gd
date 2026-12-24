@@ -20,6 +20,8 @@ class Entry:
 	var before: RoomInstance = null
 	var spent: int = 0
 	var refunded: int = 0
+	## DEMOLISH only: every room removed (a whole connected lobby, or just `room`), sorted by bay.
+	var rooms: Array[RoomInstance] = []
 
 	func _init(p_kind: Kind, p_room: RoomInstance, p_amount: int) -> void:
 		kind = p_kind
@@ -62,7 +64,12 @@ func build(state: TowerState, type_id: String, bay: int, floor_index: int, heigh
 func demolish(state: TowerState, room_id: int) -> ActionResult:
 	var result := state.demolish(room_id)
 	if result.is_ok():
-		_push(Entry.new(Kind.DEMOLISH, result.room.copy(), result.money_delta))
+		var e := Entry.new(Kind.DEMOLISH, result.room.copy(), result.money_delta)
+		for r: RoomInstance in result.rooms:
+			e.rooms.append(r.copy())
+		if e.rooms.is_empty():
+			e.rooms.append(result.room.copy())
+		_push(e)
 	return result
 
 
@@ -87,7 +94,7 @@ func undo(state: TowerState) -> ActionResult:
 		Kind.BUILD:
 			result = state.revert_build(entry.room, entry.amount)
 		Kind.DEMOLISH:
-			result = state.revert_demolish(entry.room, entry.amount)
+			result = state.revert_demolish_group(entry.rooms, entry.amount)
 		_:
 			result = state.apply_resize(entry.room, entry.before, -entry.spent, -entry.refunded)
 	if result.is_ok():
@@ -105,9 +112,15 @@ func redo(state: TowerState) -> ActionResult:
 		Kind.BUILD:
 			result = state.reapply_build(entry.room, entry.amount)
 		Kind.DEMOLISH:
-			var current := state.get_room(entry.room.id)
-			if current == null or not current.equals(entry.room):
-				return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: the room no longer matches.")
+			# Redo removes exactly the recorded rooms: each must still match, and (for a lobby)
+			# the connected group must be exactly those sections again.
+			for r: RoomInstance in entry.rooms:
+				var current := state.get_room(r.id)
+				if current == null or not current.equals(r):
+					return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: the room no longer matches.")
+			var group := state.lobby_group(entry.room.id)
+			if group.size() != entry.rooms.size():
+				return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: the lobby has changed.")
 			result = state.demolish(entry.room.id)
 		_:
 			result = state.apply_resize(entry.before, entry.room, entry.spent, entry.refunded)

@@ -181,6 +181,86 @@ func lobby_group(room_id: int) -> Array[RoomInstance]:
 	return group
 
 
+## "Lobby, bays 0–17 (3 sections)" for a connected lobby (sorted by bay).
+func lobby_title(group: Array[RoomInstance]) -> String:
+	if group.is_empty():
+		return "Lobby"
+	var first := group[0]
+	var last := group[group.size() - 1]
+	var sections := "1 section" if group.size() == 1 else "%d sections" % group.size()
+	return "Lobby, bays %d–%d (%s)" % [first.bay, last.end_bay() - 1, sections]
+
+
+## Everything that would be left unsupported by removing the whole group: rooms resting on any
+## of its cells or hanging below them, sorted by id. (L3: a lift or stairs inside a lobby will
+## also block once U3 lets them share cells; today they cannot overlap a lobby at all.)
+func group_blockers(group: Array[RoomInstance]) -> Array[RoomInstance]:
+	var in_group: Dictionary[int, bool] = {}
+	for r: RoomInstance in group:
+		in_group[r.id] = true
+	var seen: Dictionary[int, bool] = {}
+	var blockers: Array[RoomInstance] = []
+	for r: RoomInstance in group:
+		for other: RoomInstance in _dependents_on_cells(r, _cells_of(r)):
+			if in_group.has(other.id) or seen.has(other.id):
+				continue
+			seen[other.id] = true
+			blockers.append(other)
+	blockers.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool: return a.id < b.id)
+	return blockers
+
+
+## Whole-lobby demolition check (L1): refused as a whole while anything is in the way; else the
+## summed refund, checked against the money limit before anything changes.
+func _check_demolish_lobby(group: Array[RoomInstance]) -> ActionResult:
+	var title := lobby_title(group)
+	var blockers := group_blockers(group)
+	if not blockers.is_empty():
+		var named: PackedStringArray = []
+		var ordered := blockers.duplicate()
+		ordered.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool:
+			return a.floor_index > b.floor_index or (a.floor_index == b.floor_index and a.bay < b.bay))
+		for b: RoomInstance in ordered:
+			if named.size() == 3:
+				named.append("%d more" % (ordered.size() - 3))
+				break
+			named.append("%s on floor %s" % [rules.get_type(b.type_id).display_name, Floors.label(b.floor_index)])
+		var fail := ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE,
+				"Cannot demolish this lobby: %s %s on it or below it. Remove %s first." % [
+					", ".join(named), "is" if blockers.size() == 1 else "are", "it" if blockers.size() == 1 else "them"])
+		fail.blockers = blockers
+		fail.rooms = group.duplicate()
+		return fail
+	var refund := 0
+	for r: RoomInstance in group:
+		refund += rules.refund_for(r.type_id, r.height)
+	var limit := _account_limit(refund, 0, refund)
+	if not limit.is_ok():
+		limit.rooms = group.duplicate()
+		return limit
+	var ok := ActionResult.success("Demolish %s: refund %s" % [title, Money.format(refund)], refund, group[0])
+	ok.rooms = group.duplicate()
+	return ok
+
+
+## Removes already-checked rooms as one change: one layout change, one ledger entry.
+func _demolish_rooms(group: Array[RoomInstance], refund: int, message: String) -> ActionResult:
+	var removed: Array[RoomInstance] = []
+	for r: RoomInstance in group:
+		var current := get_room(r.id)
+		_erase(current)
+		removed.append(current)
+	balance += refund
+	total_refunded += refund
+	_after_mutation(true)
+	for r: RoomInstance in removed:
+		room_removed.emit(r)
+	var result := ActionResult.success(message, refund, removed[0].copy())
+	for r: RoomInstance in removed:
+		result.rooms.append(r.copy())
+	return result
+
+
 ## Structures (other than `room`) whose support storey uses any of the given cells.
 func _dependents_on_cells(room: RoomInstance, cells: Array[Vector2i]) -> Array[RoomInstance]:
 	var result: Array[RoomInstance] = []
@@ -276,6 +356,8 @@ func check_demolish(room_id: int) -> ActionResult:
 	var room := get_room(room_id)
 	if room == null:
 		return ActionResult.failure(ActionResult.Code.NOT_FOUND, "There is no room there to demolish.")
+	if room.type_id == LOBBY_TYPE:
+		return _check_demolish_lobby(lobby_group(room_id))
 	var above := rooms_supported_by(room)
 	if not above.is_empty():
 		return ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE,
@@ -313,6 +395,8 @@ func demolish(room_id: int) -> ActionResult:
 	if not check.is_ok():
 		return check
 	var room := get_room(room_id)
+	if room.type_id == LOBBY_TYPE:
+		return _demolish_rooms(check.rooms, check.money_delta, "Demolished %s. Refund %s." % [lobby_title(check.rooms), Money.format(check.money_delta)])
 	var refund := rules.refund_for(room.type_id, room.height)
 	_erase(room)
 	balance += refund
@@ -344,24 +428,45 @@ func revert_build(room: RoomInstance, cost: int) -> ActionResult:
 
 ## Reverses a demolition exactly: restores the room (same id) and takes back the refund.
 func revert_demolish(room: RoomInstance, refund: int) -> ActionResult:
-	if _rooms.has(room.id):
-		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: room id already in use.")
-	var t := rules.get_type(room.type_id)
-	if t == null or t.width_bays != room.width:
-		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: room definition changed.")
-	var geometry := _check_geometry(room.type_id, room.bay, room.floor_index, room.height)
-	if not geometry.is_ok():
-		return geometry
+	var rooms: Array[RoomInstance] = [room]
+	return revert_demolish_group(rooms, refund)
+
+
+## Reverses a demolition of one room or a whole connected lobby exactly: every room comes back
+## with its id, and the summed refund is taken back. All rooms are validated before any is
+## restored; if one cannot be, nothing changes.
+func revert_demolish_group(rooms: Array[RoomInstance], refund: int) -> ActionResult:
+	if rooms.is_empty():
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: nothing recorded.")
+	for room: RoomInstance in rooms:
+		if _rooms.has(room.id):
+			return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: room id already in use.")
+		var t := rules.get_type(room.type_id)
+		if t == null or t.width_bays != room.width:
+			return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: room definition changed.")
+		# The recorded rooms never overlap each other and stand on the ground or on built space
+		# outside the group, so each can be checked against the tower as it is now.
+		var geometry := _check_geometry(room.type_id, room.bay, room.floor_index, room.height)
+		if not geometry.is_ok():
+			return geometry
 	if balance < refund or total_refunded < refund:
 		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS, "Cannot undo: balance cannot cover the refund.")
-	var restored := room.copy()
-	_insert(restored)
-	_next_id = maxi(_next_id, restored.id + 1)
+	var restored: Array[RoomInstance] = []
+	for room: RoomInstance in rooms:
+		var copy := room.copy()
+		_insert(copy)
+		_next_id = maxi(_next_id, copy.id + 1)
+		restored.append(copy)
 	balance -= refund
 	total_refunded -= refund
 	_after_mutation(true)
-	room_added.emit(restored)
-	return ActionResult.success("Undid demolition of %s (%s refund reversed)." % [t.display_name, Money.format(refund)], -refund, room.copy())
+	for copy: RoomInstance in restored:
+		room_added.emit(copy)
+	var what := lobby_title(rooms) if rooms[0].type_id == LOBBY_TYPE else rules.get_type(rooms[0].type_id).display_name
+	var result := ActionResult.success("Undid demolition of %s (%s refund reversed)." % [what, Money.format(refund)], -refund, rooms[0].copy())
+	for room: RoomInstance in rooms:
+		result.rooms.append(room.copy())
+	return result
 
 
 ## Re-applies an undone build (redo), keeping the original room id so later history stays valid.
