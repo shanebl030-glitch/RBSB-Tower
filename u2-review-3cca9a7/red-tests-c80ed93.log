@@ -1,0 +1,345 @@
+Godot Engine v4.7.2.stable.nixpkgs.ed1daf0bf - https://godotengine.org
+
+  PASS  test_lift_transfers::test_shaft_edits_mid_transfer_stay_consistent (90 checks)
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:9)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Assigned value for constant "TOP" isn't a constant expression.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:9)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "TOP" constant because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:9)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:10)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Assigned value for constant "BOTTOM" isn't a constant expression.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:10)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "BOTTOM" constant because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:10)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:49)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:49)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:54)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:62)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:62)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:73)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:73)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:83)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:83)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:92)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:92)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:96)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "past" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:96)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:105)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:105)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:113)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:113)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:117)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "shorter" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:117)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot include a value of type "null" as "int".
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:125)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot include a value of type "null" as "int".
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:125)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:127)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:135)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:135)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:147)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:147)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:218)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:218)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot pass a value of type "null" as "int".
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:256)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot pass a value of type "null" as "int".
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:260)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot pass a value of type "null" as "int".
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:265)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:276)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/unit/test_shaft_resize.gd:276)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+ERROR: Failed to load script "res://tests/unit/test_shaft_resize.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/run_tests.gd:33)
+  FAIL  test_shaft_resize.gd (script failed to load)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:9 GDScript::reload)
+        - ERROR: Parse Error: Assigned value for constant "TOP" isn't a constant expression. (res://tests/unit/test_shaft_resize.gd:9 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "TOP" constant because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:9 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:10 GDScript::reload)
+        - ERROR: Parse Error: Assigned value for constant "BOTTOM" isn't a constant expression. (res://tests/unit/test_shaft_resize.gd:10 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "BOTTOM" constant because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:10 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:49 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:49 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:54 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:62 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:62 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:73 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:73 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:83 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:83 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:92 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:92 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:96 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "past" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:96 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:105 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:105 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:113 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:113 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:117 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "shorter" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:117 GDScript::reload)
+        - ERROR: Parse Error: Cannot include a value of type "null" as "int". (res://tests/unit/test_shaft_resize.gd:125 GDScript::reload)
+        - ERROR: Parse Error: Cannot include a value of type "null" as "int". (res://tests/unit/test_shaft_resize.gd:125 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:127 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:135 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:135 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:147 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:147 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:218 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:218 GDScript::reload)
+        - ERROR: Parse Error: Cannot pass a value of type "null" as "int". (res://tests/unit/test_shaft_resize.gd:256 GDScript::reload)
+        - ERROR: Parse Error: Cannot pass a value of type "null" as "int". (res://tests/unit/test_shaft_resize.gd:260 GDScript::reload)
+        - ERROR: Parse Error: Cannot pass a value of type "null" as "int". (res://tests/unit/test_shaft_resize.gd:265 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/unit/test_shaft_resize.gd:276 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/unit/test_shaft_resize.gd:276 GDScript::reload)
+        - ERROR: Failed to load script "res://tests/unit/test_shaft_resize.gd" with error "Parse error". (modules/gdscript/gdscript_resource_format.cpp:46 load)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:191)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "top" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:191)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:192)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "bottom" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:192)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:224)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "r" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:224)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:233)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:234)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:266)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:267)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:284)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:285)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:298)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:302)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:303)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:315)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:324)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:332)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:334)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:345)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:359)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "text" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:372)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:375)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:375)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:375)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+SCRIPT ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope.
+          at: GDScript::reload (res://tests/integration/test_shaft_handles.gd:396)
+          GDScript backtrace (most recent call first):
+              [0] _run (res://tests/run_tests.gd:33)
+ERROR: Failed to load script "res://tests/integration/test_shaft_handles.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+   GDScript backtrace (most recent call first):
+       [0] _run (res://tests/run_tests.gd:33)
+  FAIL  test_shaft_handles.gd (script failed to load)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:191 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "top" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:191 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:192 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "bottom" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:192 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:224 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "r" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:224 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:233 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:234 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:266 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:267 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:284 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:285 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:298 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:302 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:303 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:315 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:324 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:332 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:334 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:345 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:359 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "text" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:372 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:375 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:375 GDScript::reload)
+        - ERROR: Parse Error: Cannot infer the type of "plan" variable because the value doesn't have a set type. (res://tests/integration/test_shaft_handles.gd:375 GDScript::reload)
+        - ERROR: Parse Error: Identifier "ShaftResizePlan" not declared in the current scope. (res://tests/integration/test_shaft_handles.gd:396 GDScript::reload)
+        - ERROR: Failed to load script "res://tests/integration/test_shaft_handles.gd" with error "Parse error". (modules/gdscript/gdscript_resource_format.cpp:46 load)
+
+RESULT: 1 passed, 2 failed, 0 skipped, 90 checks, 1.7s
