@@ -32,6 +32,10 @@ var room: RoomInstance = null
 var spent: int = 0
 var refunded: int = 0
 var previous: RoomInstance = null
+## Connected-lobby demolition (slice L): every section the action removes (or would remove), sorted
+## by bay, and on refusal every structure in the way, sorted by id.
+var rooms: Array[RoomInstance] = []
+var blockers: Array[RoomInstance] = []
 
 
 static func success(p_message: String, p_delta: int = 0, p_room: RoomInstance = null) -> ActionResult:

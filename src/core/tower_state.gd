@@ -147,6 +147,40 @@ func rooms_supported_by(room: RoomInstance) -> Array[RoomInstance]:
 	return _dependents_on_cells(room, _cells_of(room))
 
 
+# --- connected lobbies (slice L, owner decisions L1–L3, PR #3 8028307342) --------------------------
+
+const LOBBY_TYPE := "lobby"
+
+
+## The connected lobby containing `room_id`: every lobby section on its floor joined end to end
+## with it (each section's end bay is the next one's first bay), sorted by bay. Derived from the
+## rooms on every call, so it never needs saving, does not depend on build order, and a bridge
+## or its undo joins or splits groups by itself. Any other room is its own group; an unknown id
+## gives an empty group.
+func lobby_group(room_id: int) -> Array[RoomInstance]:
+	var group: Array[RoomInstance] = []
+	var room := get_room(room_id)
+	if room == null:
+		return group
+	if room.type_id != LOBBY_TYPE:
+		group.append(room)
+		return group
+	var first := room
+	while true:
+		var left := room_at(first.bay - 1, first.floor_index)
+		if left == null or left.type_id != LOBBY_TYPE or left.floor_index != room.floor_index or left.end_bay() != first.bay:
+			break
+		first = left
+	var r := first
+	while r != null:
+		group.append(r)
+		var right := room_at(r.end_bay(), r.floor_index)
+		if right == null or right.type_id != LOBBY_TYPE or right.floor_index != room.floor_index or right.bay != r.end_bay():
+			break
+		r = right
+	return group
+
+
 ## Structures (other than `room`) whose support storey uses any of the given cells.
 func _dependents_on_cells(room: RoomInstance, cells: Array[Vector2i]) -> Array[RoomInstance]:
 	var result: Array[RoomInstance] = []
