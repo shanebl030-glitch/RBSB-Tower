@@ -1,0 +1,159 @@
+Godot Engine v4.7.2.stable.nixpkgs.ed1daf0bf - https://godotengine.org
+
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+Unicode parsing error, some characters were replaced with � (U+FFFD): Unexpected NUL character
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+          at: test_a_basement_under_a_shared_cell_does_not_block_removing_the_shaft (res://tests/unit/test_u3_layers.gd:261)
+          GDScript backtrace (most recent call first):
+              [0] test_a_basement_under_a_shared_cell_does_not_block_removing_the_shaft (res://tests/unit/test_u3_layers.gd:261)
+              [1] _run (res://tests/run_tests.gd:57)
+  FAIL  test_u3_layers::test_a_basement_under_a_shared_cell_does_not_block_removing_the_shaft
+        - build lift at 3/0: Space is occupied by Lobby.
+        - engine reported ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'. (res://tests/unit/test_u3_layers.gd:261 test_a_basement_under_a_shared_cell_does_not_block_removing_the_shaft)
+  FAIL  test_u3_layers::test_a_covered_centre_moves_to_the_middle_of_the_nearest_free_two_bay_run
+        - build lift at 2/0: Space is occupied by Lobby.
+        - lift at bay 2: entrance span (expected Vector2i(0, 2), got Vector2i(0, 6))
+        - lift at bay 2: entrance point (expected 10, got 30)
+        - build lift at 1/0: Space is occupied by Lobby.
+        - lift at bay 1: entrance span (expected Vector2i(4, 2), got Vector2i(0, 6))
+        - lift at bay 1: entrance point (expected 50, got 30)
+        - build lift at 3/0: Space is occupied by Lobby.
+        - lift at bay 3: entrance span (expected Vector2i(0, 3), got Vector2i(0, 6))
+        - lift at bay 3: entrance point (expected 15, got 30)
+  FAIL  test_u3_layers::test_a_format_7_or_older_file_with_a_shared_cell_is_refused_even_resealed
+        - build lift at 2/0: Space is occupied by Lobby.
+        - format 7 with a shaft in a lobby is refused
+        - format 7: a layout reason: 
+        - format 6 with a shaft in a lobby is refused
+        - format 6: a layout reason: 
+  FAIL  test_u3_layers::test_a_fully_covered_section_is_allowed_while_its_lobby_keeps_another_entrance
+        - build lift at 0/0: Space is occupied by Lobby.
+        - build lift at 3/0: Space is occupied by Lobby.
+        - the second shaft covering the rest of the section is allowed
+        - the covered section has no entrance (expected Vector2i(0, 0), got Vector2i(0, 6))
+        - and contributes no point (expected -1, got 30)
+        - only the open section is an entrance (expected Array[Vector2i]([Vector2i(0, 90)]), got Array[Vector2i]([Vector2i(0, 30), Vector2i(0, 90)]))
+  FAIL  test_u3_layers::test_a_lift_can_stand_anywhere_inside_a_lobby_with_both_ids_and_prices_kept
+        - build lift at 0/0: Space is occupied by Lobby.
+        - build lift at 1/0: Space is occupied by Lobby.
+        - build lift at 3/0: Space is occupied by Lobby.
+        - build lift at 4/0: Space is occupied by Lobby.
+        - build lift at 6/0: Space is occupied by Lobby.
+        - build lift at 9/0: Space is occupied by Lobby.
+  FAIL  test_u3_layers::test_a_loaded_layout_must_keep_every_lobby_entrance
+        - build lift at 0/0: Space is occupied by Lobby.
+        - with the entrance reason: The save file contains an invalid room layout: Space is occupied by Lobby.
+  FAIL  test_u3_layers::test_a_lobby_can_be_laid_over_a_shaft_u3a
+        - build lobby at 18/0: Space is occupied by Lift Shaft.
+        - a lobby section is laid over the shaft
+  FAIL  test_u3_layers::test_a_placement_that_would_leave_a_lobby_without_an_entrance_is_refused_u3e
+        - build lift at 0/0: Space is occupied by Lobby.
+        - a shaft walling off the lobby: refusal code (Space is occupied by Lobby.) (expected 13, got 4)
+        - the reason names the lobby: Space is occupied by Lobby.
+        - the check agrees with the build (expected 13, got 4)
+        - extending a shaft down into the last entrance: refusal code (Space is occupied by Lobby.) (expected 13, got 4)
+        - a lobby laid over two shafts: refusal code (Space is occupied by Lift Shaft.) (expected 13, got 4)
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+          at: test_a_room_on_a_shaft_top_still_blocks_shortening_and_removal (res://tests/unit/test_u3_layers.gd:279)
+          GDScript backtrace (most recent call first):
+              [0] test_a_room_on_a_shaft_top_still_blocks_shortening_and_removal (res://tests/unit/test_u3_layers.gd:279)
+              [1] _run (res://tests/run_tests.gd:57)
+  FAIL  test_u3_layers::test_a_room_on_a_shaft_top_still_blocks_shortening_and_removal
+        - build lift at 3/0: Space is occupied by Lobby.
+        - build stairs at 3/4: Unsupported: every bay below Stairs must already be built.
+        - engine reported ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'. (res://tests/unit/test_u3_layers.gd:279 test_a_room_on_a_shaft_top_still_blocks_shortening_and_removal)
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+          at: test_a_shaft_across_two_sections_of_one_lobby_lists_that_lobby_once (res://tests/unit/test_u3_layers.gd:231)
+          GDScript backtrace (most recent call first):
+              [0] test_a_shaft_across_two_sections_of_one_lobby_lists_that_lobby_once (res://tests/unit/test_u3_layers.gd:231)
+              [1] _run (res://tests/run_tests.gd:57)
+  FAIL  test_u3_layers::test_a_shaft_across_two_sections_of_one_lobby_lists_that_lobby_once
+        - build lift at 4/0: Space is occupied by Lobby.
+        - engine reported ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'. (res://tests/unit/test_u3_layers.gd:231 test_a_shaft_across_two_sections_of_one_lobby_lists_that_lobby_once)
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+          at: test_a_shaft_lists_every_lobby_it_stands_in_and_a_lobby_lists_its_shafts (res://tests/unit/test_u3_layers.gd:215)
+          GDScript backtrace (most recent call first):
+              [0] test_a_shaft_lists_every_lobby_it_stands_in_and_a_lobby_lists_its_shafts (res://tests/unit/test_u3_layers.gd:215)
+              [1] _run (res://tests/run_tests.gd:57)
+  FAIL  test_u3_layers::test_a_shaft_lists_every_lobby_it_stands_in_and_a_lobby_lists_its_shafts
+        - build lift at 5/0: Space is occupied by Lobby.
+        - build lift at 1/0: Space is occupied by Lobby.
+        - engine reported ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'. (res://tests/unit/test_u3_layers.gd:215 test_a_shaft_lists_every_lobby_it_stands_in_and_a_lobby_lists_its_shafts)
+  PASS  test_u3_layers::test_a_shaft_never_supports_itself_when_resized (6 checks)
+  FAIL  test_u3_layers::test_an_uncovered_section_keeps_exactly_todays_centre_point
+        - build lift at 9/0: Space is occupied by Lobby.
+        - the other section's free run beside the shaft (expected Vector2i(6, 3), got Vector2i(6, 6))
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+          at: test_integrity_catches_stale_and_missing_layer_cells (res://tests/unit/test_u3_layers.gd:311)
+          GDScript backtrace (most recent call first):
+              [0] test_integrity_catches_stale_and_missing_layer_cells (res://tests/unit/test_u3_layers.gd:311)
+              [1] _run (res://tests/run_tests.gd:57)
+  FAIL  test_u3_layers::test_integrity_catches_stale_and_missing_layer_cells
+        - build lift at 3/0: Space is occupied by Lobby.
+        - a missing shaft cell is reported
+        - engine reported ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'. (res://tests/unit/test_u3_layers.gd:311 test_integrity_catches_stale_and_missing_layer_cells)
+  FAIL  test_u3_layers::test_live_trips_follow_an_entrance_through_adding_resizing_and_removing_a_shaft
+        - a shaft inside the busy lobby: Space is occupied by Lobby.
+  FAIL  test_u3_layers::test_loading_does_not_depend_on_room_order_in_the_file
+        - build lift at 0/0: Space is occupied by Lobby.
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+          at: test_lobby_demolition_is_refused_from_every_section_while_a_shaft_stands_in_it_l3 (res://tests/unit/test_u3_layers.gd:247)
+          GDScript backtrace (most recent call first):
+              [0] test_lobby_demolition_is_refused_from_every_section_while_a_shaft_stands_in_it_l3 (res://tests/unit/test_u3_layers.gd:247)
+              [1] _run (res://tests/run_tests.gd:57)
+  FAIL  test_u3_layers::test_lobby_demolition_is_refused_from_every_section_while_a_shaft_stands_in_it_l3
+        - build lift at 4/0: Space is occupied by Lobby.
+        - demolishing from bay 0 is refused
+        - demolishing from bay 0: refusal code (Demolished Lobby, bays 0–11 (2 sections). Refund $25,000.) (expected 8, got 0)
+        - demolishing from bay 0: nothing changed (expected "{\"balance\":49950000,\"clock_seconds\":25200,\"next_room_id\":3,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,\"id\":1,\"type\":\"lobby\"},{\"bay\":6,\"floor\":0,\"id\":2,\"type\":\"lobby\"}],\"total_expenses\":0,\"total_income\":0,\"total_refunded\":0,\"total_spent\":50000}", got "{\"balance\":49975000,\"clock_seconds\":25200,\"next_room_id\":3,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[],\"total_expenses\":0,\"total_income\":0,\"total_refunded\":25000,\"total_spent\":50000}")
+        - engine reported ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'. (res://tests/unit/test_u3_layers.gd:247 test_lobby_demolition_is_refused_from_every_section_while_a_shaft_stands_in_it_l3)
+  FAIL  test_u3_layers::test_only_a_lift_over_a_lobby_may_share_cells
+        - build lift at 3/0: Space is occupied by Lobby.
+        - an office through a shaft is refused
+        - an office through a shaft: refusal code (Built Office Suite for $90,000.) (expected 4, got 0)
+        - an office through a shaft: nothing changed (expected "{\"balance\":49807000,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,\"id\":1,\"type\":\"lobby\"},{\"bay\":6,\"floor\":0,\"id\":2,\"type\":\"lobby\"},{\"bay\":20,\"floor\":0,\"id\":3,\"type\":\"cafe\"},{\"bay\":40,\"floor\":0,\"height\":4,\"id\":4,\"type\":\"lift\"}],\"total_expenses\":0,\"total_income\":0,\"total_refunded\":0,\"total_spent\":193000}", got "{\"balance\":49717000,\"clock_seconds\":25200,\"next_room_id\":6,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,\"id\":1,\"type\":\"lobby\"},{\"bay\":6,\"floor\":0,\"id\":2,\"type\":\"lobby\"},{\"bay\":20,\"floor\":0,\"id\":3,\"type\":\"cafe\"},{\"bay\":40,\"floor\":0,\"height\":4,\"id\":4,\"type\":\"lift\"},{\"bay\":0,\"floor\":1,\"id\":5,\"type\":\"office\"}],\"total_expenses\":0,\"total_income\":0,\"total_refunded\":0,\"total_spent\":283000}")
+  FAIL  test_u3_layers::test_saves_on_every_tick_with_a_shaft_in_a_lobby_carry_on_identically
+        - shaft inside the lobby
+  FAIL  test_u3_layers::test_shaft_layer_changes_never_touch_the_lobby_layer
+        - extend down into the lobby (3 free bays stay)
+  FAIL  test_u3_layers::test_the_entrance_rule_holds_for_the_resulting_groups_of_undo_and_redo
+        - shafts cover the left section
+        - undoing the open neighbour is refused
+        - undoing the open neighbour: refusal code (Undid construction of Lobby ($25,000 returned).) (expected 13, got 0)
+        - undoing the open neighbour: nothing changed (expected "{\"balance\":49950000,\"clock_seconds\":25200,\"next_room_id\":3,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,\"id\":1,\"type\":\"lobby\"},{\"bay\":6,\"floor\":0,\"id\":2,\"type\":\"lobby\"}],\"total_expenses\":0,\"total_income\":0,\"total_refunded\":0,\"total_spent\":50000}", got "{\"balance\":49975000,\"clock_seconds\":25200,\"next_room_id\":3,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,\"id\":1,\"type\":\"lobby\"}],\"total_expenses\":0,\"total_income\":0,\"total_refunded\":0,\"total_spent\":25000}")
+        - the undo entry stays (expected 2, got 1)
+        - redoing a lobby over the shafts: refusal code (Space is occupied by Lift Shaft.) (expected 13, got 4)
+        - restoring the lobby under the shafts: refusal code (Space is occupied by Lift Shaft.) (expected 13, got 4)
+SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'.
+          at: test_the_writer_uses_format_8_only_while_a_shaft_stands_in_a_lobby (res://tests/unit/test_u3_layers.gd:350)
+          GDScript backtrace (most recent call first):
+              [0] test_the_writer_uses_format_8_only_while_a_shaft_stands_in_a_lobby (res://tests/unit/test_u3_layers.gd:350)
+              [1] _run (res://tests/run_tests.gd:57)
+  FAIL  test_u3_layers::test_the_writer_uses_format_8_only_while_a_shaft_stands_in_a_lobby
+        - build lift at 2/0: Space is occupied by Lobby.
+        - a shaft in a lobby: format 8 (expected 8, got 7)
+        - the file's own format is reported (expected 8, got -1)
+        - engine reported ERROR: Invalid access to property or key 'id' on a base object of type 'Nil'. (res://tests/unit/test_u3_layers.gd:350 test_the_writer_uses_format_8_only_while_a_shaft_stands_in_a_lobby)
+  PASS  test_u3_layers::test_towers_without_shared_cells_keep_exactly_their_old_entrance_points (3 checks)
+  FAIL  test_u3_saves::test_a_failed_copy_or_write_leaves_the_slot_untouched
+        - interior shaft
+        - the save is refused when the copy fails
+        - with a clear reason: 
+        - interior shaft
+        - interior shaft
+        - the retry reuses the identical copy instead of adding one (expected 1, got 0)
+  FAIL  test_u3_saves::test_slot_reuse_and_8_7_8_cycles_keep_every_copy_and_name_the_newest
+        - interior shaft
+        - interior shaft
+        - two copies: [] (expected 2, got 0)
+  FAIL  test_u3_saves::test_the_first_format_8_save_keeps_a_verified_copy_of_the_older_save
+        - interior shaft
+        - the slot is format 8 now (expected 8, got 7)
+        - the copy has its own numbered name: 
+        - byte for byte the older save (expected PackedByteArray(123, 10, 9, 34, 99, 104, 101, 99, 107, 115, 117, 109, 34, 58, 32, 34, 48, 53, 97, 99, 101, 52, 54, 97, 100, 100, 54, 98, 53, 54, 102, 100, 102, 56, 57, 55, 57, 51, 55, 52, 55, 57, 57, 55, 55, 48, 97, 99, 56, 99, 51, 53, 55, 49, 98, 97, 101, 99, 51, 50, 53, 100, 56, 48, 52, 52, 54, 51, 50, 97, 50, 52, 51, 50, 99, 97, 52, 102, 98, 55, 34, 44, 10, 9, 34, 102, 111, 114, 109, 97, 116, 34, 58, 32, 34, 114, 98, 115, 98, 45, 116, 111, 119, 101, 114, 45, 115, 97, 118, 101, 34, 44, 10, 9, 34, 103, 97, 109, 101, 95, 118, 101, 114, 115, 105, 111, 110, 34, 58, 32, 34, 48, 46, 50, 46, 48, 45, 100, 101, 118, 34, 44, 10, 9, 34, 115, 97, 118, 101, 100, 95, 97, 116, 95, 117, 110, 105, 120, 34, 58, 32, 49, 55, 57, 56, 49, 51, 57, 57, 56, 51, 44, 10, 9, 34, 115, 99, 104, 101, 109, 97, 95, 118, 101, 114, 115, 105, 111, 110, 34, 58, 32, 55, 44, 10, 9, 34, 115, 116, 97, 116, 101, 34, 58, 32, 123, 10, 9, 9, 34, 98, 97, 108, 97, 110, 99, 101, 34, 58, 32, 52, 57, 56, 57, 57, 48, 48, 48, 44, 10, 9, 9, 34, 99, 108, 111, 99, 107, 95, 115, 101, 99, 111, 110, 100, 115, 34, 58, 32, 50, 53, 50, 48, 48, 44, 10, 9, 9, 34, 110, 101, 120, 116, 95, 114, 111, 111, 109, 95, 105, 100, 34, 58, 32, 51, 44, 10, 9, 9, 34, 112, 108, 111, 116, 34, 58, 32, 123, 10, 9, 9, 9, 34, 98, 97, 115, 101, 109, 101, 110, 116, 95, 102, 108, 111, 111, 114, 115, 34, 58, 32, 51, 44, 10, 9, 9, 9, 34, 102, 108, 111, 111, 114, 115, 34, 58, 32, 51, 48, 44, 10, 9, 9, 9, 34, 119, 105, 100, 116, 104, 95, 98, 97, 121, 115, 34, 58, 32, 54, 52, 10, 9, 9, 125, 44, 10, 9, 9, 34, 114, 111, 111, 109, 115, 34, 58, 32, 91, 10, 9, 9, 9, 123, 10, 9, 9, 9, 9, 34, 98, 97, 121, 34, 58, 32, 48, 44, 10, 9, 9, 9, 9, 34, 102, 108, 111, 111, 114, 34, 58, 32, 48, 44, 10, 9, 9, 9, 9, 34, 105, 100, 34, 58, 32, 49, 44, 10, 9, 9, 9, 9, 34, 116, 121, 112, 101, 34, 58, 32, 34, 108, 111, 98, 98, 121, 34, 10, 9, 9, 9, 125, 44, 10, 9, 9, 9, 123, 10, 9, 9, 9, 9, 34, 98, 97, 121, 34, 58, 32, 52, 48, 44, 10, 9, 9, 9, 9, 34, 102, 108, 111, 111, 114, 34, 58, 32, 48, 44, 10, 9, 9, 9, 9, 34, 104, 101, 105, 103, 104, 116, 34, 58, 32, 51, 44, 10, 9, 9, 9, 9, 34, 105, 100, 34, 58, 32, 50, 44, 10, 9, 9, 9, 9, 34, 116, 121, 112, 101, 34, 58, 32, 34, 108, 105, 102, 116, 34, 10, 9, 9, 9, 125, 10, 9, 9, 93, 44, 10, 9, 9, 34, 116, 111, 116, 97, 108, 95, 101, 120, 112, 101, 110, 115, 101, 115, 34, 58, 32, 48, 44, 10, 9, 9, 34, 116, 111, 116, 97, 108, 95, 105, 110, 99, 111, 109, 101, 34, 58, 32, 48, 44, 10, 9, 9, 34, 116, 111, 116, 97, 108, 95, 114, 101, 102, 117, 110, 100, 101, 100, 34, 58, 32, 48, 44, 10, 9, 9, 34, 116, 111, 116, 97, 108, 95, 115, 112, 101, 110, 116, 34, 58, 32, 49, 48, 49, 48, 48, 48, 10, 9, 125, 10, 125), got PackedByteArray())
+        - and it still loads
+        - interior shaft
+        - no further copy while the slot stays format 8 (expected 1, got 0)
+
+RESULT: 2 passed, 24 failed, 0 skipped, 297 checks, 3.8s

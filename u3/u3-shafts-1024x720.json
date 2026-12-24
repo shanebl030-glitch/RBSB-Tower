@@ -1,0 +1,170 @@
+{
+	"steps": [
+		{
+			"entrance_span": [
+				22,
+				2
+			],
+			"entrance_x": 230,
+			"old_centre_x": 250,
+			"preview": {
+				"blockers": [],
+				"target_bays": [
+					0,
+					-1
+				],
+				"tip": "Lift Shaft  B1–G (2 floors)  -$64,000\nBalance after: $5,269,000\nPress and drag up or down to choose the floors.",
+				"valid": true
+			},
+			"shaft": [
+				24,
+				-1,
+				2
+			],
+			"step": "shaft inside lobby"
+		},
+		{
+			"preview": {
+				"blockers": [],
+				"target_bays": [
+					0,
+					-1
+				],
+				"tip": "This would block every entrance of Lobby, bays 45–50 (1 section): leave 2 free bays.",
+				"valid": false
+			},
+			"step": "U3-E refusal",
+			"toast": "This would block every entrance of Lobby, bays 45–50 (1 section): leave 2 free bays.",
+			"unchanged": true
+		},
+		{
+			"lobby": [
+				"Select Lift Shaft, floors G–1, bays 50–52"
+			],
+			"shaft": [
+				"Select Lobby, bays 45–50 (1 section)",
+				"Select Lobby, bays 52–57 (1 section)"
+			],
+			"step": "inspector links"
+		},
+		{
+			"preview": {
+				"blockers": [
+					[
+						50,
+						52,
+						0
+					]
+				],
+				"target_bays": [
+					45,
+					50
+				],
+				"tip": "Cannot demolish this lobby: Lift Shaft on floor G is on it, in it or below it. Remove it first.",
+				"valid": false
+			},
+			"step": "L3 refusal",
+			"toast": "Cannot demolish this lobby: Lift Shaft on floor G is on it, in it or below it. Remove it first."
+		},
+		{
+			"covered_entrance_samples": 0,
+			"first_seen_at_clock": 27120,
+			"layout_bridge_lobbies": [
+				{
+					"cover_px": [
+						[
+							160.0,
+							192.0
+						]
+					],
+					"door": true,
+					"entry_x_px": 96.0
+				},
+				{
+					"cover_px": [
+						[
+							0.0,
+							32.0
+						]
+					],
+					"door": true,
+					"entry_x_px": 96.0
+				},
+				{
+					"cover_px": [],
+					"door": false,
+					"entry_x_px": 96.0
+				}
+			],
+			"layout_lobby_a_covered_section": {
+				"cover_px": [
+					[
+						64.0,
+						160.0
+					]
+				],
+				"door": false,
+				"entry_x_px": 32.0
+			},
+			"layout_lobby_a_first_section": {
+				"cover_px": [],
+				"door": true,
+				"entry_x_px": 96.0
+			},
+			"lobby_points": [
+				[
+					0,
+					190
+				],
+				[
+					0,
+					230
+				],
+				[
+					0,
+					340
+				],
+				[
+					0,
+					400
+				],
+				[
+					0,
+					480
+				],
+				[
+					0,
+					550
+				],
+				[
+					0,
+					610
+				]
+			],
+			"near_shaft_frame_samples": 16,
+			"step": "people"
+		},
+		{
+			"preview": {
+				"blockers": [],
+				"target_bays": [
+					24,
+					26
+				],
+				"tip": "Demolish Lift Shaft: refund $32,000",
+				"valid": true
+			},
+			"removed_lobby_kept": true,
+			"save_format_now": 8,
+			"step": "remove and undo",
+			"undo_restored": true
+		}
+	],
+	"tower_area": [
+		0.0,
+		60.0,
+		744.0,
+		592.0
+	],
+	"zoom": 0.465
+}
