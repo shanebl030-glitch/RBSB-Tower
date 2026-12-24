@@ -64,6 +64,16 @@ input ──► GameController ──► ConstructionHistory ──► TowerStat
   the camera's `view_source` returns the remaining tower area, and clamping, Home and zoom without a cursor
   are computed for it. `CameraController.position` keeps Camera2D's meaning (world point at the window
   centre), so screen↔world conversion is the canvas transform.
+- **Connected lobbies (slice L):** `TowerState.lobby_group(id)` derives the connected lobby from
+  the rooms (sections joined end to end on one floor, sorted by bay); nothing extra is stored.
+  `check_demolish`/`demolish` treat a lobby as its whole group: `group_blockers` collects every
+  room resting on or hanging from any section, a refusal returns them in `ActionResult.blockers`,
+  and success removes every section in one layout change with the summed refund
+  (`ActionResult.rooms`). `ConstructionHistory` stores all sections in one DEMOLISH entry;
+  `revert_demolish_group` validates every section before restoring any. Presentation reads the
+  same group for the hover/demolish preview (`PlacementPreview.show_target(..., blockers)`) and
+  the inspector; `TowerView` gives each lobby `RoomVisual` its join flags (`RoomArt.JOIN_*`) and
+  redraws neighbours when a section is added or removed.
 - **Lift-shaft handles (U2):** `ShaftResizePlan` (core, read-only) plans a drag of one shaft end:
   the largest span `TowerState.check_resize` allows towards the requested floor, its price,
   the first blocked floor, a plain reason and the blocking room. `ShaftHandles` (presentation)

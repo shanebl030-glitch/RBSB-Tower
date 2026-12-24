@@ -23,6 +23,7 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
 
 ## Format and safety
 
+- Connected lobbies (slice L) are derived from the saved rooms and add nothing to the file; schema 7 is unchanged and every older save groups its touching lobby sections on load.
 - UTF-8 JSON with `format`, `schema_version` (currently **7**), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the

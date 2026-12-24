@@ -434,3 +434,19 @@ GPU measurements on Shano's laptop remain a separate gate.
   - bridge build, split on undo, and independent components;
   - rejections leave the simulation, ledger and history identical.
 
+### 11.8 Implementation notes (slice L)
+- **Grouping:** `TowerState.lobby_group`, derived on every call. There is no schema change and
+  no migration, and the real v0.1.0 save groups correctly.
+- **Refund:** the sum of each section's existing refund, checked against the money limit before
+  anything changes.
+- **History:** one DEMOLISH entry records every section. Undo validates all of them first; redo
+  requires exactly the same sections to still form the lobby.
+- **Blockers:** anything whose support uses a cell of any section, above or below, named by type
+  and floor (up to three, then "n more"). In the preview they get an amber hatch, a dashed
+  outline and a warning mark.
+- **L3 today:** lifts and stairs cannot share lobby cells, so they cannot be inside a lobby. The
+  named refusal for an overlapping shaft is part of U3's acceptance, together with the layer
+  model in §11.4.
+- **Drawing:** joined sides have no end wall. The first section is the entrance; the following
+  sections are the lounge variant.
+

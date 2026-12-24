@@ -2438,7 +2438,7 @@ func _l_lobbies() -> void:
 	_place_label(label)
 	var steps: Array = []
 	var hash_of := func() -> String: return SaveCodec.encode(game.state, 1, game.sim).sha256_text()
-	var hold := 24
+	var hold := 75 if tag == "movie" else 24 # slower in the recorded clip so each step can be read
 	# 1. Merge: a section at 57, a separate one at 45, then a bridge at 51.
 	game.set_tool("lobby")
 	for bay: int in [57, 45]:

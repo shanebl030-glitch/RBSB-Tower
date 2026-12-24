@@ -7,7 +7,36 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
-### U2: lift-shaft end handles with an honest preview (Shano's R4; awaiting James's review)
+### L: connected lobbies and whole-lobby demolition (Shano's 8026795012, L1–L3 approved 8028307342; awaiting James's review)
+- Lobby sections built end to end form **one connected lobby**, whatever the order or direction
+  they were built in. A section between two lobbies joins them, undoing it splits them again,
+  and a gap or any other room keeps lobbies apart. Each section still costs one section's price.
+- **Demolishing any section targets the whole connected lobby (L1).** It is one action with the
+  exact summed refund and one undo/redo step. Undo restores every section with its original id.
+- It is **refused as a whole** while anything stands on, or is dug below, any part of the lobby.
+  The preview outlines every blocker, and the tip and toast name them ("Cannot demolish this
+  lobby: Office Suite on floor 1 is on it or below it. Remove it first."). A refusal changes
+  nothing: money, rooms, people and history stay as they were. A refund that would pass the
+  money limit is refused before any change.
+- L3: a lift or stairs cannot stand inside a lobby today (one room per cell). The explicit
+  refusal for an overlapping shaft arrives with U3, which is where overlap becomes possible.
+  Lobby demolition never removes or resizes a shaft or stairs beside it.
+- The inspector shows one lobby from any section: span, number of sections, total cost and
+  refund, blockers, and a "Demolish this lobby" button. The Select hover outlines the whole lobby.
+- The lobby build preview says which lobby a section joins, or that it bridges two.
+- **Seamless joins:** no end walls between sections. The first section is the entrance (door,
+  feature wall, reception); the sections after it continue the hall as a lounge (original art).
+- **No save-schema change:** groups are derived from the rooms, so old saves group by themselves.
+  This is tested with the real v0.1.0 save, whose two touching lobbies sit under one office.
+- Tests: 12 core and 7 scene tests, written first and failing on the old behaviour. They cover
+  every build order, bridges, gaps, refusal from every section for blockers over either end or
+  the middle and across sections (multi-storey, basement below), the money limit, undo when
+  the space was reused, the old save, and a busy lobby removed while people walk through it.
+  In that case nobody is lost or duplicated, everyone re-routes, and saves replay exactly.
+- QA `l-lobbies`: real input at 1024×720, 1600×900, 2560×1600 and 3840×2160 (software
+  renderer), with a pixel probe at each join and a before/after against the pre-L build.
+
+### U2: lift-shaft end handles with an honest preview (Shano's R4; cleared by James 8028010396)
 - In the Select tool, the selected lift (or the lift under the cursor) shows grips at its top and
   bottom ends. Dragging one previews, before release, exactly what will happen:
   - added floors in green, removed floors in amber;
