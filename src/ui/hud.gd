@@ -63,9 +63,14 @@ var _population_label: Label
 var _dirty_label: Label
 var _info_title: Label
 var _info_body: Label
-## Live figures of the selected room (people, the lift's car). Below every control, so a line
-## that grows or shrinks while time runs never moves a button under a held pointer.
+## Live figures of the selected room (people, the lift's car), straight under the details and
+## above every control. Its height is fixed per room type (room for the longest text each line
+## can take, measured in the panel's own font and width), so figures that change while time runs
+## never move a button under a held pointer.
 var _info_live: Label
+var _info_live_box: MarginContainer
+## The room type the live block is currently sized for ("" = none).
+var _live_sized_for: String = ""
 ## The links currently shown ([text, room id] pairs): an unchanged refresh keeps the buttons.
 var _link_specs: Array[Array] = []
 var _info_demolish: Button
@@ -385,6 +390,19 @@ func _build_info_panel(parent: Control) -> void:
 	_info_body.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
 	_info_body.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 	col.add_child(_info_body)
+	_info_live = UiTheme.label("")
+	_info_live.name = "InfoLive"
+	_info_live.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info_live.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
+	_info_live.add_theme_color_override("font_color", UiTheme.TEXT)
+	_info_live.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_info_live.visible = false
+	_info_live_box = MarginContainer.new()
+	_info_live_box.name = "InfoLiveBox"
+	_info_live_box.add_theme_constant_override("margin_top", 8)
+	_info_live_box.visible = false
+	_info_live_box.add_child(_info_live)
+	col.add_child(_info_live_box)
 	# U3 links to related structures, straight under the description so they are visible as the
 	# inspector opens (above the lift buttons and their reasons).
 	_links = VBoxContainer.new()
@@ -419,13 +437,6 @@ func _build_info_panel(parent: Control) -> void:
 	_lift_reasons.visible = false
 	col.add_child(_lift_reasons)
 	col.add_child(_info_demolish)
-	_info_live = UiTheme.label("")
-	_info_live.name = "InfoLive"
-	_info_live.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info_live.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
-	_info_live.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
-	_info_live.visible = false
-	col.add_child(_info_live)
 
 
 func _build_overlays() -> void:
@@ -453,7 +464,7 @@ func update_money(state: TowerState) -> void:
 
 ## The inspector's current text (for tests and QA).
 func info_text() -> String:
-	return _info_body.text + ("\n\n" + _info_live.text if _info_live.visible else "")
+	return _info_body.text + ("\n\n" + _info_live.text if _info_live_box.visible and _info_live.visible else "")
 
 
 func info_title_text() -> String:
@@ -517,12 +528,42 @@ func set_active_tool(tool_id: String) -> void:
 				t.description, Money.format(t.cost), t.width_bays, t.floor_rule_text(), Money.format(rules.refund_for(t.id))], false)
 
 
+## Sizes the live block for rooms of type `t`: as many lines as the longest text of each line
+## slot wraps to at the block's width, and never more (RoomStatus.live_line_choices). Hidden for
+## types without live figures. Only re-measured when the type changes.
+func _size_live_block(t: RoomType) -> void:
+	# The details label shares the column and is always laid out (the live label may not be yet).
+	var width := maxf(_info_body.size.x, _info_live.custom_minimum_size.x)
+	var key := "%s@%d" % [t.id, roundi(width)]
+	if key == _live_sized_for:
+		return
+	_live_sized_for = key
+	var font := _info_live.get_theme_font("font")
+	var font_size := _info_live.get_theme_font_size("font_size")
+	var line_h := font.get_height(font_size)
+	var lines := 0
+	for choices: PackedStringArray in RoomStatus.live_line_choices(t):
+		var most := 1
+		for c: String in choices:
+			var h := font.get_multiline_string_size(c, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, -1,
+					TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE).y
+			most = maxi(most, roundi(h / line_h))
+		lines += most
+	_info_live.visible = lines > 0
+	_info_live_box.visible = lines > 0
+	_info_live.max_lines_visible = lines if lines > 0 else -1
+	var spacing := _info_live.get_theme_constant("line_spacing")
+	_info_live.custom_minimum_size.y = lines * line_h + maxi(lines - 1, 0) * spacing if lines > 0 else 0.0
+
+
 func show_info(title: String, body: String, demolish_button: bool) -> void:
 	_set_info_text(title, body, demolish_button)
 	_set_links([])
 	_lift_row.visible = false
 	_lift_reasons.visible = false
 	_info_live.visible = false
+	_info_live_box.visible = false
+	_live_sized_for = ""
 
 
 ## Title, details and demolish button only. Room inspectors refresh through this a few times a
@@ -617,9 +658,9 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 		body += "\n" + " · ".join(money)
 	_set_info_text(t.display_name, body, true)
 	_set_links(_links_for(state, room))
+	_size_live_block(t)
 	if _info_live.text != live:
 		_info_live.text = live
-	_info_live.visible = live != ""
 	_info_demolish.disabled = not check.is_ok()
 	_info_demolish.text = "Demolish this lobby" if room.type_id == TowerState.LOBBY_TYPE \
 			else ("Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower())
@@ -666,6 +707,15 @@ func _show_lift_buttons(state: TowerState, room: RoomInstance) -> void:
 ## The visible refusal reasons under the lift buttons ("" when none are shown).
 func lift_reason_text() -> String:
 	return _lift_reasons.text if _lift_reasons.visible else ""
+
+
+## The live status block of the inspector, and its current text (tests and QA).
+func live_label() -> Label:
+	return _info_live
+
+
+func live_text() -> String:
+	return _info_live.text if _info_live.is_visible_in_tree() else ""
 
 
 func lift_reason_label() -> Label:

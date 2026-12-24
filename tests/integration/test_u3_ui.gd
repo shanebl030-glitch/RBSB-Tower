@@ -569,3 +569,86 @@ func test_a_grip_on_a_shaft_in_lobbies_still_says_which_lobbies_12_5() -> void:
 	var tip := game.hud.cursor_tip_text()
 	check(tip.contains("Drag to extend or shorten the shaft at this end."), "the grip hint: %s" % tip)
 	check(tip.contains("Lift Shaft, floors G–2 (inside Lobby, bays 45–50 and Lobby, bays 52–57)"), "and the shaft's lobbies: %s" % tip)
+
+
+# --- Shano: live status above the buttons, in a fixed-height block ------------------------------
+
+func test_lift_live_status_sits_above_the_buttons_and_never_moves_them() -> void:
+	var t := await _u3_tower()
+	await _set_window(Vector2i(1024, 720))
+	var bridge: RoomInstance = t["bridge"]
+	# Give the bridging shaft passengers: offices on floors 1-2 over a widened right-hand lobby.
+	for spec: Array in [["lobby", 58, 0], ["office", 53, 1]]:
+		var built := game.build_at(spec[0], spec[1], spec[2])
+		check(built.is_ok(), "%s at %d, floor %d for the bridging shaft: %s" % [spec[0], spec[1], spec[2], built.message])
+	game.sim.stage_full_occupancy()
+	game.run_ticks(8 * 3600 - game.state.clock.seconds if game.state.clock.seconds < 8 * 3600 else 0)
+	await _select_by_click(51.5, 1)
+	check_eq(game.selected_room_id, bridge.id, "the bridging shaft is selected")
+	var live := game.hud.live_label()
+	var links := game.hud.inspector_link_buttons()
+	check(live.is_visible_in_tree() and links.size() == 2, "live block and links are shown")
+	if links.size() != 2:
+		return
+	await wait_frames(2)
+	check(live.get_global_rect().end.y <= links[0].get_global_rect().position.y + 0.5, "the live status is above the links: %s / %s" % [live.get_global_rect(), links[0].get_global_rect()])
+	var clip: Control = live.get_parent()
+	while clip != null and not clip is ScrollContainer:
+		clip = clip.get_parent() as Control
+	if clip != null:
+		check(clip.get_global_rect().encloses(live.get_global_rect()), "the live status is visible without scrolling at 1024×720")
+	var link_y := links[1].get_global_rect().position.y
+	var lift_y: float = game.hud.lift_buttons["extend_up"].get_global_rect().position.y
+	var demolish_y := game.hud.info_demolish_button().get_global_rect().position.y
+	var texts: Dictionary[String, bool] = {}
+	var moved := 0
+	var over := 0
+	for i in 120: # two game minutes per refresh: the car moves, doors open and close, queues change
+		game.run_ticks(120)
+		game._show_selected_info()
+		await wait_frames(1)
+		texts[game.hud.live_text()] = true
+		if absf(links[1].get_global_rect().position.y - link_y) > 0.5 \
+				or absf(game.hud.lift_buttons["extend_up"].get_global_rect().position.y - lift_y) > 0.5 \
+				or absf(game.hud.info_demolish_button().get_global_rect().position.y - demolish_y) > 0.5:
+			moved += 1
+		if live.get_line_count() > live.max_lines_visible:
+			over += 1
+	check(texts.size() >= 3, "the live text really changed (%d different texts)" % texts.size())
+	check_eq(moved, 0, "no button moved while the live text changed")
+	check_eq(over, 0, "the live text always fit its reserved lines")
+	check(game.hud.inspector_link_buttons().size() == 2 and game.hud.inspector_link_buttons()[1] == links[1], "the same link buttons throughout")
+
+
+func test_room_live_status_fits_its_reserved_block_in_every_state() -> void:
+	await _u3_tower()
+	await _set_window(Vector2i(1024, 720))
+	game.sim.stage_full_occupancy()
+	var office := game.state.base_at(20, 1)
+	var cafe := game.state.base_at(10, 0)
+	for r: RoomInstance in [office, cafe]:
+		game.selected_room_id = r.id
+		game._show_selected_info()
+		await wait_frames(2)
+		var live := game.hud.live_label()
+		var reserved := live.size.y
+		check(live.max_lines_visible > 0, "%s reserves live lines" % r.type_id)
+		for i in 40:
+			game.run_ticks(900)
+			game._show_selected_info()
+			await wait_frames(1)
+			check(live.get_line_count() <= live.max_lines_visible, "%s: %d lines fit %d: %s" % [r.type_id, live.get_line_count(), live.max_lines_visible, live.text])
+			check(absf(live.size.y - reserved) < 0.5, "%s: the block keeps its height (%.1f, first %.1f, %d lines: %s)" % [r.type_id, live.size.y, reserved, live.get_line_count(), live.text.replace("\n", " | ")])
+	# The longest texts a room can show (cut off, unreachable) fit too.
+	game.selected_room_id = office.id
+	game._show_selected_info()
+	await wait_frames(1)
+	var worst := "\n".join(RoomStatus.longest_lines(game.rules.get_type("office")))
+	game.hud.live_label().text = worst
+	await wait_frames(1)
+	check(game.hud.live_label().get_line_count() <= game.hud.live_label().max_lines_visible, "the longest office text fits: %d of %d" % [game.hud.live_label().get_line_count(), game.hud.live_label().max_lines_visible])
+	# A lobby has no live figures: no block.
+	game.selected_room_id = game.state.base_at(33, 0).id
+	game._show_selected_info()
+	await wait_frames(1)
+	check(not game.hud.live_label().visible, "a lobby has no live block")

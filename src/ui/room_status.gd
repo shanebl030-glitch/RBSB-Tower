@@ -56,6 +56,46 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 	return "\n".join(lines)
 
 
+## The possible texts of each line `describe` can show for a room of type `t`, at their longest
+## (largest numbers, longest wording): one entry per line slot, each listing the alternatives.
+## The inspector reserves room for the widest choice in every slot, so the live block keeps one
+## height while its figures change. Keep in step with `describe`.
+static func live_line_choices(t: RoomType) -> Array[PackedStringArray]:
+	var slots: Array[PackedStringArray] = []
+	if t.is_lift():
+		slots.append(PackedStringArray(["Car between floors B10 and B10, going down, doors closing.",
+				"Car at floor 29, going down, doors closing."]))
+		slots.append(PackedStringArray(["Aboard: 999 of 999 · Waiting: 9999"]))
+	elif t.is_stairs():
+		slots.append(PackedStringArray(["People on these stairs: 9999"]))
+	elif t.occupants > 0 or t.capacity > 0:
+		slots.append(PackedStringArray(["Inside now: 9999"]))
+		if t.occupants > 0:
+			slots.append(PackedStringArray([
+				"Let, but cut off since day 9999, 23:59: the tenants leave if nobody can reach it for a whole day.",
+				"Let: rent is paid at midnight.",
+				"Vacant: a tenant moves in at about day 9999, 23:59.",
+				"Vacant: no tenant will move in until it can be reached from a ground-floor lobby."]))
+			slots.append(PackedStringArray(["Residents at home: 9999 of 9999", "Staff at work: 9999 of 9999"]))
+		if t.capacity > 0:
+			slots.append(PackedStringArray(["Visitors here now: 9999 · Served today: 99999 ($999,999,999)"]))
+		# People are only ever cut off from rooms they live, work or visit in.
+		slots.append(PackedStringArray(["Nobody can reach this room: connect its floor to a ground-floor lobby with stairs or a lift."]))
+	return slots
+
+
+## The longest alternative of every slot (tests).
+static func longest_lines(t: RoomType) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for choices: PackedStringArray in live_line_choices(t):
+		var best := ""
+		for c: String in choices:
+			if c.length() > best.length():
+				best = c
+		out.append(best)
+	return out
+
+
 ## "Let", "Vacant: a tenant moves in at about 10:40", or why nobody will.
 static func _occupancy(sim: TowerSim, room: RoomInstance) -> String:
 	if sim.is_let(room.id):

@@ -835,8 +835,10 @@ still waits for James's clearance of §12.15.
   and refused format 8 cleanly, leaving the file untouched.
 
 - **After James's QA 8045486728:** (1) live inspector refreshes kept hiding and rebuilding the
-  link and lift buttons, which cancelled a held press. They now keep unchanged controls, and the
-  live figures sit below every control. Tests use real pointer events held across a refresh.
+  link and lift buttons, which cancelled a held press. They now keep unchanged controls. The
+  live figures sit above the controls (Shano chose this over placing them below) in a fixed-height
+  block sized from `RoomStatus.live_line_choices` (the longest text of every line, measured at the
+  column width), so they never move a button. Tests use real pointer events held across a refresh.
   (2) The §12.4 tip and the blocker outline for refused placement were missing, and both are now
   wired: `_check_geometry` reports every occupant in `ActionResult.blockers`, and the message is
   unchanged. The §12.5 Select-hover tip was also missing and is added, on the shaft and on its

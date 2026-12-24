@@ -27,8 +27,10 @@ released, and these entries describe work in progress.
   shaft whose grips cover it at low zoom can still be inspected.
 - **Fixes after James's QA (8045486728):** the inspector no longer hides and rebuilds its link
   and lift buttons on its live refresh (4 times a second), which swallowed a click held across a
-  refresh. Unchanged links keep their buttons, and the live figures moved to their own line under
-  every control so nothing above a button changes height while time runs. The build preview now
+  refresh. Unchanged links keep their buttons. The live figures (people, the lift's car) sit
+  straight under the details, above the links and buttons (Shano's choice), in a block whose
+  height is fixed per room type: room for the longest text each line can take, measured in the
+  panel's own font and width. Changing figures therefore never move a button. The build preview now
   gives the approved §12.4 feedback: "Inside Lobby, bays a–b. The lobby is unchanged." (both
   lobbies for a shaft across two), "Around Lift Shaft, … The shaft is unchanged." for a lobby laid
   around a shaft, and for a refused placement every structure in the way is outlined in amber and

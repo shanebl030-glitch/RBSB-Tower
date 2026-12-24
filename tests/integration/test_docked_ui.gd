@@ -190,7 +190,10 @@ func test_a_tall_inspector_scrolls_inside_its_column() -> void:
 	# selected room cannot replace this synthetic 30-line text while the frames run (that race
 	# made this test flaky in James's U1 rerun). The scroll behaviour is what is under test.
 	game.selected_room_id = -1
-	game.hud.show_room_info(game.state, lift, "Live line\n".repeat(30))
+	game.hud.show_room_info(game.state, lift)
+	# The live block has a fixed height since U3 (Shano: live status above the buttons), so the
+	# synthetic 30 lines go in the details text, which is not capped.
+	game.hud._set_info_text("Lift Shaft", "Live line\n".repeat(30), true)
 	await wait_frames(4)
 	check(game.hud.info_text().count("Live line") == 30, "the synthetic inspector text is still shown")
 	var column := game.hud.right_column.get_global_rect().grow(0.5)
