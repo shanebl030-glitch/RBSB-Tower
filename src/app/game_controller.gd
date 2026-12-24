@@ -836,7 +836,11 @@ func _update_shaft_plan(screen_pos: Vector2) -> void:
 	view.shaft_handles.show_for(_handle_room, _handle_end)
 	view.shaft_handles.queue_redraw()
 	view.preview.hide_preview()
-	hud.show_cursor_tip(screen_pos, plan.summary(rules.get_type(room.type_id).display_name), plan.changed)
+	# Keep the tip off the shaft's column so the previewed floors stay visible.
+	var x0 := camera.world_to_screen(Vector2(room.bay * WorldGrid.BAY_W, 0)).x
+	var x1 := camera.world_to_screen(Vector2(room.end_bay() * WorldGrid.BAY_W, 0)).x
+	var column := Rect2(x0 - 6.0, 0.0, x1 - x0 + 12.0, get_viewport().get_visible_rect().size.y)
+	hud.show_cursor_tip(screen_pos, plan.summary(rules.get_type(room.type_id).display_name), plan.changed, column)
 
 
 func _finish_shaft_drag(screen_pos: Vector2) -> void:

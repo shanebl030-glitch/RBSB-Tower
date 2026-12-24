@@ -110,6 +110,8 @@ func _run() -> void:
 			await _u1_ui()
 		"u1-zoom-pan":
 			await _u1_zoom_pan()
+		"u2-handles":
+			await _u2_handles()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -2166,4 +2168,182 @@ func _u1_zoom_pan() -> void:
 	label.queue_free()
 	_write_json("u1-zoom-pan%s.json" % _suffix(), {"results": results,
 		"note": "grabbed_point_error 0 = the pan was kept; distance_from_erased_view 0 = the whole pan was undone. Real input via Input.parse_input_event."})
+
+
+# --- U2: lift-shaft end handles through real input ----------------------------------------------
+
+## Holds a handle drag of the lift's `end` towards the middle of `floor_index` (real pointer
+## events, a few frames per floor). Returns the pointer position; the button is still down.
+func _u2_hold_drag(lift_id: int, end: int, floor_index: int) -> Vector2:
+	var from := game.shaft_handles.handle_screen_rect(end).get_center()
+	var to := Vector2(from.x, game.camera.world_to_screen(Vector2(0, -(floor_index + 0.5) * WorldGrid.FLOOR_H)).y)
+	_u1_mouse(from, from, MOUSE_BUTTON_LEFT, null, 0)
+	await _frames(6)
+	_expect(game.shaft_handles.room_id == lift_id, "handles shown for lift %d before the press" % lift_id)
+	_u1_mouse(from, from, MOUSE_BUTTON_LEFT, true, MOUSE_BUTTON_MASK_LEFT)
+	await _frames(2)
+	var at := from
+	var steps := 24
+	for i in steps:
+		var next := from.lerp(to, float(i + 1) / float(steps))
+		_u1_mouse(next, at, MOUSE_BUTTON_LEFT, null, MOUSE_BUTTON_MASK_LEFT)
+		at = next
+		await _frames(1)
+	await _frames(8)
+	return at
+
+
+func _u2_release(at: Vector2) -> void:
+	_u1_mouse(at, at, MOUSE_BUTTON_LEFT, false, 0)
+	await _frames(10)
+
+
+func _u2_plan_dict(plan: ShaftResizePlan) -> Dictionary:
+	if plan == null:
+		return {}
+	return {"requested_floor": plan.requested_floor, "span": [plan.bottom, plan.top()], "changed": plan.changed,
+		"money_delta": plan.money_delta, "blocked_floor": plan.blocked_floor if plan.partial() else null,
+		"reason": plan.reason, "blocker_id": plan.blocker_id, "added": plan.added_floors(), "removed": plan.removed_floors()}
+
+
+func _u2_car(lift_id: int) -> Dictionary:
+	var car: LiftCar = game.sim.cars.get(lift_id)
+	if car == null:
+		return {}
+	return {"instance": car.get_instance_id(), "passengers": car.passengers.duplicate(), "crossing": car.crossing,
+		"step": car.step, "door": car.door, "floor": snappedf(car.floor_position(), 0.0001), "span": [car.bottom, car.top]}
+
+
+## U2 evidence: the demo people tower (lift at bays 28-30, floors G-6). Drags the lift's handles
+## through real input: a free extension, a blocked one (office over the shaft), a partial one (not
+## enough money), into the basement, a shortening, and one while people ride and a transfer is in
+## progress. Each step records the preview while the button is held, then the result; undo is
+## checked to restore the exact state. Writes u2-handles.json and stills.
+func _u2_handles() -> void:
+	game.rules.starting_balance = 7_000_000
+	if await _new_game_paused() < 0:
+		return
+	var label := _provisional_label("U2 review: lift-shaft end handles · software renderer, not a GPU measurement")
+	_expect(DemoTowers.people_tower(game.build_at) == "", "demo tower builds")
+	game.close_all_modals()
+	game.history.clear()
+	var lift := game.state.room_at(28, 0)
+	var area := game.hud.world_rect()
+	var z := clampf(area.size.y / (WorldGrid.FLOOR_H * 13.0), 0.3, 1.0)
+	game.camera.set_zoom_level(z)
+	game.camera.zoom = Vector2.ONE * z
+	game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 4.0))
+	game.set_tool(Hud.TOOL_SELECT)
+	await _frames(10)
+	_place_label(label)
+	var steps: Array = []
+	var hash_of := func() -> String: return SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	# Hover shows the handles; click the shaft to select it.
+	var mid := game.camera.world_to_screen(Vector2(29.5 * WorldGrid.BAY_W, -3.5 * WorldGrid.FLOOR_H))
+	_u1_mouse(mid, mid, MOUSE_BUTTON_LEFT, null, 0)
+	await _frames(6)
+	_expect(game.shaft_handles.room_id == lift.id, "hovering the lift shows its handles")
+	await _shot("u2-hover-handles")
+	_u1_mouse(mid, mid, MOUSE_BUTTON_LEFT, true, MOUSE_BUTTON_MASK_LEFT)
+	_u1_mouse(mid, mid, MOUSE_BUTTON_LEFT, false, 0)
+	await _frames(6)
+	_expect(game.selected_room_id == lift.id, "clicking the lift selects it")
+	await _shot("u2-selected")
+	var cases: Array = [
+		["extend-up", ShaftResizePlan.End.TOP, 8, func() -> void: pass],
+		["blocked", ShaftResizePlan.End.TOP, 9, func() -> void:
+			game.build_at("office", 24, 7)
+			game.history.clear()],
+		["partial", ShaftResizePlan.End.TOP, 10, func() -> void:
+			game.state.balance = 2 * 12000 + 500],
+		["extend-down", ShaftResizePlan.End.BOTTOM, -2, func() -> void: pass],
+		["shorten-top", ShaftResizePlan.End.TOP, 3, func() -> void: pass],
+	]
+	for c: Array in cases:
+		var name: String = c[0]
+		# Each case starts from the plain demo tower, with the camera framing the shaft.
+		while game.history.can_undo():
+			game.undo()
+		var blocker := game.state.room_at(24, 7)
+		if blocker != null:
+			game.demolish_room(blocker.id)
+			game.history.clear()
+		game.state.balance = maxi(game.state.balance, 7_000_000)
+		(c[3] as Callable).call()
+		game.hud.toasts.clear() # undo/redo between cases is QA-only; start each still clean
+		var focus := -1.0 if name == "extend-down" else 6.0
+		game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * focus))
+		game.selected_room_id = lift.id
+		game.set_tool(Hud.TOOL_SELECT)
+		await _frames(8)
+		var before: String = hash_of.call()
+		var balance := game.state.balance
+		var at: Vector2 = await _u2_hold_drag(lift.id, c[1], c[2])
+		var plan := game.shaft_handles.plan
+		var tip := game.hud.cursor_tip_text()
+		var held_hash: String = hash_of.call()
+		await _shot("u2-%s-preview" % name)
+		await _u2_release(at)
+		var room := game.state.get_room(lift.id)
+		var step := {"case": name, "preview": _u2_plan_dict(plan), "tip": tip, "unchanged_while_held": held_hash == before,
+			"result_span": [room.floor_index, room.top_floor()], "money_change": game.state.balance - balance,
+			"toast": game.hud.toasts.latest_text(), "inspector_reasons": game.hud.lift_reason_text()}
+		_expect(plan != null, "%s: a preview while the button is held" % name)
+		_expect(held_hash == before, "%s: nothing changes while the handle is held" % name)
+		if plan != null:
+			_expect([room.floor_index, room.top_floor()] == [plan.bottom, plan.top()], "%s: release applies the previewed span" % name)
+			_expect(game.state.balance - balance == (plan.money_delta if plan.changed else 0), "%s: money changes by the previewed amount" % name)
+		await _shot("u2-%s-result" % name)
+		if plan != null and plan.changed:
+			game.undo()
+			await _frames(2)
+			step["undo_restores_exactly"] = hash_of.call() == before
+			_expect(step["undo_restores_exactly"], "%s: one undo restores the exact state" % name)
+			game.redo()
+			await _frames(2)
+		steps.append(step)
+	# Live: people riding, a transfer in progress, the clock running at 1×.
+	while game.history.can_undo():
+		game.undo()
+	var b2 := game.state.room_at(24, 7)
+	if b2 != null:
+		game.demolish_room(b2.id)
+	game.history.clear()
+	game.state.balance = 7_000_000
+	game.sim.stage_full_occupancy()
+	var car: LiftCar = game.sim.cars[lift.id]
+	var found := false
+	for i in 4 * 3600:
+		if car.step > 0 and car.crossing > 0 and car.passengers.size() >= 1:
+			found = true
+			break
+		game.run_ticks(1)
+	_expect(found, "live: a transfer in progress with riders aboard")
+	game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 5.0))
+	game.selected_room_id = lift.id
+	game.hud.toasts.clear()
+	await _frames(6)
+	var car_before := _u2_car(lift.id)
+	var live_at: Vector2 = await _u2_hold_drag(lift.id, ShaftResizePlan.End.TOP, 8)
+	await _shot("u2-live-preview")
+	# Release exactly at the transfer tick recorded above (the game is paused while dragging).
+	var car_mid := _u2_car(lift.id)
+	await _u2_release(live_at)
+	game.sim.ensure_synced()
+	var car_after := _u2_car(lift.id)
+	var consistent: Variant = TowerSim.from_snapshot(game.state, game.sim.snapshot())
+	var kept: bool = car_after.get("instance") == car_before.get("instance") and car_after.get("passengers") == car_mid.get("passengers") \
+			and car_after.get("crossing") == car_mid.get("crossing") and car_after.get("step") == car_mid.get("step")
+	_expect(game.state.get_room(lift.id).top_floor() == 8, "live: extended to floor 8")
+	_expect(kept, "live: same car, riders, crossing and transfer step kept")
+	_expect(consistent is TowerSim, "live: simulation passes save validation after the resize")
+	game.set_speed(SimClock.Speed.NORMAL)
+	await _frames(150)
+	game.set_speed(SimClock.Speed.PAUSED)
+	await _shot("u2-live-after")
+	_write_json("u2-handles%s.json" % _suffix(), {"zoom": snappedf(z, 0.001), "tower_area": [area.position.x, area.position.y, area.size.x, area.size.y],
+		"steps": steps, "live": {"car_before_drag": car_before, "car_at_release": car_mid, "car_after": car_after, "kept": kept,
+		"consistent": consistent is TowerSim},
+		"note": "Real input via Input.parse_input_event; preview read while the button was held. Software renderer (llvmpipe/Xvfb)."})
+	label.queue_free()
 

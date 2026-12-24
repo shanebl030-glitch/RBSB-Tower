@@ -291,6 +291,10 @@ func test_a_partial_extension_is_obvious_before_release_and_commits_the_legal_pa
 	var tip := game.hud.cursor_tip_text()
 	check(tip.contains("G–8") and tip.contains("stops at"), "tip shows the reachable span and that it stops: %s" % tip)
 	check(tip.contains("Not enough money"), "tip gives the reason: %s" % tip)
+	var x0 := game.camera.world_to_screen(Vector2(28 * WorldGrid.BAY_W, 0)).x
+	var x1 := game.camera.world_to_screen(Vector2(31 * WorldGrid.BAY_W, 0)).x
+	var tip_rect := game.hud._tip.get_global_rect()
+	check(tip_rect.end.x <= x0 or tip_rect.position.x >= x1, "the tip stays off the shaft column, so the blocked floor stays visible")
 	_mouse_button(at, false)
 	await wait_frames(2)
 	check_eq(game.state.get_room(lift_id).top_floor(), 8, "the legal part is committed")

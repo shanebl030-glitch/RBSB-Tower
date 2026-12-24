@@ -568,28 +568,33 @@ func lift_reason_label() -> Label:
 	return _lift_reasons
 
 
-func show_cursor_tip(screen_pos: Vector2, text: String, ok: bool) -> void:
+## `avoid`: a screen area the tip must not cover when it can help it (U2: the lift shaft column
+## being resized, so the floors previewed in it stay visible).
+func show_cursor_tip(screen_pos: Vector2, text: String, ok: bool, avoid: Rect2 = Rect2()) -> void:
 	_tip_label.text = text
 	_tip_label.add_theme_color_override("font_color", UiTheme.TEXT if ok else UiTheme.NEGATIVE)
 	_tip.visible = true
 	_tip.reset_size()
-	_tip.global_position = _tip_position(screen_pos, _tip.size)
+	_tip.global_position = _tip_position(screen_pos, _tip.size, avoid)
 
 
 ## Places the cursor tip beside the cursor without covering the info panel (whose instructions
 ## must stay readable) and without leaving the screen: below-right of the cursor first, then
 ## below-left, then beside the panel on the cursor's side.
-func _tip_position(cursor: Vector2, tip_size: Vector2) -> Vector2:
+func _tip_position(cursor: Vector2, tip_size: Vector2, avoid: Rect2 = Rect2()) -> Vector2:
 	const GAP := Vector2(18, 20)
 	const MARGIN := 6.0
 	var vp := get_viewport_rect().size
 	var blocked := Rect2()
 	if info_panel != null and info_panel.is_visible_in_tree():
 		blocked = info_panel.get_global_rect().grow(MARGIN)
-	var candidates: Array[Vector2] = [
-		cursor + GAP,
-		Vector2(cursor.x - GAP.x - tip_size.x, cursor.y + GAP.y),
-	]
+	var candidates: Array[Vector2] = []
+	if avoid.has_area():
+		var y := cursor.y - tip_size.y * 0.5
+		candidates.append(Vector2(avoid.end.x + GAP.x, y))
+		candidates.append(Vector2(avoid.position.x - GAP.x - tip_size.x, y))
+	candidates.append(cursor + GAP)
+	candidates.append(Vector2(cursor.x - GAP.x - tip_size.x, cursor.y + GAP.y))
 	if blocked.has_area():
 		candidates.append(Vector2(blocked.position.x - tip_size.x, cursor.y + GAP.y))
 	var fallback := Vector2.ZERO
@@ -599,7 +604,8 @@ func _tip_position(cursor: Vector2, tip_size: Vector2) -> Vector2:
 		p.y = clampf(p.y, MARGIN, maxf(MARGIN, vp.y - tip_size.y - MARGIN))
 		if i == 0:
 			fallback = p
-		if not blocked.has_area() or not Rect2(p, tip_size).intersects(blocked):
+		var r := Rect2(p, tip_size)
+		if (not blocked.has_area() or not r.intersects(blocked)) and (not avoid.has_area() or not r.intersects(avoid)):
 			return p
 	return fallback
 

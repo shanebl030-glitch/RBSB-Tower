@@ -29,6 +29,8 @@ var blocked_floor: int = NO_FLOOR
 var reason: String = ""
 ## Room standing in the way of an extension, for highlighting (-1: none).
 var blocker_id: int = -1
+## True when the drag points outwards (more floors), false when it points inwards.
+var extending: bool = false
 
 
 static func make(state: TowerState, p_room_id: int, p_end: End, target_floor: int) -> ShaftResizePlan:
@@ -49,6 +51,7 @@ static func make(state: TowerState, p_room_id: int, p_end: End, target_floor: in
 		return plan
 	var dir := 1 if target_floor > from else -1
 	var extending := (dir > 0) == (p_end == End.TOP)
+	plan.extending = extending
 	for k in range(1, absi(target_floor - from) + 1):
 		var new_end := from + k * dir
 		var b := room.floor_index if p_end == End.TOP else new_end
@@ -149,5 +152,5 @@ func summary(display_name: String) -> String:
 		if changed:
 			lines.append("stops at floor %s · floor %s: %s" % [Floors.label(reached), Floors.label(blocked_floor), reason])
 		else:
-			lines.append("Floor %s: %s" % [Floors.label(blocked_floor), reason])
+			lines.append("Cannot %s: %s" % ["extend" if extending else "shorten", reason])
 	return "\n".join(lines)
