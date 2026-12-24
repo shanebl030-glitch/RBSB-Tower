@@ -38,7 +38,8 @@ class LobbyLayout:
 const ACCENTS: Array[Color] = [Color("e8a33d"), Color("3cb4a4"), Color("d9654f"), Color("6c8ed8"), Color("9fbf5a"), Color("c77dba")]
 
 
-static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomNumberGenerator, joins: int = 0) -> void:
+static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomNumberGenerator, joins: int = 0,
+		layout: LobbyLayout = null) -> void:
 	# Transport structures span several storeys and have their own artwork (no glass shell).
 	match type_id:
 		"lift":
@@ -49,7 +50,10 @@ static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomN
 			return
 	match type_id:
 		"lobby":
-			_lobby(ci, size, rng, joins)
+			if layout != null:
+				_lobby_shared(ci, size, rng, layout)
+			else:
+				_lobby(ci, size, rng, joins)
 		"cafe":
 			_cafe(ci, size, rng)
 		"office":
@@ -61,10 +65,14 @@ static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomN
 	_shell(ci, size, joins)
 
 
-static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value: int, t: float, joins: int = 0) -> void:
+static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value: int, t: float, joins: int = 0,
+		layout: LobbyLayout = null) -> void:
 	match type_id:
 		"lobby":
-			_lobby_anim(ci, size, seed_value, t, joins)
+			if layout != null:
+				_lobby_shared_anim(ci, size, seed_value, t, joins, layout)
+			else:
+				_lobby_anim(ci, size, seed_value, t, joins)
 		"cafe":
 			_cafe_anim(ci, size, seed_value, t)
 		"office":
@@ -230,6 +238,105 @@ static func _lobby_lounge(ci: Object, s: Vector2, rng: RandomNumberGenerator) ->
 	_plant(ci, Vector2(s.x * 0.44, FLOOR_Y), 40, rng, Color("3b3f46"))
 	_plant(ci, Vector2(s.x * 0.9, FLOOR_Y), 44, rng, Color("3b3f46"))
 	_ceiling_lights(ci, s, 64, Color("ffe2a8"), 0.16, true)
+
+
+## A lobby section of a connected lobby that has a lift shaft standing in it (U3). The same stone
+## hall, but furnished only outside the shaft spans (the shaft is drawn in front of them), with
+## the way in marked where people really arrive and leave: the revolving door on the group's
+## first entrance, and a glazed entry with a sign on every other one. Original artwork.
+static func _lobby_shared(ci: Object, s: Vector2, rng: RandomNumberGenerator, l: LobbyLayout) -> void:
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("e2d6c1"), Color("c9b89b"))
+	var y := CEIL + 14.0
+	while y < FLOOR_Y - 4:
+		ci.draw_line(Vector2(0, y), Vector2(s.x, y), Color(0.55, 0.45, 0.32, 0.12), 1.0)
+		y += 14.0
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 3, s.x, 3), Color("50555e"), Color("3a3e45"))
+	_ceiling_lights(ci, s, 64, Color("ffe2a8"), 0.16, true)
+	if l.entry_x >= 0.0:
+		if l.door:
+			_revolving_door(ci, l.entry_x)
+		else:
+			_entry_cue(ci, l.entry_x)
+	# Furniture in the free stretches, clear of the shaft spans and of the entrance.
+	for span: Vector2 in _free_spans(s, l):
+		var a := span.x + 6.0
+		var b := span.y - 6.0
+		if b - a < 22.0:
+			continue
+		_plant(ci, Vector2(a + 8.0, FLOOR_Y), 36.0, rng, Color("3b3f46"))
+		if b - a >= 70.0:
+			var bx := (a + b) * 0.5 + 6.0
+			ci.draw_rect(Rect2(bx - 16, FLOOR_Y - 13, 32, 5), Color("2f3338"))
+			ci.draw_rect(Rect2(bx - 14, FLOOR_Y - 8, 2, 8), Color("2f3338"))
+			ci.draw_rect(Rect2(bx + 12, FLOOR_Y - 8, 2, 8), Color("2f3338"))
+			ci.draw_rect(Rect2(bx - 16, FLOOR_Y - 14, 32, 1), Color("d8a24a"))
+
+
+## Stretches of the section with no shaft and no entrance (local x from, x to).
+static func _free_spans(s: Vector2, l: LobbyLayout) -> Array[Vector2]:
+	var blocked: Array[Vector2] = l.cover.duplicate()
+	if l.entry_x >= 0.0:
+		blocked.append(Vector2(l.entry_x - 26.0, l.entry_x + 26.0))
+	blocked.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	var out: Array[Vector2] = []
+	var x := 0.0
+	for blk: Vector2 in blocked:
+		if blk.x > x:
+			out.append(Vector2(x, blk.x))
+		x = maxf(x, blk.y)
+	if x < s.x:
+		out.append(Vector2(x, s.x))
+	return out
+
+
+## Glazed revolving door (drum, canopy, floor ring) centred at x; wings are animated.
+static func _revolving_door(ci: Object, cx: float) -> void:
+	var drum := Rect2(cx - 20, FLOOR_Y - 60, 40, 60)
+	ci.draw_rect(drum, Color(0.7, 0.86, 0.95, 0.28))
+	ci.draw_line(Vector2(drum.position.x, drum.position.y), Vector2(drum.position.x, FLOOR_Y), Color("8a939d"), 2.0)
+	ci.draw_line(Vector2(drum.end.x, drum.position.y), Vector2(drum.end.x, FLOOR_Y), Color("8a939d"), 2.0)
+	Paint.box(ci, Rect2(drum.position.x - 5, drum.position.y - 7, drum.size.x + 10, 8), Color("2a3038"), 3)
+	ci.draw_rect(Rect2(drum.position.x - 3, drum.position.y - 3, drum.size.x + 6, 1), Color("d8a24a"))
+	ci.draw_rect(Rect2(drum.position.x - 4, FLOOR_Y - 2, drum.size.x + 8, 2), Color("8a939d"))
+	ci.draw_line(Vector2(cx, drum.position.y), Vector2(cx, FLOOR_Y), Color("5b636c"), 1.5)
+	ci.draw_rect(Rect2(cx - 13, FLOOR_Y - 1.5, 26, 1.5), Color("2f3338"))
+
+
+## A second way in: a framed glazed doorway with a lit sign above it (an arrow through a door
+## outline, original pictogram) and an entrance mat, centred at x.
+static func _entry_cue(ci: Object, cx: float) -> void:
+	var door := Rect2(cx - 14, FLOOR_Y - 52, 28, 52)
+	Paint.box(ci, door.grow(2), Color("2f3338"), 1)
+	ci.draw_rect(door, Color(0.72, 0.87, 0.96, 0.55))
+	ci.draw_line(Vector2(cx, door.position.y), Vector2(cx, FLOOR_Y), Color("5b636c"), 1.5)
+	ci.draw_rect(Rect2(cx - 5, FLOOR_Y - 28, 2, 6), Color("8a939d"))
+	ci.draw_rect(Rect2(cx + 3, FLOOR_Y - 28, 2, 6), Color("8a939d"))
+	var sign := Rect2(cx - 11, door.position.y - 14, 22, 10)
+	Paint.box(ci, sign, Color("2f8f5b"), 2)
+	ci.draw_line(Vector2(sign.position.x + 4, sign.get_center().y), Vector2(sign.end.x - 6, sign.get_center().y), Color("f3f7f2"), 1.5)
+	ci.draw_line(Vector2(sign.end.x - 9, sign.position.y + 2.5), Vector2(sign.end.x - 5, sign.get_center().y), Color("f3f7f2"), 1.5)
+	ci.draw_line(Vector2(sign.end.x - 9, sign.end.y - 2.5), Vector2(sign.end.x - 5, sign.get_center().y), Color("f3f7f2"), 1.5)
+	ci.draw_rect(Rect2(cx - 16, FLOOR_Y - 1.5, 32, 1.5), Color("2f3338"))
+
+
+static func _lobby_shared_anim(ci: Object, s: Vector2, seed_value: int, t: float, joins: int, l: LobbyLayout) -> void:
+	if l.door and l.entry_x >= 0.0:
+		_door_wings(ci, l.entry_x, t, seed_value)
+	var phase := fposmod(t * 0.12 + (seed_value % 97) / 97.0, 1.0)
+	floor_sheen(ci, s, -60.0 + phase * (s.x + 120.0), joins)
+
+
+## Revolving door wings seen from the side: four panels at 90 degrees projected onto x.
+static func _door_wings(ci: Object, cx: float, t: float, seed_value: int) -> void:
+	var angle := t * 0.9 + seed_value * 0.01
+	for k in 4:
+		var a := angle + k * PI * 0.5
+		var x := cx + cos(a) * 18.0
+		var depth := sin(a) # > 0: front half
+		var col := Color(0.92, 0.97, 1.0, 0.55) if depth > 0.0 else Color(0.55, 0.65, 0.72, 0.35)
+		ci.draw_line(Vector2(x, FLOOR_Y - 58), Vector2(x, FLOOR_Y - 2), col, 2.0 if depth > 0.0 else 1.2)
+		if depth > 0.0:
+			ci.draw_rect(Rect2(minf(x, cx), FLOOR_Y - 58, absf(x - cx), 56), Color(1, 1, 1, 0.05))
 
 
 static func _lobby_anim(ci: Object, s: Vector2, seed_value: int, t: float, joins: int = 0) -> void:

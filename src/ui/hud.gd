@@ -15,6 +15,8 @@ signal save_pressed
 signal menu_pressed
 signal finances_pressed
 signal demolish_selected_pressed
+## U3: an inspector link asks to select (and inspect) another structure.
+signal select_room_pressed(room_id: int)
 ## Inspector lift buttons: resize the selected shaft to span new_bottom over new_height storeys.
 signal lift_resize_pressed(room_id: int, new_bottom: int, new_height: int)
 ## A time control was pressed (a SimClock.Speed value).
@@ -65,6 +67,7 @@ var _info_demolish: Button
 var _lift_row: GridContainer
 ## Under the lift buttons: why each refused change is refused, as visible text (U2).
 var _lift_reasons: Label
+var _links: VBoxContainer
 ## Inspector lift buttons by action: "extend_up", "extend_down", "shorten_top", "shorten_bottom".
 var lift_buttons: Dictionary[String, Button] = {}
 var _tip: PanelContainer
@@ -403,6 +406,11 @@ func _build_info_panel(parent: Control) -> void:
 	_lift_reasons.add_theme_color_override("font_color", UiTheme.NEGATIVE.lightened(0.2))
 	_lift_reasons.visible = false
 	col.add_child(_lift_reasons)
+	_links = VBoxContainer.new()
+	_links.name = "InspectorLinks"
+	_links.add_theme_constant_override("separation", 4)
+	_links.visible = false
+	col.add_child(_links)
 	col.add_child(_info_demolish)
 
 
@@ -499,15 +507,53 @@ func show_info(title: String, body: String, demolish_button: bool) -> void:
 	_info_title.text = title
 	_info_body.text = body
 	_info_demolish.visible = demolish_button
+	_links.visible = false
 	_lift_row.visible = false
 	_lift_reasons.visible = false
 
 
 ## `live`: current figures from the simulation (RoomStatus), shown under the room details.
-## U3 scaffold (red): no links yet.
+## The inspector's links to related structures (U3): a shaft links to every lobby it stands in,
+## a lobby to every shaft standing in it. Empty when there are none.
 func inspector_link_buttons() -> Array[Button]:
 	var out: Array[Button] = []
+	if _links.visible:
+		for c: Node in _links.get_children():
+			if c is Button and not c.is_queued_for_deletion():
+				out.append(c)
 	return out
+
+
+func _set_links(links: Array[Array]) -> void:
+	for c: Node in _links.get_children():
+		_links.remove_child(c)
+		c.queue_free()
+	for link: Array in links:
+		var b := UiTheme.button(link[0])
+		b.focus_mode = Control.FOCUS_NONE
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var id: int = link[1]
+		b.pressed.connect(func() -> void: select_room_pressed.emit(id))
+		HoverTip.set_hint(b, link[0])
+		_links.add_child(b)
+	_links.visible = not links.is_empty()
+
+
+## Links for the inspector of `room`: [text, room id] pairs.
+func _links_for(state: TowerState, room: RoomInstance) -> Array[Array]:
+	var links: Array[Array] = []
+	if rules.get_type(room.type_id).is_lift():
+		for group: Array in state.lobby_groups_for_shaft(room.id):
+			var typed: Array[RoomInstance] = []
+			typed.assign(group)
+			links.append(["Select %s" % state.lobby_title(typed), typed[0].id])
+	elif room.type_id == TowerState.LOBBY_TYPE:
+		for shaft: RoomInstance in state.shafts_in_group(state.lobby_group(room.id)):
+			links.append(["Select %s, floors %s–%s, bays %d–%d" % [rules.get_type(shaft.type_id).display_name,
+					Floors.label(shaft.floor_index), Floors.label(shaft.top_floor()), shaft.bay, shaft.end_bay() - 1], shaft.id])
+	return links
 
 
 func show_room_info(state: TowerState, room: RoomInstance, live: String = "") -> void:
@@ -546,6 +592,7 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 	if live != "":
 		body += "\n\n" + live
 	show_info(t.display_name, body, true)
+	_set_links(_links_for(state, room))
 	_info_demolish.disabled = not check.is_ok()
 	_info_demolish.text = "Demolish this lobby" if room.type_id == TowerState.LOBBY_TYPE \
 			else ("Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower())

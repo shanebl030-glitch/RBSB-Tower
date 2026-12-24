@@ -1167,11 +1167,13 @@ func _apply_hidden_layers() -> void:
 			"backdrop": game.backdrop.visible = false
 			"ground": game.view.ground.visible = false
 			"structure": game.view.structure.visible = false
-			"rooms": game.view.rooms_root.visible = false
+			"rooms": # rooms and the shafts drawn above them (U3 shaft layer)
+				game.view.rooms_root.visible = false
+				game.view.shafts_root.visible = false
 			"ui": game.ui_layer.visible = false
 			"anim":
-				for v: Node in game.view.rooms_root.get_children():
-					if v is RoomVisual:
+				for v: Node in game.view.rooms_root.get_children() + game.view.shafts_root.get_children():
+					if v is RoomVisual and (v as RoomVisual)._anim != null:
 						(v as RoomVisual)._anim.visible = false
 			_: _failures.append("Unknown --qa-hide layer '%s'." % layer)
 

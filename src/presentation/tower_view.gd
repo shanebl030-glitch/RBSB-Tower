@@ -11,7 +11,8 @@ var effects_enabled: bool = true
 
 var ground: GroundLayer
 var rooms_root: Node2D
-## U3 scaffold (red): the shaft layer, not used yet.
+## Lift shaft visuals, drawn above the rooms (a shaft stands in front of a lobby's back wall, U3)
+## and below the people layer (people walk in front of it).
 var shafts_root: Node2D
 var structure: StructureLayer
 ## People and lift cars from the simulation (drawn above rooms, below the building envelope).
@@ -93,25 +94,19 @@ func _joins_for(r: RoomInstance) -> int:
 	if r.type_id != TowerState.LOBBY_TYPE:
 		return 0
 	var flags := 0
-	var left := state.room_at(r.bay - 1, r.floor_index)
+	var left := state.base_at(r.bay - 1, r.floor_index) # through a shaft on the edge bay (U3)
 	if left != null and left.type_id == TowerState.LOBBY_TYPE and left.end_bay() == r.bay and left.floor_index == r.floor_index:
 		flags |= RoomArt.JOIN_LEFT
-	var right := state.room_at(r.end_bay(), r.floor_index)
+	var right := state.base_at(r.end_bay(), r.floor_index)
 	if right != null and right.type_id == TowerState.LOBBY_TYPE and right.bay == r.end_bay() and right.floor_index == r.floor_index:
 		flags |= RoomArt.JOIN_RIGHT
 	return flags
 
 
-## After `r` was added or removed: redraw it (if still there) and the lobby sections on each side.
+## After `r` was added or removed: redraw the lobby sections whose joins or layout may change.
 func _refresh_joins_around(r: RoomInstance) -> void:
-	if r.type_id != TowerState.LOBBY_TYPE:
-		return
-	for other: RoomInstance in [state.room_at(r.bay - 1, r.floor_index), state.get_room(r.id), state.room_at(r.end_bay(), r.floor_index)]:
-		if other == null:
-			continue
-		var v: RoomVisual = _visuals.get(other.id, null)
-		if v != null:
-			v.set_joins(_joins_for(other))
+	if r.type_id == TowerState.LOBBY_TYPE or state.rules.get_type(r.type_id).is_lift():
+		_refresh_lobbies()
 
 
 func visual_count() -> int:
@@ -122,9 +117,47 @@ func visual(room_id: int) -> RoomVisual:
 	return _visuals.get(room_id, null)
 
 
-## U3 scaffold (red): always the classic drawing.
-func lobby_layout(_room_id: int) -> RoomArt.LobbyLayout:
-	return null
+## How a lobby section is drawn: null for the classic drawing, or its shared layout when a shaft
+## stands anywhere in its connected lobby (U3).
+func lobby_layout(room_id: int) -> RoomArt.LobbyLayout:
+	var v: RoomVisual = _visuals.get(room_id, null)
+	return v.layout if v != null else null
+
+
+func _layout_for(r: RoomInstance) -> RoomArt.LobbyLayout:
+	if r.type_id != TowerState.LOBBY_TYPE:
+		return null
+	var group := state.lobby_group(r.id)
+	if state.shafts_in_group(group).is_empty():
+		return null
+	var l := RoomArt.LobbyLayout.new()
+	var start := -1
+	for b in range(r.bay, r.end_bay() + 1):
+		var covered := b < r.end_bay() and state.shaft_at(b, r.floor_index) != null
+		if covered and start == -1:
+			start = b
+		elif not covered and start != -1:
+			l.cover.append(Vector2((start - r.bay) * WorldGrid.BAY_W, (b - r.bay) * WorldGrid.BAY_W))
+			start = -1
+	var unit := TransportNetwork.X_UNITS_PER_BAY
+	var point := state.entrance_point(r)
+	if point >= 0:
+		l.entry_x = (point - r.bay * unit) * WorldGrid.BAY_W / unit
+	for g: RoomInstance in group:
+		if state.entrance_point(g) >= 0:
+			l.door = g.id == r.id
+			break
+	return l
+
+
+## Joins and shared layouts of every lobby section, after a lobby or shaft was added or removed.
+func _refresh_lobbies() -> void:
+	for id: int in _visuals:
+		var r := state.get_room(id)
+		if r != null and r.type_id == TowerState.LOBBY_TYPE:
+			var v := _visuals[id]
+			v.set_joins(_joins_for(r))
+			v.set_layout(_layout_for(r))
 
 
 func has_visual(room_id: int) -> bool:
@@ -138,9 +171,10 @@ static func seed_for(r: RoomInstance) -> int:
 func _add_visual(r: RoomInstance, animate: bool) -> void:
 	var v := RoomVisual.new()
 	v.name = "Room%d" % r.id
-	rooms_root.add_child(v)
+	(shafts_root if state.rules.get_type(r.type_id).is_lift() else rooms_root).add_child(v)
 	v.setup(r.type_id, r.bay, r.floor_index, r.width, seed_for(r), r.height)
 	v.joins = _joins_for(r)
+	v.layout = _layout_for(r)
 	_visuals[r.id] = v
 	if animate and effects_enabled:
 		v.play_build_effect()

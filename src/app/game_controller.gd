@@ -195,6 +195,10 @@ func _connect_hud() -> void:
 	hud.save_pressed.connect(open_save_dialog)
 	hud.menu_pressed.connect(open_pause_menu)
 	hud.finances_pressed.connect(open_finances)
+	hud.select_room_pressed.connect(func(room_id: int) -> void:
+		if state != null and state.get_room(room_id) != null:
+			selected_room_id = room_id
+			_show_selected_info())
 	hud.demolish_selected_pressed.connect(func() -> void:
 		if selected_room_id != -1:
 			demolish_room(selected_room_id))
@@ -427,8 +431,8 @@ static func _group_rect(group: Array[RoomInstance]) -> Rect2:
 func _lobby_join_hint(type_id: String, bay: int, floor_index: int, width: int) -> String:
 	if type_id != TowerState.LOBBY_TYPE:
 		return ""
-	var left := state.room_at(bay - 1, floor_index)
-	var right := state.room_at(bay + width, floor_index)
+	var left := state.base_at(bay - 1, floor_index) # through any shaft standing on the edge bay (U3)
+	var right := state.base_at(bay + width, floor_index)
 	var lg: Array[RoomInstance] = []
 	var rg: Array[RoomInstance] = []
 	if left != null and left.type_id == TowerState.LOBBY_TYPE and left.end_bay() == bay:
