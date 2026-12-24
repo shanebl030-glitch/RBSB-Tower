@@ -11,6 +11,8 @@ var effects_enabled: bool = true
 
 var ground: GroundLayer
 var rooms_root: Node2D
+## U3 scaffold (red): the shaft layer, not used yet.
+var shafts_root: Node2D
 var structure: StructureLayer
 ## People and lift cars from the simulation (drawn above rooms, below the building envelope).
 var sim_layer: SimLayer
@@ -28,6 +30,9 @@ func _ready() -> void:
 	rooms_root = Node2D.new()
 	rooms_root.name = "Rooms"
 	add_child(rooms_root)
+	shafts_root = Node2D.new()
+	shafts_root.name = "Shafts"
+	add_child(shafts_root)
 	sim_layer = SimLayer.new()
 	sim_layer.name = "People"
 	add_child(sim_layer)
@@ -111,6 +116,15 @@ func _refresh_joins_around(r: RoomInstance) -> void:
 
 func visual_count() -> int:
 	return _visuals.size()
+
+
+func visual(room_id: int) -> RoomVisual:
+	return _visuals.get(room_id, null)
+
+
+## U3 scaffold (red): always the classic drawing.
+func lobby_layout(_room_id: int) -> RoomArt.LobbyLayout:
+	return null
 
 
 func has_visual(room_id: int) -> bool:

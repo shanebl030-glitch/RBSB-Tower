@@ -21,6 +21,20 @@ const FRAME := Color("1d232b")
 const JOIN_LEFT := 1
 const JOIN_RIGHT := 2
 
+
+## U3: how a lobby section with a lift shaft in its connected lobby is drawn (null = the classic
+## drawing). Positions are local pixels from the section's left edge.
+class LobbyLayout:
+	## Shaft spans across the section (x from, x to): no furniture is drawn there.
+	var cover: Array[Vector2] = []
+	## Where people really arrive and leave (the entrance point), or -1 when the section has none.
+	var entry_x: float = -1.0
+	## True on the group's first entrance: the revolving door; other entrances get an entry cue.
+	var door: bool = false
+
+	func equals(o: LobbyLayout) -> bool:
+		return o != null and cover == o.cover and entry_x == o.entry_x and door == o.door
+
 const ACCENTS: Array[Color] = [Color("e8a33d"), Color("3cb4a4"), Color("d9654f"), Color("6c8ed8"), Color("9fbf5a"), Color("c77dba")]
 
 

@@ -504,6 +504,12 @@ func show_info(title: String, body: String, demolish_button: bool) -> void:
 
 
 ## `live`: current figures from the simulation (RoomStatus), shown under the room details.
+## U3 scaffold (red): no links yet.
+func inspector_link_buttons() -> Array[Button]:
+	var out: Array[Button] = []
+	return out
+
+
 func show_room_info(state: TowerState, room: RoomInstance, live: String = "") -> void:
 	var t := rules.get_type(room.type_id)
 	var place := "%s, bays %d–%d" % [_floor_title(room.floor_index), room.bay, room.end_bay() - 1]
