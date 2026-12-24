@@ -186,9 +186,13 @@ func test_a_tall_inspector_scrolls_inside_its_column() -> void:
 	check(lift != null, "lift built")
 	if lift == null:
 		return
-	game.selected_room_id = lift.id
+	# Deterministic fixture: nothing is selected, so the controller's 0.25 s live refresh of the
+	# selected room cannot replace this synthetic 30-line text while the frames run (that race
+	# made this test flaky in James's U1 rerun). The scroll behaviour is what is under test.
+	game.selected_room_id = -1
 	game.hud.show_room_info(game.state, lift, "Live line\n".repeat(30))
 	await wait_frames(4)
+	check(game.hud.info_text().count("Live line") == 30, "the synthetic inspector text is still shown")
 	var column := game.hud.right_column.get_global_rect().grow(0.5)
 	check(column.encloses(game.hud.info_scroll.get_global_rect()), "inspector scroll area inside the column")
 	check(not _overlap(game.hud.info_scroll.get_global_rect(), game.hud.bottom_strip.get_global_rect()), "inspector never covers the strip")

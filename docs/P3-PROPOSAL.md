@@ -246,6 +246,27 @@ Each slice follows the same process:
   third-party art is added.
 - **Audio:** none in P3. Natural, legally cleared audio remains its own gate: rights clearance,
   Shano's listening approval of exact files, and the inventory and package checks.
+- **Lighting and audio: Shano's acceptance criteria (PR #3 comment 8006462176), with the stage
+  for each confirmed:**
+  - **P3.2 (room state follows occupancy):**
+    - office and home lights follow who is present and what they are doing: on with occupancy,
+      off when empty, dark while residents sleep, and less needed in daylight;
+    - a gradual dusk, dawn and night sky replaces the constant daylight look, with a natural mix
+      of lit and dark rooms;
+    - public and safety lighting (lobbies, stairs, lift shafts, emergency/security lighting) is
+      kept;
+    - evidence: in-game day/night comparisons and clips (stills of the whole tower at the
+      matching times, for example day 5 19:58 as in Shano's screenshot).
+  - **P3.4 (café staff, hours, seats):** open cafés, shops and restaurants stay lit with no
+    customers and close down according to their real operating state (opening hours and staff
+    defined there). Until P3.4, café lighting follows the current visitor window, labelled as
+    interim.
+  - **Audio: its own gate after P3** (or earlier only if Shano asks). It covers natural lift
+    motor, acceleration, stops and doors, plus crowd ambience, responding to the simulation,
+    occupancy and the camera, with seamless loops and balanced mixing. It needs approved,
+    properly licensed recordings (rights dossier, Shano's listening approval of the exact files,
+    inventory and package checks) and clips with the actual audio. No audio work or asset is
+    added before that gate is opened.
 - **Hardware:** Linux Mint, Intel Arc, RTX 4060 and 4K testing are future gates. Captures are
   llvmpipe in a container and are reported as such.
 
