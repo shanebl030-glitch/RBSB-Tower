@@ -480,7 +480,7 @@ func set_active_tool(tool_id: String) -> void:
 	if tool_id == TOOL_SELECT:
 		show_info("Select", "Click a room to inspect it.\n\nDrag to pan the view (also middle/right drag, WASD or arrows; hold Space and drag with any tool) · Mouse wheel: zoom · Home: reset view · F1: all controls.", false)
 	elif tool_id == TOOL_DEMOLISH:
-		show_info("Demolish", "Click a room to remove it. You receive a %d%% refund of its construction cost.\n\nRooms that support other rooms cannot be removed until those rooms are gone (the rooms above, or for a basement, the levels below it)." % rules.refund_percent, false)
+		show_info("Demolish", "Click a room to remove it. You receive a %d%% refund of its construction cost.\n\nRooms that support other rooms cannot be removed until those rooms are gone (the rooms above, or for a basement, the levels below it).\n\nLobby sections built side by side form one lobby. Demolishing removes the whole lobby in one step, and only once nothing stands on or below any part of it." % rules.refund_percent, false)
 	else:
 		var t := rules.get_type(tool_id)
 		if t.is_lift():
@@ -511,9 +511,21 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 		place = "Floors %s–%s (%d floors), bays %d–%d" % [Floors.label(room.floor_index), Floors.label(room.top_floor()),
 				room.height, room.bay, room.end_bay() - 1]
 	var check := state.check_demolish(room.id)
+	var cost := t.cost_for(room.height)
+	var refund := rules.refund_for(room.type_id, room.height)
+	var group := state.lobby_group(room.id)
+	if room.type_id == TowerState.LOBBY_TYPE:
+		# One connected lobby, whichever section was clicked (slice L).
+		var last := group[group.size() - 1]
+		place = "%s, bays %d–%d (%s)" % [_floor_title(room.floor_index), group[0].bay, last.end_bay() - 1,
+				"1 section" if group.size() == 1 else "%d sections" % group.size()]
+		cost = 0
+		refund = 0
+		for g: RoomInstance in group:
+			cost += rules.get_type(g.type_id).cost_for(g.height)
+			refund += rules.refund_for(g.type_id, g.height)
 	var body := "%s · %s\n%s\n\nConstruction cost: %s\nRefund if demolished: %s" % [
-		t.category, t.description.get_slice(".", 0), place,
-		Money.format(t.cost_for(room.height)), Money.format(rules.refund_for(room.type_id, room.height))]
+		t.category, t.description.get_slice(".", 0), place, Money.format(cost), Money.format(refund)]
 	if not check.is_ok():
 		body += "\n\n" + check.message
 	var money: PackedStringArray = []
@@ -529,7 +541,8 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 		body += "\n\n" + live
 	show_info(t.display_name, body, true)
 	_info_demolish.disabled = not check.is_ok()
-	_info_demolish.text = "Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower()
+	_info_demolish.text = "Demolish this lobby" if room.type_id == TowerState.LOBBY_TYPE \
+			else ("Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower())
 	if t.is_lift():
 		_show_lift_buttons(state, room)
 

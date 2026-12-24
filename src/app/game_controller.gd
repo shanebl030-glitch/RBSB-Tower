@@ -413,6 +413,39 @@ static func lift_span(anchor_floor: int, current_floor: int, min_height: int) ->
 
 
 ## Where the current build tool would place at a world position: Vector3i(bay, bottom floor, height).
+## The world rectangle covering every room of a group (a connected lobby is one row of sections).
+static func _group_rect(group: Array[RoomInstance]) -> Rect2:
+	var rect := Rect2()
+	for i in group.size():
+		var r := group[i]
+		var rr := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+		rect = rr if i == 0 else rect.merge(rr)
+	return rect
+
+
+## The build-preview line for a lobby section that would join an existing connected lobby.
+func _lobby_join_hint(type_id: String, bay: int, floor_index: int, width: int) -> String:
+	if type_id != TowerState.LOBBY_TYPE:
+		return ""
+	var left := state.room_at(bay - 1, floor_index)
+	var right := state.room_at(bay + width, floor_index)
+	var lg: Array[RoomInstance] = []
+	var rg: Array[RoomInstance] = []
+	if left != null and left.type_id == TowerState.LOBBY_TYPE and left.end_bay() == bay:
+		lg = state.lobby_group(left.id)
+	if right != null and right.type_id == TowerState.LOBBY_TYPE and right.bay == bay + width:
+		rg = state.lobby_group(right.id)
+	if lg.is_empty() and rg.is_empty():
+		return ""
+	var first := lg[0].bay if not lg.is_empty() else bay
+	var last := rg[rg.size() - 1].end_bay() - 1 if not rg.is_empty() else bay + width - 1
+	if not lg.is_empty() and not rg.is_empty():
+		return "Joins the lobbies at bays %d–%d and %d–%d into one (bays %d–%d)" % [
+				first, lg[lg.size() - 1].end_bay() - 1, rg[0].bay, last, first, last]
+	var g := lg if not lg.is_empty() else rg
+	return "Joins the lobby at bays %d–%d (now bays %d–%d)" % [g[0].bay, g[g.size() - 1].end_bay() - 1, first, last]
+
+
 func _placement_at(t: RoomType, world_pos: Vector2) -> Vector3i:
 	var cell := WorldGrid.cell_at(world_pos)
 	if t.is_lift() and _lift_anchor_floor != NO_DRAG:
@@ -1105,6 +1138,9 @@ func _update_hover(screen_pos: Vector2) -> void:
 		if t.is_transport():
 			title += "  %s–%s (%d floors)" % [Floors.label(p.y), Floors.label(p.y + p.z - 1), p.z]
 		var tip := "%s  %s\nBalance after: %s" % [title, Money.format(-cost), Money.format(state.balance - cost)]
+		var joins := _lobby_join_hint(current_tool, p.x, p.y, t.width_bays)
+		if joins != "":
+			tip += "\n" + joins
 		if t.is_lift() and _lift_anchor_floor == NO_DRAG:
 			tip += "\nPress and drag up or down to choose the floors."
 		if check.is_ok():
@@ -1117,10 +1153,14 @@ func _update_hover(screen_pos: Vector2) -> void:
 		view.preview.hide_preview()
 		hud.hide_cursor_tip()
 		return
-	var rect := WorldGrid.room_rect(room.bay, room.floor_index, room.width, room.height)
+	# A connected lobby is one room for selection and demolition (slice L).
+	var rect := _group_rect(state.lobby_group(room.id))
 	if current_tool == Hud.TOOL_DEMOLISH:
 		var check := state.check_demolish(room.id)
-		view.preview.show_target(rect, check.is_ok(), true)
+		var blockers: Array[Rect2] = []
+		for b: RoomInstance in check.blockers:
+			blockers.append(WorldGrid.room_rect(b.bay, b.floor_index, b.width, b.height))
+		view.preview.show_target(rect, check.is_ok(), true, blockers)
 		hud.show_cursor_tip(screen_pos, check.message, check.is_ok())
 	else:
 		view.preview.show_target(rect, true, false)

@@ -78,8 +78,35 @@ func bind_sim(p_sim: TowerSim) -> void:
 
 
 ## The lobby join flags a room is drawn with (RoomArt.JOIN_*); 0 for other rooms.
-func lobby_joins(_room_id: int) -> int:
-	return 0
+func lobby_joins(room_id: int) -> int:
+	var v: RoomVisual = _visuals.get(room_id, null)
+	return v.joins if v != null else 0
+
+
+## Join flags from the tower: a lobby section joins a neighbouring section of its connected lobby.
+func _joins_for(r: RoomInstance) -> int:
+	if r.type_id != TowerState.LOBBY_TYPE:
+		return 0
+	var flags := 0
+	var left := state.room_at(r.bay - 1, r.floor_index)
+	if left != null and left.type_id == TowerState.LOBBY_TYPE and left.end_bay() == r.bay and left.floor_index == r.floor_index:
+		flags |= RoomArt.JOIN_LEFT
+	var right := state.room_at(r.end_bay(), r.floor_index)
+	if right != null and right.type_id == TowerState.LOBBY_TYPE and right.bay == r.end_bay() and right.floor_index == r.floor_index:
+		flags |= RoomArt.JOIN_RIGHT
+	return flags
+
+
+## After `r` was added or removed: redraw it (if still there) and the lobby sections on each side.
+func _refresh_joins_around(r: RoomInstance) -> void:
+	if r.type_id != TowerState.LOBBY_TYPE:
+		return
+	for other: RoomInstance in [state.room_at(r.bay - 1, r.floor_index), state.get_room(r.id), state.room_at(r.end_bay(), r.floor_index)]:
+		if other == null:
+			continue
+		var v: RoomVisual = _visuals.get(other.id, null)
+		if v != null:
+			v.set_joins(_joins_for(other))
 
 
 func visual_count() -> int:
@@ -99,6 +126,7 @@ func _add_visual(r: RoomInstance, animate: bool) -> void:
 	v.name = "Room%d" % r.id
 	rooms_root.add_child(v)
 	v.setup(r.type_id, r.bay, r.floor_index, r.width, seed_for(r), r.height)
+	v.joins = _joins_for(r)
 	_visuals[r.id] = v
 	if animate and effects_enabled:
 		v.play_build_effect()
@@ -107,6 +135,7 @@ func _add_visual(r: RoomInstance, animate: bool) -> void:
 
 func _on_room_added(r: RoomInstance) -> void:
 	_add_visual(r, true)
+	_refresh_joins_around(r)
 
 
 func _on_room_removed(r: RoomInstance) -> void:
@@ -116,6 +145,7 @@ func _on_room_removed(r: RoomInstance) -> void:
 		v.queue_free()
 		if effects_enabled:
 			effects.collapse(r.type_id, r, seed_for(r))
+	_refresh_joins_around(r)
 
 
 func _on_changed() -> void:

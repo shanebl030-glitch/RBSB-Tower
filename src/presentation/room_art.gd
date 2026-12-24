@@ -35,7 +35,7 @@ static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomN
 			return
 	match type_id:
 		"lobby":
-			_lobby(ci, size, rng)
+			_lobby(ci, size, rng, joins)
 		"cafe":
 			_cafe(ci, size, rng)
 		"office":
@@ -44,13 +44,13 @@ static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomN
 			_apartment(ci, size, rng)
 		_:
 			Paint.vgrad(ci, Rect2(Vector2.ZERO, size), Color("777777"), Color("555555"))
-	_shell(ci, size)
+	_shell(ci, size, joins)
 
 
-static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value: int, t: float) -> void:
+static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value: int, t: float, joins: int = 0) -> void:
 	match type_id:
 		"lobby":
-			_lobby_anim(ci, size, seed_value, t)
+			_lobby_anim(ci, size, seed_value, t, joins)
 		"cafe":
 			_cafe_anim(ci, size, seed_value, t)
 		"office":
@@ -61,8 +61,10 @@ static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value
 
 # --- shared structure -------------------------------------------------------------------------
 
-## Slab, ceiling, glazing and frame common to every room.
-static func _shell(ci: Object, s: Vector2) -> void:
+## Slab, ceiling, glazing and frame common to every room. `joins` (lobbies only): sides joined to
+## another section of the same connected lobby get no end wall; a joined right edge gets the
+## glazing mullion the continuous facade would have there.
+static func _shell(ci: Object, s: Vector2, joins: int = 0) -> void:
 	# Ceiling band.
 	Paint.vgrad(ci, Rect2(0, 0, s.x, CEIL), CEILING_COLOR, CEILING_COLOR.lightened(0.08))
 	# Floor slab with a lit top edge.
@@ -85,9 +87,13 @@ static func _shell(ci: Object, s: Vector2) -> void:
 		ci.draw_line(Vector2(bx, CEIL), Vector2(bx, FLOOR_Y), Color(0.85, 0.92, 1.0, 0.13), 1.0)
 		bx += WorldGrid.BAY_W * 2.0
 	ci.draw_line(Vector2(0, CEIL + 0.5), Vector2(s.x, CEIL + 0.5), Color(0.9, 0.95, 1.0, 0.18), 1.0)
-	# Party walls at both ends.
-	ci.draw_rect(Rect2(0, 0, 2, FLOOR_Y), FRAME)
-	ci.draw_rect(Rect2(s.x - 2, 0, 2, FLOOR_Y), FRAME)
+	# Party walls at both ends (none where a lobby continues into the next section).
+	if joins & JOIN_LEFT == 0:
+		ci.draw_rect(Rect2(0, 0, 2, FLOOR_Y), FRAME)
+	if joins & JOIN_RIGHT == 0:
+		ci.draw_rect(Rect2(s.x - 2, 0, 2, FLOOR_Y), FRAME)
+	else:
+		ci.draw_line(Vector2(s.x - 0.5, CEIL), Vector2(s.x - 0.5, FLOOR_Y), Color(0.85, 0.92, 1.0, 0.13), 1.0)
 
 
 static func _clipped(ci: Object, poly: PackedVector2Array, clip: PackedVector2Array, color: Color) -> void:
@@ -130,13 +136,21 @@ static func _chair_side(ci: Object, base: Vector2, facing: float, color: Color) 
 
 # --- lobby ------------------------------------------------------------------------------------
 
-static func _lobby(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
-	# Warm stone back wall with fine coursing.
+## A lobby section. The first section of a connected lobby (no JOIN_LEFT) is the entrance, with
+## the revolving door, feature wall and reception; the sections after it continue the same hall
+## as a waiting lounge, with no end walls between sections, so the lobby reads as one room.
+static func _lobby(ci: Object, s: Vector2, rng: RandomNumberGenerator, joins: int = 0) -> void:
+	# Warm stone back wall with fine coursing (continuous across joined sections).
 	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("e2d6c1"), Color("c9b89b"))
+	var x0 := 0.0 if joins & JOIN_LEFT else 2.0
+	var x1 := s.x if joins & JOIN_RIGHT else s.x - 2.0
 	var y := CEIL + 14.0
 	while y < FLOOR_Y - 4:
-		ci.draw_line(Vector2(2, y), Vector2(s.x - 2, y), Color(0.55, 0.45, 0.32, 0.12), 1.0)
+		ci.draw_line(Vector2(x0, y), Vector2(x1, y), Color(0.55, 0.45, 0.32, 0.12), 1.0)
 		y += 14.0
+	if joins & JOIN_LEFT:
+		_lobby_lounge(ci, s, rng)
+		return
 	# Timber feature wall with vertical slats behind the reception.
 	var feature := Rect2(s.x * 0.42, CEIL + 8, s.x * 0.36, FLOOR_Y - CEIL - 8)
 	Paint.vgrad(ci, feature, Color("9a6a43"), Color("7a5133"))
@@ -179,7 +193,37 @@ static func _lobby(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	_ceiling_lights(ci, s, 64, Color("ffe2a8"), 0.16, true)
 
 
-static func _lobby_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> void:
+## Continuation of a connected lobby: polished floor, a pair of benches, planters, a framed
+## original abstract print and a wall-washer, all on the same stone wall as the entrance.
+static func _lobby_lounge(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 3, s.x, 3), Color("50555e"), Color("3a3e45"))
+	# Framed print: three offset blocks in the lobby's palette (original artwork).
+	var frame := Rect2(s.x * 0.36, CEIL + 16, s.x * 0.28, 30)
+	Paint.box(ci, frame, Color("2f3338"), 2)
+	var inner := frame.grow(-3)
+	ci.draw_rect(inner, Color("f3e7cf"))
+	var palette := [Color("d8a24a"), Color("9a6a43"), Color("6c8ed8")]
+	for i in 3:
+		var w := inner.size.x * (0.22 + rng.randf() * 0.12)
+		var bx := inner.position.x + 4 + i * (inner.size.x - 8) / 3.0
+		ci.draw_rect(Rect2(bx, inner.position.y + 4 + rng.randf() * 6, w, inner.size.y - 12), palette[i])
+	# Two benches facing the hall, with planters between and at the end.
+	for bx: float in [s.x * 0.22, s.x * 0.66]:
+		ci.draw_rect(Rect2(bx - 18, FLOOR_Y - 13, 36, 5), Color("2f3338"))
+		ci.draw_rect(Rect2(bx - 16, FLOOR_Y - 8, 2, 8), Color("2f3338"))
+		ci.draw_rect(Rect2(bx + 14, FLOOR_Y - 8, 2, 8), Color("2f3338"))
+		ci.draw_rect(Rect2(bx - 18, FLOOR_Y - 14, 36, 1), Color("d8a24a"))
+	_plant(ci, Vector2(s.x * 0.44, FLOOR_Y), 40, rng, Color("3b3f46"))
+	_plant(ci, Vector2(s.x * 0.9, FLOOR_Y), 44, rng, Color("3b3f46"))
+	_ceiling_lights(ci, s, 64, Color("ffe2a8"), 0.16, true)
+
+
+static func _lobby_anim(ci: Object, s: Vector2, seed_value: int, t: float, joins: int = 0) -> void:
+	if joins & JOIN_LEFT:
+		# A lounge section: only the floor sheen, running on into its neighbours.
+		var lphase := fposmod(t * 0.12 + (seed_value % 97) / 97.0, 1.0)
+		floor_sheen(ci, s, -60.0 + lphase * (s.x + 120.0), joins)
+		return
 	# Revolving door wings seen from the side: four panels at 90 degrees projected onto x.
 	var dc := Vector2(30, FLOOR_Y)
 	var angle := t * 0.9 + seed_value * 0.01
@@ -193,18 +237,21 @@ static func _lobby_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> vo
 			ci.draw_rect(Rect2(minf(x, dc.x), FLOOR_Y - 58, absf(x - dc.x), 56), Color(1, 1, 1, 0.05))
 	# Slow sheen travelling across the polished floor.
 	var phase := fposmod(t * 0.12 + (seed_value % 97) / 97.0, 1.0)
-	floor_sheen(ci, s, -60.0 + phase * (s.x + 120.0))
+	floor_sheen(ci, s, -60.0 + phase * (s.x + 120.0), joins)
 	# Reception screen glow.
 	var desk_cx := s.x * 0.42 + s.x * 0.18
 	var g := 0.5 + 0.2 * sin(t * 1.7 + seed_value)
 	ci.draw_rect(Rect2(desk_cx + 7, FLOOR_Y - 36, 12, 8), Color(0.45, 0.8, 1.0, g))
 
 
-## The lobby's moving floor highlight at horizontal position `sx`, clipped to the room.
-static func floor_sheen(ci: Object, s: Vector2, sx: float) -> void:
+## The lobby's moving floor highlight at horizontal position `sx`, clipped to the room (to its
+## full width on a side joined to the next section).
+static func floor_sheen(ci: Object, s: Vector2, sx: float, joins: int = 0) -> void:
+	var x0 := 0.0 if joins & JOIN_LEFT else 2.0
+	var x1 := s.x if joins & JOIN_RIGHT else s.x - 2.0
 	_clipped(ci, PackedVector2Array([Vector2(sx, FLOOR_Y - 3), Vector2(sx + 26, FLOOR_Y - 3),
 		Vector2(sx + 18, FLOOR_Y), Vector2(sx - 8, FLOOR_Y)]),
-		PackedVector2Array([Vector2(2, FLOOR_Y - 3), Vector2(s.x - 2, FLOOR_Y - 3), Vector2(s.x - 2, FLOOR_Y), Vector2(2, FLOOR_Y)]),
+		PackedVector2Array([Vector2(x0, FLOOR_Y - 3), Vector2(x1, FLOOR_Y - 3), Vector2(x1, FLOOR_Y), Vector2(x0, FLOOR_Y)]),
 		Color(1, 1, 1, 0.22))
 
 

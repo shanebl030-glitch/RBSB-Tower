@@ -319,7 +319,7 @@ class HelpDialog extends ModalDialog:
 				["1 – 4", "Room tools"],
 				["5 / 6", "Stairs / lift shaft (drag over the floors to serve)"],
 				["Drag a lift's end handle", "Select tool: extend or shorten the shaft (preview first; Esc or right click cancels)"],
-				["X or Delete", "Demolish tool"],
+				["X or Delete", "Demolish tool (a connected lobby is removed as a whole)"],
 				["Space (tap)", "Pause / resume time"],
 				["[ and ]  (or , and .)", "Slower / faster (1×, 3×, 10×)"],
 				["Ctrl+Z / Ctrl+Y", "Undo / redo"],

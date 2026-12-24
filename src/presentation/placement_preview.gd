@@ -12,10 +12,13 @@ var _rect: Rect2 = Rect2()
 var _valid: bool = false
 var _mode: int = 0 # 0 hidden, 1 build, 2 demolish target, 3 inspect hover
 var _pulse: float = 0.0
+## Structures that block the targeted demolition (a connected lobby's blockers), outlined.
+var _blockers: Array[Rect2] = []
 
 
 func hide_preview() -> void:
 	_mode = 0
+	_blockers.clear()
 	if _ghost != null:
 		_ghost.visible = false
 	queue_redraw()
@@ -38,9 +41,12 @@ func show_build(type_id: String, bay: int, floor_index: int, width: int, valid: 
 	queue_redraw()
 
 
-func show_target(rect: Rect2, valid: bool, demolish: bool) -> void:
+## `rect`: the whole demolition target (for a lobby, the whole connected lobby). `blockers`: the
+## structures that refuse it, outlined so the player can see what to remove first.
+func show_target(rect: Rect2, valid: bool, demolish: bool, blockers: Array[Rect2] = []) -> void:
 	if _ghost != null:
 		_ghost.visible = false
+	_blockers = blockers.duplicate()
 	_rect = rect
 	_valid = valid
 	_mode = 2 if demolish else 3
@@ -57,8 +63,7 @@ func target_valid() -> bool:
 
 
 func blocker_rects() -> Array[Rect2]:
-	var out: Array[Rect2] = []
-	return out
+	return _blockers.duplicate() if _mode == 2 else ([] as Array[Rect2])
 
 
 func _process(delta: float) -> void:
@@ -92,8 +97,24 @@ func _draw() -> void:
 				var cc := _rect.get_center()
 				draw_line(cc + Vector2(-12, -12), cc + Vector2(12, 12), Color(c2, a), 4.0, true)
 				draw_line(cc + Vector2(12, -12), cc + Vector2(-12, 12), Color(c2, a), 4.0, true)
+			for b: Rect2 in _blockers:
+				_blocker_outline(b, a)
 		3:
 			draw_rect(_rect.grow(1.0), Color(1, 1, 1, 0.55 * a), false, 2.0)
+
+
+## A structure in the way: amber tint, dashed outline and a warning mark at its top-left corner.
+func _blocker_outline(r: Rect2, a: float) -> void:
+	var c := Color(1.0, 0.75, 0.3)
+	draw_rect(r, Color(c, 0.16))
+	var edges := [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.end.x, r.position.y), r.end],
+			[r.end, Vector2(r.position.x, r.end.y)], [Vector2(r.position.x, r.end.y), r.position]]
+	for e: Array in edges:
+		draw_dashed_line(e[0], e[1], Color(c, a), 2.5, 8.0)
+	var m := r.position + Vector2(10, 10)
+	draw_circle(m, 8.0, Color(c, a))
+	draw_rect(Rect2(m.x - 1.0, m.y - 5.0, 2.0, 6.0), Color("2a1a08"))
+	draw_rect(Rect2(m.x - 1.0, m.y + 2.5, 2.0, 2.0), Color("2a1a08"))
 
 
 func _corner_ticks(r: Rect2, c: Color) -> void:

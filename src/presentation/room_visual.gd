@@ -5,6 +5,8 @@ extends Node2D
 var type_id: String = ""
 var size: Vector2 = Vector2.ZERO
 var visual_seed: int = 0
+## RoomArt.JOIN_* flags (lobby sections of one connected lobby); see set_joins.
+var joins: int = 0
 var _anim: RoomAnimLayer
 
 
@@ -27,9 +29,20 @@ func _draw() -> void:
 	# The static interior is recorded once into a single mesh: one draw call per room.
 	if _mesh == null:
 		var rec := ArtMesh.new()
-		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed))
+		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed), joins)
 		_mesh = rec.build()
 	draw_mesh(_mesh, null)
+
+
+## Redraws the interior when the section's neighbours in its connected lobby change.
+func set_joins(flags: int) -> void:
+	if flags == joins:
+		return
+	joins = flags
+	_mesh = null
+	queue_redraw()
+	if _anim != null:
+		_anim.queue_redraw()
 
 
 func world_rect() -> Rect2:
@@ -63,7 +76,7 @@ class RoomAnimLayer extends Node2D:
 		# instead of one per shape.
 		var t := Time.get_ticks_msec() / 1000.0
 		var rec := ArtMesh.new()
-		RoomArt.draw_animated(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t)
+		RoomArt.draw_animated(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t, owner_visual.joins)
 		_mesh = rec.build()
 		draw_mesh(_mesh, null)
 

@@ -156,7 +156,6 @@ func test_demolish_hover_previews_the_whole_lobby_and_outlines_every_blocker() -
 	game.set_tool(Hud.TOOL_DEMOLISH)
 	for bay: float in [17.5, 25.5]: # each section of lobby A
 		game._update_hover(_cell_screen(bay, 0))
-		await wait_frames(1)
 		var pv := game.view.preview
 		check_eq(pv.target_rect(), _group_rect(16, 28), "hover at bay %.1f: the whole lobby is targeted" % bay)
 		check(not pv.target_valid(), "hover at bay %.1f: shown as refused" % bay)
@@ -186,7 +185,6 @@ func test_demolishing_a_free_lobby_removes_every_section_and_one_undo_restores_t
 	var balance := game.state.balance
 	game.set_tool(Hud.TOOL_DEMOLISH)
 	game._update_hover(_cell_screen(51.5, 0))
-	await wait_frames(1)
 	check_eq(game.view.preview.target_rect(), _group_rect(50, 62), "preview covers both sections")
 	check(game.view.preview.target_valid(), "and is allowed")
 	check(game.hud.cursor_tip_text().contains(Money.format(2 * game.rules.refund_for("lobby", 1))), "tip shows the summed refund: %s" % game.hud.cursor_tip_text())
@@ -196,10 +194,13 @@ func test_demolishing_a_free_lobby_removes_every_section_and_one_undo_restores_t
 	check(game.state.room_at(50, 0) == null and game.state.room_at(56, 0) == null, "both sections removed")
 	check_eq(game.state.balance - balance, 2 * game.rules.refund_for("lobby", 1), "exact refund")
 	check_eq(game.history.undo_count(), 1, "one undo step")
-	_key_event(KEY_CTRL, true)
-	_key_event(KEY_Z, true)
-	_key_event(KEY_Z, false)
-	_key_event(KEY_CTRL, false)
+	for pressed: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = KEY_Z
+		e.keycode = KEY_Z
+		e.ctrl_pressed = true
+		e.pressed = pressed
+		_push(e)
 	await wait_frames(2)
 	check_eq(_state_json(), before, "Ctrl+Z restores both sections, ids and money")
 
@@ -223,7 +224,6 @@ func test_the_inspector_shows_one_lobby_from_any_section() -> void:
 		check_eq(button.text, "Demolish this lobby", "bay %.1f: button names the whole lobby" % bay)
 		check(button.disabled, "bay %.1f: disabled while blocked" % bay)
 		game._update_hover(_cell_screen(bay, 0))
-		await wait_frames(1)
 		check_eq(game.view.preview.target_rect(), _group_rect(16, 28), "bay %.1f: the hover outline covers the whole lobby" % bay)
 
 
@@ -232,7 +232,6 @@ func test_the_build_preview_says_which_lobby_a_section_joins() -> void:
 	check(game.build_at("lobby", 50, 0).is_ok(), "first section")
 	game.set_tool("lobby")
 	game._update_hover(_cell_screen(59.0, 0)) # a section at bays 56–61
-	await wait_frames(1)
 	var tip := game.hud.cursor_tip_text()
 	check(tip.contains("Joins the lobby at bays 50–55 (now bays 50–61)"), "tip names the joined lobby: %s" % tip)
 	check(tip.contains(Money.format(-game.rules.get_type("lobby").cost)), "and the price of one section: %s" % tip)
