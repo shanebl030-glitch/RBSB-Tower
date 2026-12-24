@@ -581,12 +581,14 @@ func show_cursor_tip(screen_pos: Vector2, text: String, ok: bool, avoid: Rect2 =
 		# Wrap to the wider side of the tower area beside `avoid`, so the tip fits there.
 		var area := world_rect()
 		var side := maxf(area.end.x - avoid.end.x, avoid.position.x - area.position.x) - 2.0 * TIP_GAP.x
-		var pad := _tip.size.x - _tip_label.size.x
+		var pad := _tip.size - _tip_label.size
 		if side > 160.0 and _tip.size.x > side:
 			_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_tip_label.custom_minimum_size = Vector2(side - pad, 0)
-			_tip.size = Vector2.ZERO
-			_tip.reset_size()
+			_tip_label.custom_minimum_size = Vector2(side - pad.x, 0)
+			_tip_label.size = Vector2(side - pad.x, 0)
+			# The container's cached minimum only updates next frame: size the panel from the
+			# label's wrapped height now, so every line fits from the first frame.
+			_tip.size = Vector2(side, _tip_label.get_minimum_size().y + pad.y)
 	_tip.global_position = _tip_position(screen_pos, _tip.size, avoid)
 
 

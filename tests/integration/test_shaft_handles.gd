@@ -439,12 +439,16 @@ func test_the_drag_tip_fits_beside_the_shaft_at_the_minimum_window() -> void:
 	game.state.balance = 2 * 12000 + 500
 	for target: int in [9, 2]:
 		var at := await _drag_handle_to(ShaftResizePlan.End.TOP, target)
+		await wait_frames(1)
 		var tip_rect := game.hud._tip.get_global_rect()
 		var x0 := game.camera.world_to_screen(Vector2(28 * WorldGrid.BAY_W, 0)).x
 		var x1 := game.camera.world_to_screen(Vector2(31 * WorldGrid.BAY_W, 0)).x
 		check(game.hud.cursor_tip_text() != "", "floor %d: tip shown" % target)
 		check(tip_rect.end.x <= x0 or tip_rect.position.x >= x1, "floor %d: tip off the shaft column (%s vs %.0f-%.0f)" % [target, tip_rect, x0, x1])
 		check(game.hud.world_rect().grow(0.5).encloses(tip_rect), "floor %d: tip inside the tower area, not over docked UI (%s)" % [target, tip_rect])
+		var label := game.hud._tip_label
+		check(label.get_global_rect().end.y <= tip_rect.end.y + 0.5 and tip_rect.size.y >= label.get_minimum_size().y,
+				"floor %d: every wrapped line of the tip fits inside its box" % target)
 		_key_event(KEY_ESCAPE, true)
 		_key_event(KEY_ESCAPE, false)
 		_mouse_button(at, false)
