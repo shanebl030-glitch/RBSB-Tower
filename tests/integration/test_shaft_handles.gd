@@ -426,3 +426,27 @@ func _key(code: Key, ctrl: bool = false) -> void:
 		e.ctrl_pressed = ctrl
 		e.pressed = pressed
 		_push(e)
+
+
+## At the minimum window the long two-line tip must still fit beside the shaft, inside the tower
+## area, without covering the shaft's column or the docked inspector.
+func test_the_drag_tip_fits_beside_the_shaft_at_the_minimum_window() -> void:
+	await _tower()
+	await _set_window(Vector2i(1024, 720))
+	game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 5.5))
+	await wait_frames(3)
+	await _select_lift()
+	game.state.balance = 2 * 12000 + 500
+	for target: int in [9, 2]:
+		var at := await _drag_handle_to(ShaftResizePlan.End.TOP, target)
+		var tip_rect := game.hud._tip.get_global_rect()
+		var x0 := game.camera.world_to_screen(Vector2(28 * WorldGrid.BAY_W, 0)).x
+		var x1 := game.camera.world_to_screen(Vector2(31 * WorldGrid.BAY_W, 0)).x
+		check(game.hud.cursor_tip_text() != "", "floor %d: tip shown" % target)
+		check(tip_rect.end.x <= x0 or tip_rect.position.x >= x1, "floor %d: tip off the shaft column (%s vs %.0f-%.0f)" % [target, tip_rect, x0, x1])
+		check(game.hud.world_rect().grow(0.5).encloses(tip_rect), "floor %d: tip inside the tower area, not over docked UI (%s)" % [target, tip_rect])
+		_key_event(KEY_ESCAPE, true)
+		_key_event(KEY_ESCAPE, false)
+		_mouse_button(at, false)
+		await wait_frames(2)
+
