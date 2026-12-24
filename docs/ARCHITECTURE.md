@@ -64,6 +64,12 @@ input ──► GameController ──► ConstructionHistory ──► TowerStat
   the camera's `view_source` returns the remaining tower area, and clamping, Home and zoom without a cursor
   are computed for it. `CameraController.position` keeps Camera2D's meaning (world point at the window
   centre), so screen↔world conversion is the canvas transform.
+- **Lift-shaft handles (U2):** `ShaftResizePlan` (core, read-only) plans a drag of one shaft end:
+  the largest span `TowerState.check_resize` allows towards the requested floor, its price,
+  the first blocked floor, a plain reason and the blocking room. `ShaftHandles` (presentation)
+  draws the grips and the preview. `GameController` routes handle presses before panning and
+  applies the plan through `ConstructionHistory.resize`, the same path as the inspector buttons.
+  The simulation follows through its usual `sync`/`_resize_car`.
 
 ## Placement rules (v0.1.0)
 

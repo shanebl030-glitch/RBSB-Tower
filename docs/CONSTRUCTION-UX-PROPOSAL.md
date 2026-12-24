@@ -276,3 +276,37 @@ GPU measurements on Shano's laptop remain a separate gate.
 - **Not testable here:** a physical touchpad (Linux usually sends two-finger scrolling as wheel
   steps, which zoom; pinch and pan gestures are handled only if the system delivers them), a
   real window manager's fullscreen (Xvfb has none), and GPU rendering. These need Shano's laptop.
+
+## 10. U2 implementation notes (started after James's U1 gate PASS, comment 8024432000)
+- **Plan (core, read-only).** `ShaftResizePlan.make(state, lift, end, floor)` steps one floor at
+  a time from the dragged end towards the requested floor. Every step goes through
+  `TowerState.check_resize`, the same check as the resize itself. It keeps the last legal span
+  and stops at the first refusal. Each refusal is monotonic: money, overlap, plot limits,
+  maximum or minimum height, rooms resting on a floor, support. So the plan is the largest legal
+  span. It records the exact price or refund, the first blocked floor, a plain reason and the
+  blocking room.
+- **Reasons:**
+  - "<Unit> on floor N is in the way.";
+  - "The highest / deepest floor a Lift Shaft can reach is N.";
+  - "Lift Shaft must span at least 2 floors.";
+  - "Cannot shorten: N room(s) rest on or hang from the floors being removed.";
+  - "Nothing is built under floor N to hold the shaft up." (raising a ground-floor bottom);
+  - the resize's own money message.
+- **Observed geometry.** With the current support rules, a unit over a shaft must rest on that
+  shaft's top floor, so an upward overlap always blocks at the first floor. Partial extensions
+  in practice come from money, plot limits and the maximum height. Tests cover each case.
+- **Handles.** Grips sit just inside the end floors, with a fixed on-screen size (44×20 logical
+  px, smaller only if a floor is drawn smaller). Pressing one points at the end floor itself, so
+  a click without moving never resizes. The target is the floor under the pointer.
+- **Input order:** fullscreen → dialogs → Space → handle drag → docked UI → left pan → camera →
+  tools. A handle press is taken only in the Select tool without Space.
+- **Preview.** The cursor tip goes beside the shaft's column, wrapped to fit inside the tower
+  area, so the previewed floors stay visible.
+- **Identity.** The resize goes through `_resize_car` as before. Tests resize mid-transfer (up,
+  down into the basement, shortening the far end) and check that the same car object, riders,
+  crossing, step, door, queues and position are kept. They then save on every one of 40 ticks;
+  each reload restores exactly and, 600 ticks later, matches the uninterrupted original. Undo
+  and redo are exact.
+- **Not in U2:** service-floor (stop) selection, auto-scrolling at the edge of the view while
+  dragging (zoom out or pan first), and lifts through lobbies (U3).
+

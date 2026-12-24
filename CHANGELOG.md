@@ -7,7 +7,28 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
-### U1: docked construction UI and natural panning (Shano's Linux Mint feedback; awaiting James's review)
+### U2: lift-shaft end handles with an honest preview (Shano's R4; awaiting James's review)
+- In the Select tool, the selected lift (or the lift under the cursor) shows grips at its top and
+  bottom ends. Dragging one previews, before release, exactly what will happen:
+  - added floors in green, removed floors in amber;
+  - the first floor that cannot change in red, with the unit in the way outlined;
+  - a tip beside the shaft giving the new floors and the exact price or refund, and, if the drag
+    asks for more than is possible, where it stops and why (for example "Office Suite on floor
+    7 is in the way", "Not enough money…", the plot's highest floor, the minimum height, rooms
+    resting on a floor, or nothing built under a raised bottom).
+- Releasing applies the largest legal span through the same resize the inspector uses, as one
+  undoable step. A blocked release changes nothing and says why. Esc, a right click, a release
+  over docked UI or a dialog cancel. Space + drag still pans. Wheel zoom works during a drag.
+- The inspector's Extend/Shorten buttons use the same plan, and each refusal is also written out
+  under them (not only as a hover hint).
+- The lift's car, riders, queues, transfer in progress and ids are kept when it is resized,
+  including mid-transfer. Tests check undo, redo and save/reload replay against the uninterrupted
+  game. No simulation, rules or save-format change. Service-floor selection is not part of this
+  (later slice).
+- Fixed in U1 (James 8024432000): `test_a_tall_inspector_scrolls_inside_its_column` no longer
+  races the inspector's live refresh.
+
+### U1: docked construction UI and natural panning (Shano's Linux Mint feedback; cleared by James 8024432000)
 - The construction tools, cursor position, clock and speed buttons live in a full-width strip
   docked along the bottom, and the room inspector in a column docked on the right (Shano's
   choice, D1). Both, and the top bar, are opaque and reserve their space: the tower is shown only
