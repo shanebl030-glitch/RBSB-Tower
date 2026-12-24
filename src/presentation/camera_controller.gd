@@ -86,6 +86,26 @@ func set_zoom_level(z: float) -> void:
 	_anchored = true
 
 
+## Every pan (left/Space drag, middle and right drag, touchpad pan gesture) goes through here:
+## moves the view by `screen_delta` (the content follows the pointer) and clamps. If a wheel
+## zoom is still easing, it carries on to its target anchored at `pointer`, so the point under
+## the pointer stays there: the pan is kept and nothing snaps back to the old anchor.
+func pan_by(screen_delta: Vector2, pointer: Vector2) -> void:
+	position -= screen_delta / zoom.x
+	_clamp()
+	_rebase_anchor(pointer)
+
+
+## Re-anchors a zoom in progress at `screen` with whatever world point is there now.
+func _rebase_anchor(screen: Vector2) -> void:
+	if not is_equal_approx(zoom.x, _target_zoom):
+		_anchored = true
+		_zoom_anchor_screen = screen
+		_zoom_anchor_world = screen_to_world(screen)
+	else:
+		_anchored = false
+
+
 ## Converts a viewport (logical) position to world space using the current position and zoom.
 func screen_to_world(screen: Vector2) -> Vector2:
 	return position + (screen - _vp_size() * 0.5) / zoom.x
@@ -157,9 +177,7 @@ func handle_input(event: InputEvent) -> bool:
 			return true
 	elif event is InputEventMouseMotion and _dragging:
 		var mm := event as InputEventMouseMotion
-		position -= mm.relative / zoom.x
-		_anchored = false
-		_clamp()
+		pan_by(mm.relative, mm.position)
 		return true
 	elif event is InputEventMagnifyGesture:
 		var mg := event as InputEventMagnifyGesture
@@ -167,8 +185,7 @@ func handle_input(event: InputEvent) -> bool:
 		return true
 	elif event is InputEventPanGesture:
 		var pg := event as InputEventPanGesture
-		position += pg.delta * 20.0 / zoom.x
-		_clamp()
+		pan_by(-pg.delta * 20.0, pg.position)
 		return true
 	return false
 
@@ -190,7 +207,8 @@ func _process(delta: float) -> void:
 			Input.get_axis("cam_up", "cam_down"))
 		if dir != Vector2.ZERO:
 			position += dir.normalized() * PAN_SPEED * delta / zoom.x
-			_anchored = false
+			# A zoom in progress keeps easing about the same screen point, over the moved view.
+			_rebase_anchor(_zoom_anchor_screen if _anchored else _get_view_rect().get_center())
 	var current := zoom.x
 	if not is_equal_approx(current, _target_zoom):
 		var next := lerpf(current, _target_zoom, 1.0 - exp(-14.0 * delta))

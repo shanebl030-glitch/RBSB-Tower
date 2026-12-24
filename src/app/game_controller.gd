@@ -640,8 +640,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not _right_dragged and mm.position.distance_to(_right_press_pos) > 5.0:
 			_right_dragged = true
 		if _right_dragged:
-			camera.position -= mm.relative / camera.zoom.x
-			camera._clamp()
+			camera.pan_by(mm.relative, mm.position)
 	elif event is InputEventKey and event.is_pressed() and not event.is_echo():
 		_handle_key(event)
 
@@ -743,11 +742,10 @@ func _handle_left_pan(event: InputEvent) -> bool:
 		if not _left_panning and mm.position.distance_to(_left_press_pos) > PAN_THRESHOLD:
 			_left_panning = true
 			# Catch up the movement below the threshold so the grabbed point stays under the pointer.
-			camera.position -= (mm.position - mm.relative - _left_press_pos) / camera.zoom.x
+			camera.pan_by(mm.position - mm.relative - _left_press_pos, mm.position - mm.relative)
 			_update_cursor()
 		if _left_panning:
-			camera.position -= mm.relative / camera.zoom.x
-			camera.clamp_now()
+			camera.pan_by(mm.relative, mm.position)
 		return true
 	return false
 
