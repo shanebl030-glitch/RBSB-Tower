@@ -408,3 +408,144 @@ func test_wheel_over_the_inspector_column_does_not_zoom_the_world() -> void:
 	check_eq(game.camera.target_zoom(), z, "wheel over the construction strip leaves the world zoom alone")
 	_wheel(game.hud.top_bar.get_global_rect().get_center(), true)
 	check_eq(game.camera.target_zoom(), z, "wheel over the top bar leaves the world zoom alone")
+
+
+# --- pan while a wheel zoom is still easing (James's U1 review, 8023896123) -------------------
+# Policy: a pan started during an eased zoom keeps the pan. The zoom carries on easing to its
+# target, anchored at the pointer, so the point grabbed at the press stays under the pointer
+# for the rest of the gesture and after the zoom settles. Nothing snaps back.
+
+func _zoom_mid_ease() -> Vector2:
+	await _set_window(Vector2i(1600, 900))
+	game.camera.set_zoom_level(1.0)
+	game.camera.zoom = Vector2.ONE
+	game.camera.centre_on(Vector2(40 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 12))
+	await wait_frames(3)
+	var c := game.hud.world_rect().get_center()
+	_wheel(c, true)
+	await wait_frames(2)
+	check(not is_equal_approx(game.camera.zoom.x, game.camera.target_zoom()), "zoom still easing when the pan starts (%.4f -> %.4f)" % [game.camera.zoom.x, game.camera.target_zoom()])
+	return c
+
+
+func _settle() -> void:
+	await wait_frames(90)
+
+
+func _check_grab_kept(label: String, grabbed: Vector2, pointer: Vector2) -> void:
+	check(is_equal_approx(game.camera.zoom.x, game.camera.target_zoom()), "%s: zoom settled at its target" % label)
+	check(absf(game.camera.zoom.x - 1.15) < 0.001, "%s: the wheel step still applied (zoom %.4f)" % [label, game.camera.zoom.x])
+	var err := game.camera.screen_to_world(pointer).distance_to(grabbed)
+	check(err < 0.6, "%s: grabbed point still under the pointer after the zoom settled (%.3f px)" % [label, err])
+
+
+func test_select_drag_during_wheel_zoom_keeps_the_pan() -> void:
+	await _start()
+	game.set_tool(Hud.TOOL_SELECT)
+	var c: Vector2 = await _zoom_mid_ease()
+	var grabbed := game.camera.screen_to_world(c)
+	_drag(c, Vector2(100, 80))
+	await _settle()
+	_check_grab_kept("Select drag", grabbed, c + Vector2(100, 80))
+
+
+func test_space_drag_in_a_build_tool_during_wheel_zoom_keeps_the_pan() -> void:
+	await _start()
+	game.set_tool("office")
+	var c: Vector2 = await _zoom_mid_ease()
+	var before := _state_json()
+	var grabbed := game.camera.screen_to_world(c)
+	_key_event(KEY_SPACE, true)
+	_drag(c, Vector2(-90, 60))
+	_key_event(KEY_SPACE, false)
+	await _settle()
+	_check_grab_kept("Space+drag", grabbed, c + Vector2(-90, 60))
+	check_eq(_state_json(), before, "Space+drag during zoom builds nothing")
+
+
+func test_middle_and_right_drags_during_wheel_zoom_keep_the_pan() -> void:
+	await _start()
+	game.set_tool("lobby")
+	for button: MouseButton in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+		var c: Vector2 = await _zoom_mid_ease()
+		var grabbed := game.camera.screen_to_world(c)
+		var mask := MOUSE_BUTTON_MASK_MIDDLE if button == MOUSE_BUTTON_MIDDLE else MOUSE_BUTTON_MASK_RIGHT
+		var e := InputEventMouseButton.new()
+		e.position = c
+		e.button_index = button
+		e.pressed = true
+		e.button_mask = mask
+		_push(e)
+		var at := c
+		for i in 4:
+			var next := c + Vector2(120, -70) * float(i + 1) / 4.0
+			_motion(at, next, mask)
+			at = next
+		var r := InputEventMouseButton.new()
+		r.position = at
+		r.button_index = button
+		r.pressed = false
+		_push(r)
+		await _settle()
+		_check_grab_kept("button %d drag" % button, grabbed, at)
+		check_eq(game.current_tool, "lobby", "button %d drag keeps the tool" % button)
+		game.camera.set_zoom_level(1.0)
+		game.camera.zoom = Vector2.ONE
+
+
+func test_touchpad_pan_gesture_during_wheel_zoom_keeps_the_pan() -> void:
+	await _start()
+	var c: Vector2 = await _zoom_mid_ease()
+	var grabbed := game.camera.screen_to_world(c)
+	var g := InputEventPanGesture.new()
+	g.position = c
+	g.delta = Vector2(3, 2)
+	_push(g)
+	# A pan gesture moves the content by -delta * 20 screen px; the cursor stays where it is, so
+	# the zoom keeps easing about the cursor over the moved view.
+	var after_pan := game.camera.screen_to_world(c)
+	check(after_pan.distance_to(grabbed) > 40.0, "touchpad pan moved the view (%.1f px)" % after_pan.distance_to(grabbed))
+	await _settle()
+	_check_grab_kept("touchpad pan", after_pan, c)
+	check(game.camera.screen_to_world(c).distance_to(grabbed) > 40.0, "touchpad pan not undone by the zoom")
+
+
+func test_keyboard_pan_during_wheel_zoom_is_not_undone() -> void:
+	await _start()
+	var c: Vector2 = await _zoom_mid_ease()
+	var anchor := game.camera.screen_to_world(c)
+	Input.action_press("cam_right")
+	await wait_frames(10)
+	Input.action_release("cam_right")
+	await _settle()
+	var moved := game.camera.screen_to_world(c).x - anchor.x
+	check(moved > 30.0, "keyboard pan kept after the zoom settled (moved %.1f px)" % moved)
+	check(absf(game.camera.zoom.x - 1.15) < 0.001, "keyboard pan: zoom settled at the target")
+
+
+func test_wheel_only_zoom_still_anchors_at_the_cursor() -> void:
+	await _start()
+	var c: Vector2 = await _zoom_mid_ease()
+	var anchor := game.camera.screen_to_world(c)
+	await _settle()
+	check(game.camera.screen_to_world(c).distance_to(anchor) < 0.6, "pure wheel zoom keeps the cursor point")
+
+
+## James's reproduction as written: 1600×900, Select, wheel up at the centre, 80 ms, drag (100, 80).
+func test_james_reproduction_wheel_then_drag_after_80_ms() -> void:
+	await _start()
+	await _set_window(Vector2i(1600, 900))
+	game.camera.set_zoom_level(1.0)
+	game.camera.zoom = Vector2.ONE
+	game.camera.centre_on(Vector2(40 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 12))
+	await wait_frames(3)
+	game.set_tool(Hud.TOOL_SELECT)
+	var c := game.hud.world_rect().get_center()
+	var w := game.camera.screen_to_world(c)
+	_wheel(c, true)
+	await tree.create_timer(0.08).timeout
+	var grabbed := game.camera.screen_to_world(c)
+	_drag(c, Vector2(100, 80))
+	await wait_frames(60)
+	check(game.camera.screen_to_world(c).distance_to(w) > 30.0, "the drag is not erased when the zoom settles")
+	_check_grab_kept("James's reproduction", grabbed, c + Vector2(100, 80))
