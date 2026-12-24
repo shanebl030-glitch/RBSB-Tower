@@ -1,0 +1,117 @@
+  FAIL  test_lobby_groups::test_a_refund_past_the_money_limit_refuses_the_whole_lobby_before_any_change
+        - refused at the money limit (expected 12, got 0)
+        - no section removed, money unchanged (expected "{\"balance\":999999987500,\"clock_seconds\":25200,\"next_room_id\":3,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,\"id\":1,\"type\":\"lobby
+        - both sections still there (expected 2, got 1)
+  FAIL  test_lobby_groups::test_anything_on_or_under_any_section_refuses_the_whole_demolition_from_every_section
+        - office over the left end, from 0: the reason names Office Suite on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - office over the left end, from 0: the blocker is identified (expected [4], got Array[int]([]))
+        - office over the left end, from 6: the reason names Office Suite on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - office over the left end, from 6: the blocker is identified (expected [4], got Array[int]([]))
+        - office over the left end, from section 12: refused (expected 8, got 0)
+        - office over the left end, from 12: the reason names Office Suite on floor 1 (Demolish Lobby: refund $12,500)
+        - office over the left end, from 12: the blocker is identified (expected [4], got Array[int]([]))
+        - office over the left end, from 12: demolition refused
+        - office over the left end, from 12: tower and ledger unchanged (expected "{\"balance\":4835000,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,\"id
+        - office over the left end, from 12: history unchanged (expected 4, got 5)
+        - office over the left end: every section removed (expected 0, got 1)
+        - office over the right end, from section 0: refused (expected 8, got 0)
+        - office over the right end, from 0: the reason names Office Suite on floor 1 (Demolish Lobby: refund $12,500)
+        - office over the right end, from 0: the blocker is identified (expected [4], got Array[int]([]))
+        - office over the right end, from 0: demolition refused
+        - office over the right end, from 0: tower and ledger unchanged (expected "{\"balance\":4835000,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,\"id
+        - office over the right end, from 0: history unchanged (expected 4, got 5)
+        - office over the right end, from 6: the reason names Office Suite on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - office over the right end, from 6: the blocker is identified (expected [4], got Array[int]([]))
+        - office over the right end, from 12: the reason names Office Suite on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - office over the right end, from 12: the blocker is identified (expected [4], got Array[int]([]))
+        - office over the right end: every section removed (expected 0, got 1)
+        - office over just the middle section, from section 0: refused (expected 8, got 0)
+        - office over just the middle section, from 0: the reason names Office Suite on floor 1 (Demolish Lobby: refund $12,500)
+        - office over just the middle section, from 0: the blocker is identified (expected [4], got Array[int]([]))
+        - office over just the middle section, from 0: demolition refused
+        - office over just the middle section, from 0: tower and ledger unchanged (expected "{\"balance\":4835000,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floo
+        - office over just the middle section, from 0: history unchanged (expected 4, got 5)
+        - office over just the middle section, from 6: the reason names Office Suite on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - office over just the middle section, from 6: the blocker is identified (expected [4], got Array[int]([]))
+        - office over just the middle section, from 12: the reason names Office Suite on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - office over just the middle section, from 12: the blocker is identified (expected [4], got Array[int]([]))
+        - office over just the middle section: every section removed (expected 0, got 1)
+        - apartment spanning two sections, from 0: the reason names Apartment on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - apartment spanning two sections, from 0: the blocker is identified (expected [4], got Array[int]([]))
+        - apartment spanning two sections, from 6: the reason names Apartment on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - apartment spanning two sections, from 6: the blocker is identified (expected [4], got Array[int]([]))
+        - apartment spanning two sections, from 12: the reason names Apartment on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - apartment spanning two sections, from 12: the blocker is identified (expected [4], got Array[int]([]))
+        - apartment spanning two sections: every section removed (expected 0, got 2)
+        - stairs standing on the middle, from section 0: refused (expected 8, got 0)
+        - stairs standing on the middle, from 0: the reason names Stairs on floor 1 (Demolish Lobby: refund $12,500)
+        - stairs standing on the middle, from 0: the blocker is identified (expected [4], got Array[int]([]))
+        - stairs standing on the middle, from 0: demolition refused
+        - stairs standing on the middle, from 0: tower and ledger unchanged (expected "{\"balance\":4917000,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":0,
+        - stairs standing on the middle, from 0: history unchanged (expected 4, got 5)
+        - stairs standing on the middle, from 6: the reason names Stairs on floor 1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - stairs standing on the middle, from 6: the blocker is identified (expected [4], got Array[int]([]))
+        - stairs standing on the middle, from section 12: refused (expected 8, got 0)
+        - stairs standing on the middle, from 12: the reason names Stairs on floor 1 (Demolish Lobby: refund $12,500)
+        - stairs standing on the middle, from 12: the blocker is identified (expected [4], got Array[int]([]))
+        - stairs standing on the middle, from 12: demolition refused
+        - stairs standing on the middle, from 12: tower and ledger unchanged (expected "{\"balance\":4929500,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":6,\"floor\":0
+        - stairs standing on the middle, from 12: history unchanged (expected 5, got 6)
+        - café dug under the left end, from 0: the reason names Café on floor B1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - café dug under the left end, from 0: the blocker is identified (expected [4], got Array[int]([]))
+        - café dug under the left end, from section 6: refused (expected 8, got 0)
+        - café dug under the left end, from 6: the reason names Café on floor B1 (Demolish Lobby: refund $12,500)
+        - café dug under the left end, from 6: the blocker is identified (expected [4], got Array[int]([]))
+        - café dug under the left end, from 6: demolition refused
+        - café dug under the left end, from 6: tower and ledger unchanged (expected "{\"balance\":4870000,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":-1,
+        - café dug under the left end, from 6: history unchanged (expected 4, got 5)
+        - café dug under the left end, from section 12: refused (expected 8, got 0)
+        - café dug under the left end, from 12: the reason names Café on floor B1 (Demolish Lobby: refund $12,500)
+        - café dug under the left end, from 12: the blocker is identified (expected [4], got Array[int]([]))
+        - café dug under the left end, from 12: demolition refused
+        - café dug under the left end, from 12: tower and ledger unchanged (expected "{\"balance\":4882500,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":0,\"floor\":-1
+        - café dug under the left end, from 12: history unchanged (expected 5, got 6)
+        - café dug under the left end: then the whole lobby demolishes
+        - café dug under the left end: every section removed (expected 0, got 1)
+        - café dug under the right end, from section 0: refused (expected 8, got 0)
+        - café dug under the right end, from 0: the reason names Café on floor B1 (Demolish Lobby: refund $12,500)
+        - café dug under the right end, from 0: the blocker is identified (expected [4], got Array[int]([]))
+        - café dug under the right end, from 0: demolition refused
+        - café dug under the right end, from 0: tower and ledger unchanged (expected "{\"balance\":4870000,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":12,\"floor\":-
+        - café dug under the right end, from 0: history unchanged (expected 4, got 5)
+        - café dug under the right end, from section 6: refused (expected 8, got 0)
+        - café dug under the right end, from 6: the reason names Café on floor B1 (Demolish Lobby: refund $12,500)
+        - café dug under the right end, from 6: the blocker is identified (expected [4], got Array[int]([]))
+        - café dug under the right end, from 6: demolition refused
+        - café dug under the right end, from 6: tower and ledger unchanged (expected "{\"balance\":4882500,\"clock_seconds\":25200,\"next_room_id\":5,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":12,\"floor\":-
+        - café dug under the right end, from 6: history unchanged (expected 5, got 6)
+        - café dug under the right end, from 12: the reason names Café on floor B1 (Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.)
+        - café dug under the right end, from 12: the blocker is identified (expected [4], got Array[int]([]))
+        - café dug under the right end: then the whole lobby demolishes
+        - café dug under the right end: every section removed (expected 0, got 1)
+  FAIL  test_lobby_groups::test_demolishing_any_section_removes_the_whole_lobby_in_one_undoable_step
+        - section 0: preview shows the summed refund (expected 37500, got 12500)
+        - section 0: preview lists every section (expected Array[int]([1, 2, 3]), got Array[int]([]))
+        - section 0: exact refund (expected 37500, got 12500)
+        - section 0: only the separate lobby is left (expected 1, got 3)
+        - section 1: preview shows the summed refund (expected 37500, got 12500)
+        - section 1: preview lists every section (expected Array[int]([1, 2, 3]), got Array[int]([]))
+        - section 1: exact refund (expected 37500, got 12500)
+        - section 1: only the separate lobby is left (expected 1, got 3)
+        - section 2: preview shows the summed refund (expected 37500, got 12500)
+        - section 2: preview lists every section (expected Array[int]([1, 2, 3]), got Array[int]([]))
+        - section 2: exact refund (expected 37500, got 12500)
+        - section 2: only the separate lobby is left (expected 1, got 3)
+  FAIL  test_lobby_groups::test_old_v010_save_lobbies_group_and_demolish_atomically
+        - from section 0: refused, the office identified
+        - from section 6: refused, the office identified
+        - both sections removed
+  FAIL  test_lobby_groups::test_several_blockers_are_all_named
+        - both blockers identified (expected [4, 5], got Array[int]([]))
+        - both named: Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.
+  FAIL  test_lobby_groups::test_undo_of_a_lobby_demolition_is_refused_cleanly_if_the_space_was_reused
+        - the space is reused outside the history
+        - undo refused: Undid demolition of Lobby ($12,500 refund reversed).
+        - no section restored, money unchanged (expected "{\"balance\":4962500,\"clock_seconds\":25200,\"next_room_id\":3,\"plot\":{\"basement_floors\":3,\"floors\":30,\"width_bays\":64},\"rooms\":[{\"bay\":6,\"floor\":0,\"id\":2,\"type\":\"lobby\"}]
+        - the entry stays (expected 3, got 2)
+RESULT: 6 passed, 6 failed, 0 skipped, 402 checks, 3.0s

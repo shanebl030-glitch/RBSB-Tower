@@ -1,0 +1,41 @@
+{
+	"adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+	"adapter_vendor": "Mesa",
+	"api": "4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5",
+	"cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+	"cpu_threads": 4,
+	"distro": "Ubuntu 24.04.5 LTS",
+	"engine": "4.7.2-stable (official)",
+	"failures": [
+		"the bridge preview says it joins both lobbies: Lobby  -$25,000\nBalance after: $5,258,000",
+		"one lobby at bays 45–62: [45, 50]",
+		"no dark end wall at the join at bay 51 (luminance 0.135)",
+		"no dark end wall at the join at bay 51 (luminance 0.135)",
+		"no dark end wall at the join at bay 57 (luminance 0.135)",
+		"no dark end wall at the join at bay 57 (luminance 0.135)",
+		"player told why from bay 17.5: Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.",
+		"whole lobby previewed as refused from bay 17.5: { \"tip\": \"Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.\" }",
+		"player told why from bay 25.5: Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.",
+		"whole lobby previewed as refused from bay 25.5: { \"tip\": \"Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first.\" }",
+		"refused from the far section: nothing changes",
+		"the office is outlined from the far section: { \"tip\": \"Demolish Lobby: refund $12,500\" }",
+		"every section removed",
+		"exact summed refund (0)",
+		"one history entry",
+		"one undo restores every section, ids and money"
+	],
+	"game_version": "0.2.0-dev",
+	"logical_size": [
+		1280.0,
+		720.0
+	],
+	"os": "Linux",
+	"os_version": "24.04",
+	"passed": false,
+	"renderer": "gl_compatibility",
+	"scenario": "l-lobbies",
+	"window_size": [
+		1600,
+		900
+	]
+}

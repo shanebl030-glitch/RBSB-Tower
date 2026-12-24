@@ -1,0 +1,118 @@
+{
+	"steps": [
+		{
+			"groups": [
+				[
+					45,
+					50
+				],
+				[
+					57,
+					62
+				]
+			],
+			"step": "two separate lobbies"
+		},
+		{
+			"step": "bridge preview",
+			"tip": "Lobby  -$25,000\nBalance after: $5,258,000"
+		},
+		{
+			"bridge_cost": 25000,
+			"group": [
+				45,
+				50
+			],
+			"step": "merged"
+		},
+		{
+			"frame_colour_luminance": 0.135,
+			"probes": [
+				{
+					"bay_edge": 51,
+					"dx": -1.0,
+					"luminance": 0.135,
+					"rgb": [
+						0.114,
+						0.137,
+						0.169
+					]
+				},
+				{
+					"bay_edge": 51,
+					"dx": 0.0,
+					"luminance": 0.135,
+					"rgb": [
+						0.114,
+						0.137,
+						0.169
+					]
+				},
+				{
+					"bay_edge": 57,
+					"dx": -1.0,
+					"luminance": 0.135,
+					"rgb": [
+						0.114,
+						0.137,
+						0.169
+					]
+				},
+				{
+					"bay_edge": 57,
+					"dx": 0.0,
+					"luminance": 0.135,
+					"rgb": [
+						0.114,
+						0.137,
+						0.169
+					]
+				}
+			],
+			"reference_mid_section_luminance": 0.479,
+			"step": "join probe"
+		},
+		{
+			"from_bay": 17.5,
+			"preview": {
+				"tip": "Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first."
+			},
+			"state_unchanged_no_undo": true,
+			"step": "refused (demo lobby)",
+			"toast": "Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first."
+		},
+		{
+			"from_bay": 25.5,
+			"preview": {
+				"tip": "Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first."
+			},
+			"state_unchanged_no_undo": true,
+			"step": "refused (demo lobby)",
+			"toast": "Cannot demolish: 1 room(s) above or below depend on this Lobby. Remove those first."
+		},
+		{
+			"preview": {
+				"tip": "Demolish Lobby: refund $12,500"
+			},
+			"step": "refused from a section the office is not over",
+			"toast": "Demolished Lobby. Refund $12,500."
+		},
+		{
+			"one_entry": false,
+			"preview": {
+				"tip": ""
+			},
+			"refund": 0,
+			"removed_all": false,
+			"step": "removed and undone",
+			"undo_exact": false
+		}
+	],
+	"tower_area": [
+		0.0,
+		60.0,
+		1000.0,
+		592.0
+	],
+	"zoom": 0.558
+}

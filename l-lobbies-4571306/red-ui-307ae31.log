@@ -1,0 +1,32 @@
+  FAIL  test_lobby_ui::test_demolish_hover_previews_the_whole_lobby_and_outlines_every_blocker
+        - hover at bay 17.5: the whole lobby is targeted (expected Rect2(512, -96, 384, 96), got Rect2(512, -96, 192, 96))
+        - hover at bay 17.5: the office is outlined (expected [Rect2(640, -192, 256, 96)], got Array[Rect2]([]))
+        - hover at bay 25.5: the whole lobby is targeted (expected Rect2(512, -96, 384, 96), got Rect2(704, -96, 192, 96))
+        - hover at bay 25.5: the office is outlined (expected [Rect2(640, -192, 256, 96)], got Array[Rect2]([]))
+  FAIL  test_lobby_ui::test_demolishing_a_free_lobby_removes_every_section_and_one_undo_restores_them
+        - preview covers both sections (expected Rect2(1600, -96, 384, 96), got Rect2(1600, -96, 192, 96))
+  FAIL  test_lobby_ui::test_joined_sections_know_their_neighbours_and_update_on_change
+        - left section joins on its right (expected 2, got 0)
+        - right section joins on its left (expected 1, got 0)
+        - the existing section is redrawn joined on its right (expected 2, got 0)
+        - the new one joins on its left (expected 1, got 0)
+        - stairs beside a lobby are not a lobby join (expected 1, got 0)
+  FAIL  test_lobby_ui::test_lobby_art_has_no_end_wall_on_a_joined_side
+        - joins 1: left end wall drawn only when not joined (expected false, got true)
+        - joins 2: right end wall drawn only when not joined (expected false, got true)
+        - joins 3: left end wall drawn only when not joined (expected false, got true)
+        - joins 3: right end wall drawn only when not joined (expected false, got true)
+  FAIL  test_lobby_ui::test_the_build_preview_says_which_lobby_a_section_joins
+        - tip names the joined lobby: Lobby  -$25,000
+  FAIL  test_lobby_ui::test_the_inspector_shows_one_lobby_from_any_section
+        - bay 17.5: the whole lobby's span: Public · Bright glazed entrance hall
+        - bay 17.5: total cost
+        - bay 17.5: total refund
+        - bay 17.5: button names the whole lobby (expected "Demolish this lobby", got "Demolish this room")
+        - bay 17.5: the hover outline covers the whole lobby (expected Rect2(512, -96, 384, 96), got Rect2(512, -96, 192, 96))
+        - bay 25.5: the whole lobby's span: Public · Bright glazed entrance hall
+        - bay 25.5: total cost
+        - bay 25.5: total refund
+        - bay 25.5: button names the whole lobby (expected "Demolish this lobby", got "Demolish this room")
+        - bay 25.5: the hover outline covers the whole lobby (expected Rect2(512, -96, 384, 96), got Rect2(704, -96, 192, 96))
+RESULT: 1 passed, 6 failed, 0 skipped, 72 checks, 3.2s
