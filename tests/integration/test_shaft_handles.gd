@@ -1,0 +1,415 @@
+## U2: lift-shaft end handles in the real game scene. Real mouse events drag a handle; the drag
+## previews the exact floors, price and first conflict with its reason, release applies the
+## largest legal span as one undoable step, and the inspector gives the same reasons as text.
+## Created By Shane BlackbuRn
+extends TestCase
+
+var SAVE_DIR := TestCase.scratch("u2_saves")
+var SETTINGS := TestCase.scratch("u2_settings.cfg")
+
+## Physical window sizes: minimum, 1600×900, Shano's 2560×1600, 4K and an ultrawide.
+const SIZES: Array[Vector2i] = [Vector2i(1024, 720), Vector2i(1600, 900), Vector2i(2560, 1600),
+		Vector2i(3840, 2160), Vector2i(3440, 1440)]
+
+var game: GameController
+var _size_before: Vector2i
+
+
+func before_each() -> void:
+	_clean()
+	_size_before = tree.root.size
+	GameController.save_dir_override = SAVE_DIR
+	GameController.settings_path_override = SETTINGS
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(5)
+
+
+func after_each() -> void:
+	if is_instance_valid(game):
+		game.queue_free()
+	await wait_frames(2)
+	tree.root.size = _size_before
+	tree.root.content_scale_factor = 1.0
+	GameController.save_dir_override = ""
+	GameController.settings_path_override = ""
+	_clean()
+
+
+func _clean() -> void:
+	var d := DirAccess.open(SAVE_DIR)
+	if d != null:
+		for f: String in d.get_files():
+			d.remove(f)
+	if FileAccess.file_exists(SETTINGS):
+		DirAccess.remove_absolute(SETTINGS)
+
+
+# --- helpers ----------------------------------------------------------------------------------
+
+func _push(e: InputEvent) -> void:
+	tree.root.push_input(e, true)
+
+
+func _mouse_button(pos: Vector2, pressed: bool, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	var e := InputEventMouseButton.new()
+	e.position = pos
+	e.button_index = button
+	e.pressed = pressed
+	if pressed:
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT if button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_MIDDLE
+	_push(e)
+
+
+func _motion(from: Vector2, to: Vector2, mask: int) -> void:
+	var m := InputEventMouseMotion.new()
+	m.position = to
+	m.relative = to - from
+	m.button_mask = mask
+	_push(m)
+
+
+## Press, move in `steps` motion events, release: a real drag.
+func _drag(from: Vector2, delta: Vector2, steps: int = 4) -> void:
+	_motion(from, from, 0)
+	_mouse_button(from, true)
+	var at := from
+	for i in steps:
+		var next := from + delta * float(i + 1) / float(steps)
+		_motion(at, next, MOUSE_BUTTON_MASK_LEFT)
+		at = next
+	_mouse_button(at, false)
+
+
+func _click(pos: Vector2) -> void:
+	_motion(pos, pos, 0)
+	_mouse_button(pos, true)
+	_mouse_button(pos, false)
+
+
+func _key_event(code: Key, pressed: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = pressed
+	_push(e)
+
+
+func _wheel(pos: Vector2, up: bool) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = pos
+		e.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+		e.pressed = pressed
+		e.factor = 1.0
+		_push(e)
+
+
+func _cell_screen(bay: float, floor_index: int) -> Vector2:
+	var world := Vector2(bay * WorldGrid.BAY_W, -(floor_index + 0.5) * WorldGrid.FLOOR_H)
+	return game.camera.world_to_screen(world)
+
+
+func _set_window(size: Vector2i, ui_scale: float = 1.0) -> void:
+	tree.root.size = size
+	game.settings.ui_scale = ui_scale
+	game._apply_settings()
+	await wait_frames(4)
+
+
+func _start() -> void:
+	var b := game.find_child("NewGameButton", true, false) as Button
+	check(b != null, "main menu has New Game")
+	_click(b.get_global_rect().get_center())
+	game.set_speed(SimClock.Speed.PAUSED)
+	await wait_frames(3)
+	game.camera.set_zoom_level(1.0)
+	game.camera.zoom = Vector2.ONE
+	game.camera.centre_on(Vector2(24 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.0))
+	await wait_frames(2)
+
+
+func _state_json() -> String:
+	return JSON.stringify(SaveCodec.state_to_dict(game.state))
+
+
+const ZOOM := 0.6
+var lift_id := -1
+
+
+## Starts a game with the demo people tower (lift at bays 28-30, floors G-6; offices at bays
+## 20-27 and flats at bays 31-42 on floors 1-6) in the Select tool, framed so the whole shaft and
+## its handles are inside the tower area at 1600×900.
+func _tower() -> RoomInstance:
+	await _start()
+	await _set_window(Vector2i(1600, 900))
+	check_eq(DemoTowers.people_tower(game.build_at), "", "demo tower builds")
+	game.close_all_modals()
+	game.history.clear()
+	var lift := game.state.room_at(28, 0)
+	lift_id = lift.id
+	game.set_tool(Hud.TOOL_SELECT)
+	game.camera.set_zoom_level(ZOOM)
+	game.camera.zoom = Vector2.ONE * ZOOM
+	game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 4.5))
+	await wait_frames(3)
+	return lift
+
+
+func _select_lift() -> void:
+	_click(_cell_screen(29.5, 3))
+	await wait_frames(3)
+	check_eq(game.selected_room_id, lift_id, "lift selected by clicking it")
+
+
+func _handle(end: int) -> Vector2:
+	return game.shaft_handles.handle_screen_rect(end).get_center()
+
+
+## Real drag of a handle to the middle of `floor_index`, stopping before the release so the
+## preview can be inspected. Returns the pointer position.
+func _drag_handle_to(end: int, floor_index: int) -> Vector2:
+	var from := _handle(end)
+	var to := Vector2(from.x, _cell_screen(29.5, floor_index).y)
+	_motion(from, from, 0)
+	_mouse_button(from, true)
+	var at := from
+	for i in 6:
+		var next := from.lerp(to, float(i + 1) / 6.0)
+		_motion(at, next, MOUSE_BUTTON_MASK_LEFT)
+		at = next
+	await wait_frames(2)
+	return at
+
+
+func test_handles_appear_on_the_selected_lift_in_the_select_tool_only() -> void:
+	await _tower()
+	check_eq(game.shaft_handles.room_id, -1, "no handles before anything is selected or hovered")
+	await _select_lift()
+	check_eq(game.shaft_handles.room_id, lift_id, "handles on the selected lift")
+	var area := game.hud.world_rect()
+	var top := game.shaft_handles.handle_screen_rect(ShaftResizePlan.End.TOP)
+	var bottom := game.shaft_handles.handle_screen_rect(ShaftResizePlan.End.BOTTOM)
+	var shaft := Rect2(game.camera.world_to_screen(WorldGrid.room_rect(28, 0, 3, 7).position),
+			WorldGrid.room_rect(28, 0, 3, 7).size * game.camera.zoom.x)
+	check(area.encloses(top) and area.encloses(bottom), "both handles inside the tower area")
+	check(top.get_center().y <= shaft.position.y + 1.0, "top handle at the top end")
+	check(bottom.get_center().y >= shaft.end.y - 1.0, "bottom handle at the bottom end")
+	check(absf(top.get_center().x - shaft.get_center().x) < 1.0, "top handle centred on the shaft")
+	game.set_tool("office")
+	await wait_frames(2)
+	check_eq(game.shaft_handles.room_id, -1, "no handles in a build tool")
+
+
+func test_hovering_a_lift_in_select_shows_its_handles() -> void:
+	await _tower()
+	var p := _cell_screen(29.5, 2)
+	_motion(p, p, 0)
+	await wait_frames(3)
+	check_eq(game.shaft_handles.room_id, lift_id, "hover shows the handles")
+	var off := _cell_screen(12, 3)
+	_motion(p, off, 0)
+	await wait_frames(3)
+	check_eq(game.shaft_handles.room_id, -1, "moving away hides them")
+
+
+func test_handles_keep_a_usable_size_at_every_zoom() -> void:
+	await _tower()
+	await _select_lift()
+	for z: float in [0.3, 0.6, 1.0, 2.0]:
+		game.camera.set_zoom_level(z)
+		game.camera.zoom = Vector2.ONE * z
+		game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.5))
+		await wait_frames(2)
+		var r := game.shaft_handles.handle_screen_rect(ShaftResizePlan.End.TOP)
+		check(r.size.x >= 28.0 and r.size.y >= 16.0, "zoom %.1f: handle %.0f×%.0f px" % [z, r.size.x, r.size.y])
+
+
+func test_dragging_the_top_handle_previews_then_extends_as_one_undoable_step() -> void:
+	await _tower()
+	await _select_lift()
+	var before := _state_json()
+	var balance := game.state.balance
+	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 8)
+	var plan := game.shaft_handles.plan
+	check(plan != null, "a preview is shown during the drag")
+	if plan == null:
+		return
+	check_eq([plan.bottom, plan.height], [0, 9], "preview spans G-8")
+	check_eq(plan.money_delta, -2 * 12000, "preview price for two floors")
+	var tip := game.hud.cursor_tip_text()
+	check(tip.contains("G–8") and tip.contains(Money.format(plan.money_delta)), "tip shows floors and price: %s" % tip)
+	check_eq(_state_json(), before, "nothing changes before the release")
+	check_eq(game.selected_room_id, lift_id, "selection kept during the drag")
+	_mouse_button(at, false)
+	await wait_frames(2)
+	var lift := game.state.get_room(lift_id)
+	check_eq([lift.floor_index, lift.top_floor()], [0, 8], "release extends to G-8")
+	check_eq(game.state.balance, balance - 2 * 12000, "charged exactly the previewed price")
+	check(game.shaft_handles.plan == null, "preview gone after the release")
+	check_eq(game.selected_room_id, lift_id, "still selected, no inspect click elsewhere")
+	_key(KEY_Z, true)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "one Ctrl+Z restores the tower and money")
+	_key(KEY_Y, true)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift_id).top_floor(), 8, "redo extends again")
+
+
+func test_a_unit_in_the_way_is_shown_before_release_and_nothing_changes() -> void:
+	await _tower()
+	var blocker := game.build_at("office", 24, 7).room # bays 24-31 on floor 7, over the shaft
+	check(blocker != null, "blocking office built")
+	game.history.clear()
+	await _select_lift()
+	var before := _state_json()
+	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 9)
+	var plan := game.shaft_handles.plan
+	check(plan != null and not plan.changed, "preview says nothing can be added")
+	check_eq(plan.blocked_floor if plan != null else 0, 7, "first conflicting floor is 7")
+	check_eq(plan.blocker_id if plan != null else -1, blocker.id, "the office is highlighted")
+	var tip := game.hud.cursor_tip_text()
+	check(tip.contains("Office Suite on floor 7 is in the way"), "tip gives the reason before release: %s" % tip)
+	_mouse_button(at, false)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "nothing changed")
+	check(game.hud.toasts.latest_text().contains("Office Suite on floor 7 is in the way"), "the reason is also toasted")
+	check(not game.history.can_undo(), "no undo step recorded")
+
+
+func test_a_partial_extension_is_obvious_before_release_and_commits_the_legal_part() -> void:
+	await _tower()
+	await _select_lift()
+	game.state.balance = 2 * 12000 + 500
+	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 11)
+	var plan := game.shaft_handles.plan
+	check(plan != null and plan.partial(), "preview is partial")
+	var tip := game.hud.cursor_tip_text()
+	check(tip.contains("G–8") and tip.contains("stops at"), "tip shows the reachable span and that it stops: %s" % tip)
+	check(tip.contains("Not enough money"), "tip gives the reason: %s" % tip)
+	_mouse_button(at, false)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift_id).top_floor(), 8, "the legal part is committed")
+
+
+func test_dragging_the_bottom_handle_into_the_basement_and_shortening() -> void:
+	await _tower()
+	await _select_lift()
+	var at := await _drag_handle_to(ShaftResizePlan.End.BOTTOM, -2)
+	_mouse_button(at, false)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift_id).floor_index, -2, "extended down to B2")
+	at = await _drag_handle_to(ShaftResizePlan.End.TOP, 4)
+	var plan := game.shaft_handles.plan
+	check(plan != null and plan.money_delta > 0, "shortening previews a refund")
+	check(game.hud.cursor_tip_text().contains("+"), "tip shows the refund as a gain: %s" % game.hud.cursor_tip_text())
+	_mouse_button(at, false)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift_id).top_floor(), 4, "shortened to floor 4")
+
+
+func test_escape_right_click_or_releasing_over_the_strip_cancels() -> void:
+	await _tower()
+	await _select_lift()
+	var before := _state_json()
+	await _drag_handle_to(ShaftResizePlan.End.TOP, 9)
+	_key_event(KEY_ESCAPE, true)
+	_key_event(KEY_ESCAPE, false)
+	await wait_frames(2)
+	check(game.shaft_handles.plan == null, "Esc ends the preview")
+	_mouse_button(_cell_screen(29.5, 9), false)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "Esc then release changes nothing")
+	await _select_lift()
+	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 9)
+	_mouse_button(at, true, MOUSE_BUTTON_RIGHT)
+	_mouse_button(at, false, MOUSE_BUTTON_RIGHT)
+	_mouse_button(at, false)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "right click cancels")
+	check_eq(game.current_tool, Hud.TOOL_SELECT, "right click cancelling a handle drag keeps Select")
+	await _select_lift()
+	await _drag_handle_to(ShaftResizePlan.End.TOP, 9)
+	var strip := game.hud.bottom_strip.get_global_rect().get_center()
+	_motion(_handle(ShaftResizePlan.End.TOP), strip, MOUSE_BUTTON_MASK_LEFT)
+	_mouse_button(strip, false)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "release over the construction strip changes nothing")
+	check(game.shaft_handles.plan == null, "and ends the preview")
+
+
+func test_a_handle_drag_never_pans_or_inspects() -> void:
+	await _tower()
+	await _select_lift()
+	var cam := game.camera.position
+	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 8)
+	check(game.camera.position.distance_to(cam) < 0.01, "camera did not pan")
+	check(not game.is_panning(), "not panning")
+	_mouse_button(at, false)
+	await wait_frames(2)
+	check_eq(game.selected_room_id, lift_id, "nothing else inspected")
+
+
+func test_space_drag_from_a_handle_pans_instead() -> void:
+	await _tower()
+	await _select_lift()
+	var before := _state_json()
+	var cam := game.camera.position
+	_key_event(KEY_SPACE, true)
+	_drag(_handle(ShaftResizePlan.End.TOP), Vector2(0, -120))
+	_key_event(KEY_SPACE, false)
+	await wait_frames(2)
+	check(game.camera.position.distance_to(cam) > 50.0, "Space+drag panned")
+	check_eq(_state_json(), before, "nothing resized")
+
+
+func test_inspector_states_each_refusal_as_visible_text() -> void:
+	await _tower()
+	game.build_at("office", 24, 7)
+	game.history.clear()
+	await _select_lift()
+	check(game.hud.lift_buttons["extend_up"].disabled, "Extend up disabled")
+	var text := game.hud.lift_reason_text()
+	check(text.contains("Extend up: Office Suite on floor 7 is in the way."), "visible reason for Extend up: %s" % text)
+	check(text.contains("Shorten top:"), "visible reason for Shorten top: %s" % text)
+	var plan := ShaftResizePlan.make(game.state, lift_id, ShaftResizePlan.End.TOP, 5)
+	check(text.contains(plan.reason), "same reason as the handle preview (%s)" % plan.reason)
+	check(game.hud.right_column.get_global_rect().encloses(game.hud.lift_reason_label().get_global_rect().grow(-0.5))
+			or not game.hud.lift_reason_label().is_visible_in_tree(), "reasons inside the inspector column")
+
+
+func test_a_handle_resize_while_people_ride_keeps_the_car_and_its_riders() -> void:
+	await _tower()
+	var car: LiftCar = game.sim.cars[lift_id]
+	game.sim.stage_full_occupancy()
+	var riding := func() -> bool: return car.passengers.size() >= 1 and car.step > 0
+	var found := false
+	for i in 4 * 3600:
+		if riding.call():
+			found = true
+			break
+		game.run_ticks(1)
+	check(found, "car mid-transfer with riders")
+	var riders := car.passengers.duplicate()
+	var crossing := car.crossing
+	await _select_lift()
+	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 8)
+	_mouse_button(at, false)
+	await wait_frames(2)
+	game.sim.ensure_synced()
+	check_eq(game.state.get_room(lift_id).top_floor(), 8, "extended")
+	check(game.sim.cars[lift_id] == car, "same car")
+	check_eq(car.passengers, riders, "riders kept")
+	check_eq(car.crossing, crossing, "the transfer in progress kept")
+	var restored: Variant = TowerSim.from_snapshot(game.state, game.sim.snapshot())
+	check(restored is TowerSim, "simulation consistent: %s" % [restored if restored is String else "ok"])
+
+
+func _key(code: Key, ctrl: bool = false) -> void:
+	for pressed: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = code
+		e.keycode = code
+		e.ctrl_pressed = ctrl
+		e.pressed = pressed
+		_push(e)
