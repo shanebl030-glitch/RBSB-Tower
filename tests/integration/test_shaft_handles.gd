@@ -454,3 +454,154 @@ func test_the_drag_tip_fits_beside_the_shaft_at_the_minimum_window() -> void:
 		_mouse_button(at, false)
 		await wait_frames(2)
 
+
+
+# --- drag intent (James's U2 review 8026574033) -------------------------------------------------
+# A press that never moves deliberately (no motion, or jitter within the pan threshold) never
+# resizes, wherever on the grip or its grab margin it lands; the preview shows no change until
+# there is real motion. A deliberate drag then targets the floor under the pointer, corrected
+# for where on the grip it was grabbed, so grabbing the margin does not add a floor.
+
+## A point on `end`'s grip: "centre", or "margin" just outside the drawn grip (inside the grab
+## margin, on the far side from the shaft: above the top grip / below the bottom grip).
+func _grip_point(end: int, where: String) -> Vector2:
+	var rect := game.shaft_handles.handle_screen_rect(end)
+	if where == "centre":
+		return rect.get_center()
+	var y := ceilf(rect.position.y - ShaftHandles.GRAB_MARGIN + 0.5) if end == ShaftResizePlan.End.TOP \
+			else floorf(rect.end.y + ShaftHandles.GRAB_MARGIN - 0.5)
+	return Vector2(roundf(rect.get_center().x), y)
+
+
+func _reset_tower() -> void:
+	while game.history.can_undo():
+		game.undo()
+	game.history.clear()
+	game.selected_room_id = lift_id
+	game.set_tool(Hud.TOOL_SELECT)
+	await wait_frames(2)
+
+
+## James's reproduction as written: click-release on the outer grab margin, no motion.
+func test_james_click_on_the_grab_margin_never_resizes() -> void:
+	await _tower()
+	await _select_lift()
+	game.state.balance = 333_000
+	for end: int in [ShaftResizePlan.End.TOP, ShaftResizePlan.End.BOTTOM]:
+		await _reset_tower()
+		var rect := game.shaft_handles.handle_screen_rect(end)
+		var p := Vector2(roundf(rect.get_center().x), ceilf(rect.position.y - 4.0) if end == ShaftResizePlan.End.TOP
+				else floorf(rect.end.y + 4.0 - 0.01))
+		game._update_hover(p)
+		check_eq(game.shaft_handles.end_at(p), end, "end %d: the margin point grabs the handle" % end)
+		var before := _state_json()
+		_mouse_button(p, true)
+		_mouse_button(p, false)
+		await wait_frames(2)
+		check_eq(_state_json(), before, "end %d: a click on the margin changes nothing" % end)
+		check(not game.history.can_undo(), "end %d: no undo step" % end)
+
+
+func test_presses_without_deliberate_motion_never_resize_at_any_zoom_or_ui_scale() -> void:
+	await _tower()
+	for ui_scale: float in [1.0, 0.8]:
+		await _set_window(Vector2i(1600, 900), ui_scale)
+		for z: float in [0.3, 0.6, 1.0, 2.0]:
+			game.camera.set_zoom_level(z)
+			game.camera.zoom = Vector2.ONE * z
+			for end: int in [ShaftResizePlan.End.TOP, ShaftResizePlan.End.BOTTOM]:
+				var focus := 6.4 if end == ShaftResizePlan.End.TOP else 0.4
+				game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * focus))
+				await _reset_tower()
+				for where: String in ["centre", "margin"]:
+					var label := "scale %.1f zoom %.1f end %d %s" % [ui_scale, z, end, where]
+					var p := _grip_point(end, where)
+					if not game.hud.world_rect().has_point(p):
+						check(false, "%s: grip point inside the tower area" % label)
+						continue
+					game._update_hover(p)
+					check_eq(game.shaft_handles.end_at(p), end, "%s: grabs the handle" % label)
+					var before := _state_json()
+					# Press, jitter within the threshold (3 px), release.
+					_motion(p, p, 0)
+					_mouse_button(p, true)
+					await wait_frames(1)
+					var plan := game.shaft_handles.plan
+					check(plan != null and not plan.changed, "%s: preview shows no change on press" % label)
+					var j := p + Vector2(2, -2) if end == ShaftResizePlan.End.TOP else p + Vector2(-2, 2)
+					_motion(p, j, MOUSE_BUTTON_MASK_LEFT)
+					await wait_frames(1)
+					plan = game.shaft_handles.plan
+					check(plan != null and not plan.changed, "%s: still no change after a 3 px jitter" % label)
+					_mouse_button(j, false)
+					await wait_frames(1)
+					check_eq(_state_json(), before, "%s: nothing changed" % label)
+					check(not game.history.can_undo(), "%s: no undo step" % label)
+
+
+func test_a_deliberate_drag_from_the_margin_reaches_exactly_the_next_floor() -> void:
+	await _tower()
+	await _select_lift()
+	for end: int in [ShaftResizePlan.End.TOP, ShaftResizePlan.End.BOTTOM]:
+		var focus := 6.0 if end == ShaftResizePlan.End.TOP else 1.0
+		game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * focus))
+		await _reset_tower()
+		for where: String in ["margin", "centre"]:
+			await _reset_tower()
+			var p := _grip_point(end, where)
+			var next_floor := 7 if end == ShaftResizePlan.End.TOP else -1
+			var to := Vector2(p.x, _cell_screen(29.5, next_floor).y)
+			_motion(p, p, 0)
+			_mouse_button(p, true)
+			var at := p
+			for i in 5:
+				var n := p.lerp(to, float(i + 1) / 5.0)
+				_motion(at, n, MOUSE_BUTTON_MASK_LEFT)
+				at = n
+			await wait_frames(1)
+			_mouse_button(at, false)
+			await wait_frames(2)
+			var lift := game.state.get_room(lift_id)
+			var want := [0, 7] if end == ShaftResizePlan.End.TOP else [-1, 6]
+			check_eq([lift.floor_index, lift.top_floor()], want, "end %d %s: one floor added, not two" % [end, where])
+
+
+func test_a_lost_release_or_focus_loss_cancels_without_change() -> void:
+	await _tower()
+	await _select_lift()
+	var before := _state_json()
+	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 8)
+	check(game.is_resizing_shaft(), "dragging")
+	# The release never arrives: the next motion reports no buttons held.
+	_motion(at, at + Vector2(0, -5), 0)
+	await wait_frames(2)
+	check(not game.is_resizing_shaft(), "a motion with no button held ends the drag")
+	_mouse_button(at, false)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "nothing changed after a lost release")
+	at = await _drag_handle_to(ShaftResizePlan.End.TOP, 8)
+	check(game.is_resizing_shaft(), "dragging again")
+	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await wait_frames(2)
+	check(not game.is_resizing_shaft(), "losing focus ends the drag")
+	check(game.shaft_handles.plan == null, "and the preview")
+	_mouse_button(at, false)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "nothing changed after focus loss")
+
+
+func test_wheel_zoom_during_a_still_press_does_not_resize() -> void:
+	await _tower()
+	await _select_lift()
+	var before := _state_json()
+	var p := _grip_point(ShaftResizePlan.End.TOP, "margin")
+	_motion(p, p, 0)
+	_mouse_button(p, true)
+	_wheel(p, false)
+	_wheel(p, false)
+	await wait_frames(30)
+	var plan := game.shaft_handles.plan
+	check(plan != null and not plan.changed, "zooming under a still press previews no change")
+	_mouse_button(p, false)
+	await wait_frames(2)
+	check_eq(_state_json(), before, "nothing changed")
