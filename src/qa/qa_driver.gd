@@ -2255,7 +2255,7 @@ func _u2_handles() -> void:
 	await _frames(6)
 	for end: int in [ShaftResizePlan.End.TOP, ShaftResizePlan.End.BOTTOM]:
 		var gr := game.shaft_handles.handle_screen_rect(end)
-		var gp := Vector2(roundf(gr.get_center().x), ceilf(gr.position.y - 3.5) if end == ShaftResizePlan.End.TOP else floorf(gr.end.y + 3.5))
+		var gp := Vector2(roundf(gr.get_center().x), ceilf(gr.position.y - 4.0) if end == ShaftResizePlan.End.TOP else floorf(gr.end.y + 4.0 - 0.01))
 		_u1_mouse(gp, gp, MOUSE_BUTTON_LEFT, null, 0)
 		await _frames(4)
 		var grabs := game.shaft_handles.end_at(gp) == end
