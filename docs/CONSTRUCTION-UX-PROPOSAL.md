@@ -450,3 +450,213 @@ GPU measurements on Shano's laptop remain a separate gate.
 - **Drawing:** joined sides have no end wall. The first section is the entrance; the following
   sections are the lounge variant.
 
+
+## 12. U3 layer design: lift shafts inside lobbies (for review before coding)
+
+Gate: James 8029988378 (L PASS; prepare the U3 layer design before coding), Shano 8030021393.
+Builds on §3 (U3 outline) and the approved decisions D2 (lobby price unchanged under a shaft),
+D3 (no placement or extension through offices, flats or cafés, and no demolition) and D5 (no
+stairs overlay in U3), plus §11.4 and L3. Nothing here is implemented. Created By Shane BlackbuRn
+
+### 12.1 What the game does today (checked at 4571306)
+- **One room per cell.** `TowerState._cells` maps each cell to one room id. `_check_geometry`
+  refuses any overlap ("Space is occupied by Lobby"), and undo, redo and save loading apply it
+  again.
+- **Walking routes come from occupancy.** `TransportNetwork` builds a floor's walk segments from
+  `is_occupied`, so people already walk across a shaft standing between two lobbies. Lift stops
+  sit at the shaft centre (`lift_x`). Entrances (`lobby_points`) are lobby centres.
+- **Support counts any built cell.** `support_floor_for_span` and `_dependents_on_cells` work
+  cell by cell. `support_depth` gives the load order.
+- **Old builds refuse newer saves.** `SaveCodec` refuses a newer save format with "This save was
+  made by a newer version…" (it never misreads one).
+- **Lobby groups are unchanged by L.** In the demo tower, lobby 16–27, shaft 28–30 and lobby
+  31–42 are two lobby groups: the shaft is not lobby, so it separates them.
+
+### 12.2 Layer model
+- **Three layers, decided by the room's kind** (a validated `layer` field in `game_rules.json`,
+  defaulting from the kind):
+  - *floor:* lobby;
+  - *transport:* lift shaft;
+  - *unit:* office, apartment, café, and stairs, which stay exclusive (D5).
+- **The only legal overlap is a lift-shaft cell on a lobby cell.** Every other overlap stays
+  illegal: shaft and unit, shaft and stairs, shaft and shaft, lobby and lobby, lobby and unit.
+  D3 holds: nothing is demolished or charged to make room.
+- **Data.** `RoomInstance` is unchanged. `TowerState` keeps two cell indexes: `_cells` (floor
+  and unit layers, one room per cell as today) and `_shaft_cells` (lifts).
+- **No silent change of meaning.** Instead of a `room_at` that would quietly change meaning,
+  there are explicit queries:
+  - `base_at(b, f)`: the lobby, unit or stairs;
+  - `shaft_at(b, f)`;
+  - `rooms_at(b, f)`: top layer first;
+  - `is_occupied`: either index.
+  
+  `room_at` is removed, so the compiler forces every one of its ~20 call sites (controller,
+  structure layer, view, support, resize plan) to choose one. Each choice is listed in the PR.
+- **Lobby identity and footprint are unchanged.** A lobby keeps its id, price, refund, footprint
+  (including the cells under a shaft) and its connected group. `lobby_group` follows base-layer
+  lobbies, so a shaft inside a lobby never splits it.
+- **Shaft identity is independent.** It keeps its own id, its normal price per floor (including
+  the lobby floor), its normal refund and its own support. Lobby price is unchanged (D2), and
+  nothing is charged twice.
+
+### 12.3 Support
+- A cell is "built" if either index holds it, so the rule is unchanged.
+  - A shaft starting on the ground floor stands on the ground, not on the lobby.
+  - A shaft starting above ground rests on whatever is below, as today.
+  - Rooms above rest cell by cell on the shaft top or the lobby.
+- `_dependents_on_cells` looks at both layers. So a room resting on a shaft top inside a lobby
+  blocks demolishing the shaft, and anything on the lobby blocks demolishing the lobby, exactly
+  as today.
+- The load order (`support_depth`) is unchanged: both structures on floor 0 are anchored by the
+  ground.
+
+### 12.4 Placement and extension (non-destructive)
+- **Building a shaft over lobby cells** is allowed. The preview shows:
+  - the exact footprint and floors;
+  - the shaft price only;
+  - "Inside Lobby, bays a–b. The lobby is unchanged."
+- **Anything else in the way refuses**, with the blocking room named and outlined (the same
+  amber outline as L).
+- **Extension** (U2 handles and inspector buttons) uses the same layered check, so a shaft can be
+  extended down from the lobby floor into basements, or up from a basement through the lobby.
+  `ShaftResizePlan` only changes what counts as a conflict.
+- **Laying a lobby section over an existing shaft** (decision U3-A, below) is the same overlap
+  seen from the other side. It is needed so a lobby can be built around a central shaft that was
+  placed first.
+
+### 12.5 Selection and inspection (unambiguous)
+- **A shared cell targets the shaft** for Select hover, inspect and the Demolish tool, because
+  the shaft is the top layer. The outline covers only the shaft, and the tip says
+  "Lift Shaft, floors G–6 (inside Lobby, bays 0–17)". The lobby is never the target from a
+  shared cell, so a demolish click there can only ever affect the shaft.
+- **The lobby is selected** from any lobby cell outside a shaft. A 6-bay section always has free
+  cells, because a shaft is 3 bays wide.
+- **Cross-links in the inspector:**
+  - shaft: "Stands inside: Lobby, bays 0–17 [Select lobby]";
+  - lobby: "Lift shafts inside: Lift Shaft, bays 7–9 [Select]".
+- The U2 handles are unchanged: they belong to the shaft.
+
+### 12.6 Demolition (L3)
+- **A lobby is refused** while any shaft has a cell on any of its cells, with each shaft named
+  and outlined together with the other blockers:
+  "Cannot demolish this lobby: Lift Shaft (bays 7–9) stands inside it. Remove it first."
+  Nothing is removed silently.
+- **Demolishing a shaft inside a lobby** follows today's rules (refused while something rests on
+  its top). The lobby is untouched, and its cells read as plain lobby again.
+- **Undo and redo** of build, extend and demolish are exact inverses, re-validated against the
+  layered rule. A lobby demolition is never undone into a state that hides a shaft conflict.
+
+### 12.7 People, routes and replay
+- **No routing or transfer code changes.**
+  - Walk segments are still the union of occupied cells.
+  - Stops are still at the shaft centre, so on the lobby floor people walk through the lobby to
+    the shaft.
+  - Entrances stay at lobby centres. Moving them would change existing towers' routes.
+- **Neutrality.** Existing towers contain no overlaps, so their behaviour must stay bit-identical:
+  - the P3.1 neutrality test passes unchanged;
+  - a new check compares transfer-log, state and accounts hashes on the demo tower and L's busy
+    tower against the pre-U3 build.
+- **Interior shafts get the P2 replay method:**
+  - live transfers through a lobby-floor stop;
+  - save every tick, reload, and replay against the uninterrupted game;
+  - undo and redo mid-transfer;
+  - natural-day queue continuity with people crossing the lobby in front of the shaft.
+
+### 12.8 Drawing
+- **Draw order.** Transport visuals are drawn above floor rooms (fixed z order), whatever the
+  build order.
+- **Lobby furniture avoids shafts.** The lobby painter is given the spans covered by shafts, and
+  places the door, desk, benches, prints and plants outside them (deterministic). The entrance
+  door moves to the first free span. The lobby is redrawn when a shaft over it is added,
+  removed or resized. Join flags (L) are unchanged.
+- **The shaft's lobby-floor storey** shows its doors opening onto the lobby, with the lobby's back
+  wall continuing on both sides. People and queues are drawn as today, in front of both.
+
+### 12.9 Saves: schema, migration and rollback
+- **Room records are unchanged.** Schema 8 means only "layered placement rule".
+  - A schema ≤ 7 file containing an overlap is refused as invalid (tamper protection).
+  - A schema 8 file is validated with the layered rule.
+  - Migration 7→8 changes no data.
+- **Writer (decision U3-B, recommended): write 8 only when the tower contains an interior shaft,
+  and 7 otherwise.** Towers without one stay openable by older builds, including Shano's
+  `eaaffed7d29f` candidate. A tower with one is refused by older builds with the existing
+  "newer version" message, never misread. The alternative is always writing 8, which is simpler
+  but makes every new save unreadable by older builds.
+- **Old saves with shafts between lobby sections are loaded unchanged.**
+  - Nothing is moved, merged or deleted.
+  - Their lobbies stay separate groups (the shaft's cells are not lobby cells).
+  - State is byte-identical after load, and replay matches.
+  
+  This is tested with a demo-tower save, the real v0.1.0 fixture, and a generated schema 7 save
+  with lobby | shaft | lobby and live riders (decision U3-C).
+- **Rollback:**
+  - Code: revert the U3 commits. There is no data migration to undo.
+  - Saves: schema 7 saves never change format. Schema 8 saves are refused cleanly by older
+    builds, so the safe path back is a pre-update backup (the Beta 2 stage 6 updater design
+    makes those automatic).
+- **Tamper tests** load each of these and expect a refusal with nothing loaded:
+  - a shaft overlapping an office, flat, café, stairs or another shaft;
+  - a lobby overlapping a lobby;
+  - a schema 7 file with an interior shaft;
+  - a shaft hanging unsupported inside a lobby.
+
+### 12.10 Tests (written first, shown red)
+- **Rules:**
+  - a central shaft in a lobby (alone, and in the mixed demo tower);
+  - two shafts in one lobby;
+  - a shaft through the lobby from a basement;
+  - extension up and down through the lobby floor;
+  - blocked by each unit type and by stairs, with the blocker named and state byte-identical;
+  - price charged once;
+  - the lobby's id, cost and group unchanged;
+  - a lobby section laid around an existing shaft (if U3-A).
+- **L3:** lobby demolition refused from every section while any shaft is inside it, naming the
+  shaft, with nothing changed; allowed after the shaft is removed.
+- **Selection:**
+  - a shared cell targets the shaft in Select, Demolish and hover;
+  - inspector cross-links;
+  - a demolish click on a shared cell never touches the lobby.
+- **History:** undo and redo across every overlay action, including a redo refused after an
+  external change.
+- **Saves:** schema 8 round trip; schema 7 written when there is no overlap; the old-save
+  fixtures byte-identical; every tamper case.
+- **Simulation:** neutrality hashes on existing towers; live-transfer replay at a lobby-floor
+  stop; a natural day with people crossing in front of the shaft.
+- **Drawing:**
+  - transport is drawn above the lobby whatever the build order;
+  - lobby furniture is outside shaft spans;
+  - neighbours and the lobby are redrawn on shaft add, remove and resize.
+
+### 12.11 Evidence
+Real running-game captures, through real input, at 1024×720, 1600×900, 2560×1600 and
+3840×2160, labelled as a software proxy:
+- before (today's "Space is occupied by Lobby" refusal);
+- the interior-shaft preview and the built shaft;
+- people crossing in front of the shaft;
+- a shaft extended down through the lobby floor;
+- an office blocking placement or extension;
+- a refused lobby demolition naming the shaft;
+- shaft removal leaving a plain lobby;
+- save, reload and continue.
+
+There will also be a short clip.
+
+### 12.12 Decisions for Shano (recommendation first)
+- **U3-A:** a lobby section may be laid over an existing shaft (the same overlap, from the other
+  side). *Yes.*
+- **U3-B:** write save format 8 only when an interior shaft exists, so other towers stay
+  openable by older builds. *Yes.*
+- **U3-C:** in old saves, a shaft standing *between* two lobby sections stays a separator: no
+  automatic merge, move or deletion. With 6-bay sections and a 3-bay shaft gap, the two lobbies
+  cannot be joined without rebuilding one of them. *Keep as is.*
+- **U3-D:** a click on a shared cell targets the shaft, and the lobby is reached from its free
+  cells or the inspector link. *Yes.*
+
+### 12.13 Slicing
+One review gate. The commits are staged:
+1. core layer rules, support, history and saves (tests first);
+2. selection, preview, inspector and drawing;
+3. QA scenario, captures and clip.
+
+U3 covers lift shafts only (D5: stairs stay exclusive). No routing changes and no new feature
+scope.
