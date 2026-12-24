@@ -224,6 +224,17 @@ func _press_button(b: Button) -> void:
 	_click(b.get_global_rect().get_center())
 
 
+## A real left press on `b`, held for `frames` frames, released at the same point.
+func _held_press(b: Button, frames: int) -> void:
+	var p := b.get_global_rect().get_center()
+	_u1_mouse(p, p, MOUSE_BUTTON_LEFT, null, 0)
+	await _frames(1)
+	_u1_mouse(p, p, MOUSE_BUTTON_LEFT, true, MOUSE_BUTTON_MASK_LEFT)
+	await _frames(frames)
+	_u1_mouse(p, p, MOUSE_BUTTON_LEFT, false, 0)
+	await _frames(2)
+
+
 # --- scenarios --------------------------------------------------------------------------------
 
 func _start_new_game() -> void:
@@ -2594,6 +2605,7 @@ func _u3_shafts() -> void:
 	var pv1 := _l_preview()
 	await _shot("u3-1-preview-inside-lobby")
 	_expect(pv1.get("valid", false), "a shaft inside the lobby is previewed as allowed: %s" % [pv1])
+	_expect(String(pv1.get("tip", "")).contains("Inside Lobby, bays 16–27. The lobby is unchanged."), "§12.4 tip: inside the lobby, unchanged: %s" % [pv1])
 	await _l_click(_l_cell(25.5, -1))
 	var inner := game.state.shaft_at(25, 0)
 	_expect(inner != null and inner.bay == 24, "shaft built at bays 24-26 inside the lobby")
@@ -2616,6 +2628,26 @@ func _u3_shafts() -> void:
 	await _l_click(_l_cell(51.5, 0))
 	var bridge := game.state.shaft_at(51, 0)
 	_expect(bridge != null and bridge.bay == 50, "bridging shaft at bays 50-52")
+	# 2b. §12.4: a refused placement names and outlines everything in the way (an office and the
+	# main lift shaft), in the same amber as L.
+	_l_hover(_l_cell(27.5, 1))
+	await _frames(hold)
+	var pv2b := _l_preview()
+	await _shot("u3-3b-refused-placement-blockers")
+	_expect(not pv2b.get("valid", true), "a shaft over an office and a lift is refused: %s" % [pv2b])
+	_expect((pv2b.get("blockers", []) as Array).has([20, 27, 1]) and (pv2b.get("blockers", []) as Array).has([28, 30, 0]),
+			"the office and the main shaft are outlined: %s" % [pv2b])
+	_expect(String(pv2b.get("tip", "")).contains("Office Suite"), "and named: %s" % [pv2b])
+	steps.append({"step": "refused placement blockers", "preview": pv2b})
+	# 2c. §12.5: Select hover on the bridging shaft says which lobbies it stands in.
+	game.set_tool(Hud.TOOL_SELECT)
+	_l_hover(_l_cell(51.5, 0))
+	await _frames(hold)
+	var tip2c := game.hud.cursor_tip_text()
+	await _shot("u3-3c-select-hover-inside-lobbies")
+	_expect(tip2c.contains("Lift Shaft, floors G–1 (inside Lobby, bays 45–50 and Lobby, bays 52–57)"), "select hover tip (on the shaft or its grip): %s" % tip2c)
+	steps.append({"step": "select hover", "tip": tip2c})
+	game.set_tool("lift")
 	# 3. U3-E: a shaft that would wall lobby 45-50 off is refused, and the tip says why.
 	_l_hover(_l_cell(47.5, 0))
 	await _frames(hold)
@@ -2636,9 +2668,11 @@ func _u3_shafts() -> void:
 		shaft_links.append(b.text)
 	await _shot("u3-4-shaft-inspector-links")
 	_expect(shaft_links == ["Select Lobby, bays 45–50 (1 section)", "Select Lobby, bays 52–57 (1 section)"], "shaft links both lobbies: %s" % [shaft_links])
+	# A real press held for 12 frames (0.4 s of game time at 30 fps, across the 0.25 s live
+	# inspector refresh), released at the same point (James 8045486728).
 	var links := game.hud.inspector_link_buttons()
 	if links.size() == 2:
-		_press_button(links[1])
+		await _held_press(links[1], 12)
 		await _frames(hold)
 	var lobby_links: Array = []
 	for b: Button in game.hud.inspector_link_buttons():
@@ -2646,7 +2680,13 @@ func _u3_shafts() -> void:
 	await _shot("u3-5-lobby-inspector-link")
 	_expect(game.selected_room_id == game.state.base_at(52, 0).id, "the link selected the right-hand lobby")
 	_expect(lobby_links == ["Select Lift Shaft, floors G–1, bays 50–52"], "the lobby links back: %s" % [lobby_links])
-	steps.append({"step": "inspector links", "shaft": shaft_links, "lobby": lobby_links})
+	var back_links := game.hud.inspector_link_buttons()
+	if back_links.size() == 1:
+		await _held_press(back_links[0], 12)
+		await _frames(4)
+	_expect(game.selected_room_id == bridge.id, "the held click on the lobby's link selects the shaft again")
+	steps.append({"step": "inspector links", "shaft": shaft_links, "lobby": lobby_links, "held_press_frames": 12,
+		"back_to_shaft": game.selected_room_id == bridge.id})
 	# 5. L3: the lobby cannot be demolished while the shaft stands in it; the shaft is outlined.
 	game.set_tool(Hud.TOOL_DEMOLISH)
 	_l_hover(_l_cell(46.5, 0))

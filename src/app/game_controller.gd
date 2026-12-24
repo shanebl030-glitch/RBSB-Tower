@@ -871,6 +871,45 @@ func _handle_shaft_drag(event: InputEvent) -> bool:
 	return false
 
 
+## §12.4: what a valid placement shares with the structure already there, and that it stays as
+## it is: "Inside Lobby, bays 45–50. The lobby is unchanged." for a lift, "Around Lift Shaft,
+## floors G–1, bays 59–61. The shaft is unchanged." for a lobby section. "" when nothing is shared.
+func _shared_space_hint(t: RoomType, bay: int, floor_index: int, height: int) -> String:
+	var names: PackedStringArray = []
+	if t.is_lift():
+		for g: Array in state.lobby_groups_in_span(bay, floor_index, t.width_bays, height):
+			var first: RoomInstance = g[0]
+			var last: RoomInstance = g[g.size() - 1]
+			names.append("Lobby, bays %d–%d" % [first.bay, last.end_bay() - 1])
+		if names.is_empty():
+			return ""
+		return "Inside %s. %s" % [" and ".join(names), "The lobby is unchanged." if names.size() == 1 else "The lobbies are unchanged."]
+	if t.id == TowerState.LOBBY_TYPE:
+		for shaft: RoomInstance in state.shafts_in_span(bay, floor_index, t.width_bays):
+			names.append("%s, floors %s–%s, bays %d–%d" % [rules.get_type(shaft.type_id).display_name,
+					Floors.label(shaft.floor_index), Floors.label(shaft.top_floor()), shaft.bay, shaft.end_bay() - 1])
+		if names.is_empty():
+			return ""
+		return "Around %s. %s" % [" and ".join(names), "The shaft is unchanged." if names.size() == 1 else "The shafts are unchanged."]
+	return ""
+
+
+## §12.5: "Lift Shaft, floors G–6 (inside Lobby, bays 0–17)" for a lift standing in lobbies
+## (each named, left first); "" for anything else.
+func _inside_lobbies_tip(room: RoomInstance) -> String:
+	if not rules.get_type(room.type_id).is_lift():
+		return ""
+	var lobbies: PackedStringArray = []
+	for g: Array in state.lobby_groups_for_shaft(room.id):
+		var first: RoomInstance = g[0]
+		var last: RoomInstance = g[g.size() - 1]
+		lobbies.append("Lobby, bays %d–%d" % [first.bay, last.end_bay() - 1])
+	if lobbies.is_empty():
+		return ""
+	return "%s, floors %s–%s (inside %s)" % [rules.get_type(room.type_id).display_name,
+			Floors.label(room.floor_index), Floors.label(room.top_floor()), " and ".join(lobbies)]
+
+
 ## True while a lift shaft's end handle is being dragged.
 func is_resizing_shaft() -> bool:
 	return _handle_room != -1
@@ -1133,7 +1172,10 @@ func _update_hover(screen_pos: Vector2) -> void:
 		return
 	if in_world and view.shaft_handles.hot_end != -1:
 		view.preview.hide_preview()
-		hud.show_cursor_tip(screen_pos, "Drag to extend or shorten the shaft at this end.", true)
+		var grip_tip := "Drag to extend or shorten the shaft at this end."
+		var gripped := state.get_room(view.shaft_handles.room_id)
+		var in_lobbies := _inside_lobbies_tip(gripped) if gripped != null else ""
+		hud.show_cursor_tip(screen_pos, grip_tip + ("\n" + in_lobbies if in_lobbies != "" else ""), true)
 		return
 	if has_modal() or not vp.has_point(screen_pos) or hud.is_pointer_over_ui(screen_pos) or is_panning() or _space_down:
 		view.preview.hide_preview()
@@ -1143,7 +1185,10 @@ func _update_hover(screen_pos: Vector2) -> void:
 		var t := rules.get_type(current_tool)
 		var p := _placement_at(t, world_pos)
 		var check := state.check_build(current_tool, p.x, p.y, p.z)
-		view.preview.show_build(current_tool, p.x, p.y, t.width_bays, check.is_ok(), p.z)
+		var in_way: Array[Rect2] = []
+		for r: RoomInstance in check.blockers:
+			in_way.append(WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height))
+		view.preview.show_build(current_tool, p.x, p.y, t.width_bays, check.is_ok(), p.z, in_way)
 		var cost := t.cost_for(p.z)
 		var title := t.display_name
 		if t.is_transport():
@@ -1152,12 +1197,25 @@ func _update_hover(screen_pos: Vector2) -> void:
 		var joins := _lobby_join_hint(current_tool, p.x, p.y, t.width_bays)
 		if joins != "":
 			tip += "\n" + joins
+		var shared := _shared_space_hint(t, p.x, p.y, p.z)
+		if shared != "":
+			tip += "\n" + shared
 		if t.is_lift() and _lift_anchor_floor == NO_DRAG:
 			tip += "\nPress and drag up or down to choose the floors."
 		if check.is_ok():
 			hud.show_cursor_tip(screen_pos, tip, true)
 		else:
-			hud.show_cursor_tip(screen_pos, check.message, false)
+			var refusal := check.message
+			if check.blockers.size() > 1: # §12.4: name everything outlined (up to three, as L)
+				var named: PackedStringArray = []
+				for r: RoomInstance in check.blockers.slice(0, 3):
+					var where := "floor %s" % Floors.label(r.floor_index) if r.height == 1 \
+							else "floors %s–%s" % [Floors.label(r.floor_index), Floors.label(r.top_floor())]
+					named.append("%s (%s)" % [rules.get_type(r.type_id).display_name, where])
+				refusal += "\nIn the way: " + ", ".join(named)
+				if check.blockers.size() > 3:
+					refusal += " and %d more" % (check.blockers.size() - 3)
+			hud.show_cursor_tip(screen_pos, refusal, false)
 		return
 	var room := state.room_at(cell.x, cell.y)
 	if room == null:
@@ -1175,4 +1233,9 @@ func _update_hover(screen_pos: Vector2) -> void:
 		hud.show_cursor_tip(screen_pos, check.message, check.is_ok())
 	else:
 		view.preview.show_target(rect, true, false)
-		hud.hide_cursor_tip()
+		# §12.5: a shaft standing in lobbies says so; every other hover keeps no tip.
+		var in_lobbies := _inside_lobbies_tip(room)
+		if in_lobbies == "":
+			hud.hide_cursor_tip()
+		else:
+			hud.show_cursor_tip(screen_pos, in_lobbies, true)

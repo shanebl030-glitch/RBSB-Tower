@@ -367,3 +367,205 @@ func test_a_click_on_a_short_shafts_grip_selects_it_without_changing_anything() 
 	check_eq(_state_json(), before, "nothing changed")
 	check_eq(game.selected_room_id, bridge.id, "the shaft is selected")
 	check_eq(game.hud.inspector_link_buttons().size(), 2, "its lobby links are reachable")
+
+
+# --- James 8045486728: real presses across the live inspector refresh ----------------------------
+
+## Press the left button over `b`, keep it down across a live inspector refresh (the 0.25 s
+## timer in GameController._process, and one forced refresh to be sure), release at the very same
+## point. Returns after two frames.
+func _press_across_refresh(b: Button, hold_ms: int = 350) -> void:
+	var p := b.get_global_rect().get_center()
+	_motion(p, p, 0)
+	_mouse_button(p, true)
+	await tree.create_timer(hold_ms / 1000.0).timeout
+	game._show_selected_info()
+	await wait_frames(1)
+	_mouse_button(p, false)
+	await wait_frames(2)
+
+
+func _select_by_click(bay: float, floor_index: int) -> void:
+	game.set_tool(Hud.TOOL_SELECT)
+	game.click_world(game.camera.screen_to_world(_cell_screen(bay, floor_index)))
+	await wait_frames(2)
+
+
+func test_inspector_links_take_a_real_click_held_across_a_live_refresh() -> void:
+	var t := await _u3_tower()
+	var bridge: RoomInstance = t["bridge"]
+	var left_lobby := game.state.base_at(45, 0).id
+	var right_lobby := game.state.base_at(52, 0).id
+	for running: bool in [false, true]:
+		game.set_speed(SimClock.Speed.NORMAL if running else SimClock.Speed.PAUSED)
+		var when := "time running" if running else "paused"
+		# Shaft -> right-hand lobby (the second of two links).
+		await _select_by_click(51.5, 1)
+		check_eq(game.selected_room_id, bridge.id, "%s: the bridging shaft is selected" % when)
+		var links := game.hud.inspector_link_buttons()
+		check_eq(links.size(), 2, "%s: two lobby links" % when)
+		if links.size() != 2:
+			return
+		var first := links[0]
+		game._show_selected_info()
+		await wait_frames(1)
+		check(game.hud.inspector_link_buttons().size() == 2 and game.hud.inspector_link_buttons()[0] == first,
+				"%s: an unchanged refresh keeps the same link controls" % when)
+		await _press_across_refresh(links[1])
+		check_eq(game.selected_room_id, right_lobby, "%s: the held click selects the right-hand lobby" % when)
+		# Lobby -> shaft (the other direction).
+		var back := game.hud.inspector_link_buttons()
+		check_eq(back.size(), 1, "%s: the lobby links back to its shaft" % when)
+		if back.size() == 1:
+			await _press_across_refresh(back[0])
+			check_eq(game.selected_room_id, bridge.id, "%s: the held click selects the shaft again" % when)
+		# Shaft -> left-hand lobby (the first link): the right target, not just any lobby.
+		links = game.hud.inspector_link_buttons()
+		if links.size() == 2:
+			await _press_across_refresh(links[0])
+			check_eq(game.selected_room_id, left_lobby, "%s: the first link selects the left-hand lobby" % when)
+	game.set_speed(SimClock.Speed.PAUSED)
+
+
+func test_inspector_links_follow_a_layout_change_and_still_take_a_held_click() -> void:
+	var t := await _u3_tower()
+	var right_lobby := game.state.base_at(52, 0).id
+	await _select_by_click(54.5, 0)
+	check_eq(game.selected_room_id, right_lobby, "the right-hand lobby is selected")
+	check_eq(_link_texts(), ["Select Lift Shaft, floors G–2, bays 50–52"] as Array[String], "one shaft link")
+	# A second shaft is built in the lobby while its inspector is open: the next refresh lists it.
+	var second := game.build_at("lift", 55, 0, 2)
+	check(second.is_ok(), "second shaft at 55-57: %s" % second.message)
+	game._show_selected_info()
+	await wait_frames(1)
+	check_eq(_link_texts(), ["Select Lift Shaft, floors G–2, bays 50–52", "Select Lift Shaft, floors G–1, bays 55–57"] as Array[String],
+			"the refresh lists both shafts, left first")
+	var links := game.hud.inspector_link_buttons()
+	if links.size() == 2:
+		await _press_across_refresh(links[1])
+		check_eq(game.selected_room_id, second.room.id, "the held click on the new link selects the new shaft")
+	check(t["bridge"] != null, "fixture")
+
+
+func test_lift_buttons_take_a_real_click_held_across_a_live_refresh() -> void:
+	var t := await _u3_tower()
+	var bridge: RoomInstance = t["bridge"]
+	await _select_by_click(51.5, 1)
+	var b: Button = game.hud.lift_buttons["extend_up"]
+	check(not b.disabled, "extend up is allowed")
+	await _press_across_refresh(b)
+	check_eq(game.state.get_room(bridge.id).top_floor(), 3, "the held click extends the shaft by one floor")
+
+
+# --- James 8045486728: §12.4 placement feedback ----------------------------------------------------
+
+func test_a_valid_shaft_inside_a_lobby_says_so_and_that_the_lobby_is_unchanged() -> void:
+	await _u3_tower()
+	game.set_tool("lift")
+	game._update_hover(_place_screen(45, 3, 0))
+	var tip := game.hud.cursor_tip_text()
+	check(game.view.preview.target_valid(), "allowed: %s" % tip)
+	check(tip.contains("Inside Lobby, bays 45–50."), "the tip names the lobby and its bays: %s" % tip)
+	check(tip.contains("The lobby is unchanged."), "and says the lobby is unchanged: %s" % tip)
+	check(tip.contains("-$64,000"), "the shaft price only: %s" % tip)
+	# Outside any lobby: no such line.
+	game._update_hover(_place_screen(59, 3, 0))
+	check(not game.hud.cursor_tip_text().contains("Inside Lobby"), "a shaft outside lobbies says nothing about one: %s" % game.hud.cursor_tip_text())
+
+
+func test_a_shaft_across_two_lobbies_names_both() -> void:
+	var t := await _u3_tower()
+	check(game.demolish_room(t["bridge"].id).is_ok(), "remove the bridging shaft")
+	game.set_tool("lift")
+	game._update_hover(_place_screen(50, 3, 0))
+	var tip := game.hud.cursor_tip_text()
+	check(game.view.preview.target_valid(), "a shaft across the gap is allowed: %s" % tip)
+	check(tip.contains("Inside Lobby, bays 45–50 and Lobby, bays 52–57."), "both lobbies are named, left first: %s" % tip)
+	check(tip.contains("The lobbies are unchanged."), "and both stay unchanged: %s" % tip)
+
+
+func test_a_lobby_laid_around_a_shaft_says_the_shaft_is_unchanged() -> void:
+	await _u3_tower()
+	check(game.build_at("lift", 59, 0, 2).is_ok(), "a lone shaft at 59-61")
+	game.set_tool("lobby")
+	game._update_hover(_place_screen(58, 6, 0))
+	var tip := game.hud.cursor_tip_text()
+	check(game.view.preview.target_valid(), "a lobby around the shaft is allowed: %s" % tip)
+	check(tip.contains("Around Lift Shaft, floors G–1, bays 59–61."), "the tip names the shaft: %s" % tip)
+	check(tip.contains("The shaft is unchanged."), "and says it is unchanged: %s" % tip)
+
+
+func _rect_of(r: RoomInstance) -> Rect2:
+	return WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+
+
+func test_a_refused_placement_names_and_outlines_every_structure_in_the_way() -> void:
+	await _u3_tower()
+	var office := game.state.base_at(26, 1)
+	var main_lift := game.state.shaft_at(28, 1)
+	game.set_tool("lift")
+	# Bays 26-28 on floor 1: an office (base layer) and the main lift (shaft layer).
+	game._update_hover(_place_screen(26, 3, 1))
+	check(not game.view.preview.target_valid(), "refused")
+	var rects := game.view.preview.blocker_rects()
+	check(rects.has(_rect_of(office)), "the office is outlined: %s" % [rects])
+	check(rects.has(_rect_of(main_lift)), "the lift shaft is outlined too: %s" % [rects])
+	check(game.hud.cursor_tip_text().contains("Office Suite"), "the tip names the office: %s" % game.hud.cursor_tip_text())
+	check(game.hud.cursor_tip_text().contains("In the way: Lift Shaft (floors G–6), Office Suite (floor 1), Office Suite (floor 2)"),
+			"and lists everything outlined: %s" % game.hud.cursor_tip_text())
+	# Stairs cannot stand in a lobby (D5): the lobby is the blocker.
+	game.set_tool("stairs")
+	game._update_hover(_place_screen(46, 2, 0))
+	check(not game.view.preview.target_valid(), "stairs in a lobby are refused")
+	check(game.view.preview.blocker_rects().has(_rect_of(game.state.base_at(46, 0))), "the lobby is outlined: %s" % [game.view.preview.blocker_rects()])
+	check(game.hud.cursor_tip_text().contains("Lobby"), "and named: %s" % game.hud.cursor_tip_text())
+	# A valid placement outlines nothing.
+	game.set_tool("lift")
+	game._update_hover(_place_screen(45, 3, 0))
+	check(game.view.preview.blocker_rects().is_empty(), "a valid placement has no blockers")
+
+
+func test_a_shaft_in_a_lobby_extended_into_an_office_names_and_outlines_it() -> void:
+	# Regression guard (U2 path) for a shaft standing in a lobby.
+	var t := await _u3_tower()
+	var inner: RoomInstance = t["inner"]
+	var plan := ShaftResizePlan.make(game.state, inner.id, ShaftResizePlan.End.TOP, 1)
+	check(not plan.changed, "the office on floor 1 stops it")
+	var office := game.state.base_at(24, 1)
+	check_eq(plan.blocker_id, office.id, "the office is the blocker")
+	check(plan.reason.contains("Office Suite"), "and is named: %s" % plan.reason)
+
+
+func test_select_hover_on_a_shared_cell_says_the_shaft_is_inside_the_lobby_12_5() -> void:
+	await _u3_tower()
+	game.set_tool(Hud.TOOL_SELECT)
+	game._update_hover(_cell_screen(51.5, 0))
+	check_eq(game.hud.cursor_tip_text(), "Lift Shaft, floors G–2 (inside Lobby, bays 45–50 and Lobby, bays 52–57)", "the bridging shaft's tip")
+	game._update_hover(_cell_screen(25.5, 0))
+	check_eq(game.hud.cursor_tip_text(), "Lift Shaft, floors B1–G (inside Lobby, bays 16–27)", "the inner shaft's tip")
+	game._update_hover(_cell_screen(29.5, 3))
+	check_eq(game.hud.cursor_tip_text(), "", "a shaft outside lobbies shows no tip, as before")
+	game._update_hover(_cell_screen(46.5, 0))
+	check_eq(game.hud.cursor_tip_text(), "", "a lobby bay shows no tip, as before")
+
+
+func test_a_grip_on_a_shaft_in_lobbies_still_says_which_lobbies_12_5() -> void:
+	var t := await _u3_tower()
+	var bridge: RoomInstance = t["bridge"]
+	game.camera.set_zoom_level(0.47)
+	game.camera.zoom = Vector2.ONE * 0.47
+	game.camera.centre_on(Vector2(51.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H))
+	await wait_frames(2)
+	game.set_tool(Hud.TOOL_SELECT)
+	var rect := WorldGrid.room_rect(bridge.bay, bridge.floor_index, bridge.width, bridge.height)
+	var found := false
+	for i in 41:
+		var p := game.camera.world_to_screen(Vector2(rect.get_center().x, rect.position.y + rect.size.y * i / 40.0))
+		game._update_hover(p)
+		if game.view.shaft_handles.hot_end != -1:
+			found = true
+			break
+	check(found, "a grip is under the pointer")
+	var tip := game.hud.cursor_tip_text()
+	check(tip.contains("Drag to extend or shorten the shaft at this end."), "the grip hint: %s" % tip)
+	check(tip.contains("Lift Shaft, floors G–2 (inside Lobby, bays 45–50 and Lobby, bays 52–57)"), "and the shaft's lobbies: %s" % tip)

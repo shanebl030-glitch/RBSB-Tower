@@ -12,7 +12,8 @@ var _rect: Rect2 = Rect2()
 var _valid: bool = false
 var _mode: int = 0 # 0 hidden, 1 build, 2 demolish target, 3 inspect hover
 var _pulse: float = 0.0
-## Structures that block the targeted demolition (a connected lobby's blockers), outlined.
+## Structures in the way, outlined: what blocks the targeted demolition (a connected lobby's
+## blockers), or what stops the previewed placement (§12.4).
 var _blockers: Array[Rect2] = []
 
 
@@ -24,7 +25,8 @@ func hide_preview() -> void:
 	queue_redraw()
 
 
-func show_build(type_id: String, bay: int, floor_index: int, width: int, valid: bool, height: int = 1) -> void:
+func show_build(type_id: String, bay: int, floor_index: int, width: int, valid: bool, height: int = 1, blockers: Array[Rect2] = []) -> void:
+	_blockers = blockers.duplicate()
 	if _ghost == null or _ghost_type != type_id or _ghost.size.y != height * WorldGrid.FLOOR_H:
 		if _ghost != null:
 			_ghost.queue_free()
@@ -63,7 +65,7 @@ func target_valid() -> bool:
 
 
 func blocker_rects() -> Array[Rect2]:
-	return _blockers.duplicate() if _mode == 2 else ([] as Array[Rect2])
+	return _blockers.duplicate() if _mode == 1 or _mode == 2 else ([] as Array[Rect2])
 
 
 func _process(delta: float) -> void:
@@ -89,6 +91,8 @@ func _draw() -> void:
 					x += 14.0
 			draw_rect(_rect.grow(1.0), Color(c, a), false, 2.5)
 			_corner_ticks(_rect.grow(4.0), Color(c, a))
+			for b: Rect2 in _blockers:
+				_blocker_outline(b, a)
 		2:
 			var c2 := BAD_COLOR if _valid else Color(1.0, 0.75, 0.3)
 			draw_rect(_rect, Color(c2, 0.22))

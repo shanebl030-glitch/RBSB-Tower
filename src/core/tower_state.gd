@@ -370,6 +370,66 @@ func lobby_groups_for_shaft(shaft_id: int) -> Array:
 	return groups
 
 
+## Every structure that stops `type_id` being placed over bays bay.., floors floor_index..top
+## (the cells a lift could share with a lobby are not in the way), by floor, bay, then id. For
+## the named, outlined blockers of a refused placement (§12.4).
+func _occupants_in_way(type_id: String, bay: int, floor_index: int, top: int, ignore_id: int, allow_layers: bool) -> Array[RoomInstance]:
+	var t := rules.get_type(type_id)
+	var out: Array[RoomInstance] = []
+	var seen: Dictionary[int, bool] = {}
+	for f in range(floor_index, top + 1):
+		for b in range(bay, bay + t.width_bays):
+			var key := Vector2i(b, f)
+			for id: int in [_cells.get(key, -1), _shaft_cells.get(key, -1)]:
+				if id == -1 or id == ignore_id or seen.has(id):
+					continue
+				var r: RoomInstance = _rooms[id]
+				if allow_layers and t.is_lift() and r.type_id == LOBBY_TYPE:
+					continue # a lift may stand in a lobby
+				if allow_layers and type_id == LOBBY_TYPE and rules.get_type(r.type_id).is_lift():
+					continue # a lobby may be laid around a lift
+				seen[id] = true
+				out.append(r)
+	out.sort_custom(func(x: RoomInstance, y: RoomInstance) -> bool:
+		return x.floor_index < y.floor_index or (x.floor_index == y.floor_index and (x.bay < y.bay or (x.bay == y.bay and x.id < y.id))))
+	return out
+
+
+## The connected lobbies a structure over bays bay..bay+width-1, floors floor_index.. would
+## stand in, left first (each a lobby group). For the placement tip (§12.4).
+func lobby_groups_in_span(bay: int, floor_index: int, width: int, height: int) -> Array:
+	var groups: Array = []
+	var seen: Dictionary[int, bool] = {}
+	for f in range(floor_index, floor_index + height):
+		for b in range(bay, bay + width):
+			var base := base_at(b, f)
+			if base == null or base.type_id != LOBBY_TYPE:
+				continue
+			var group := lobby_group(base.id)
+			if seen.has(group[0].id):
+				continue
+			seen[group[0].id] = true
+			groups.append(group)
+	groups.sort_custom(func(x: Array, y: Array) -> bool:
+		var rx: RoomInstance = x[0]
+		var ry: RoomInstance = y[0]
+		return rx.floor_index < ry.floor_index or (rx.floor_index == ry.floor_index and rx.bay < ry.bay))
+	return groups
+
+
+## The lift shafts with a cell in bays bay..bay+width-1 on floor floor_index, by bay (then id).
+func shafts_in_span(bay: int, floor_index: int, width: int) -> Array[RoomInstance]:
+	var out: Array[RoomInstance] = []
+	var seen: Dictionary[int, bool] = {}
+	for b in range(bay, bay + width):
+		var shaft := shaft_at(b, floor_index)
+		if shaft != null and not seen.has(shaft.id):
+			seen[shaft.id] = true
+			out.append(shaft)
+	out.sort_custom(func(x: RoomInstance, y: RoomInstance) -> bool: return x.bay < y.bay or (x.bay == y.bay and x.id < y.id))
+	return out
+
+
 ## The shafts standing in a lobby group, by bay (then id).
 func shafts_in_group(group: Array[RoomInstance]) -> Array[RoomInstance]:
 	var out: Array[RoomInstance] = []
@@ -549,8 +609,10 @@ func _check_geometry(type_id: String, bay: int, floor_index: int, height: int = 
 				var occupant: RoomInstance = _rooms[base_id if base_id != -1 else shaft_id]
 				if t.is_lift() and shaft_id != -1:
 					occupant = _rooms[shaft_id]
-				return ActionResult.failure(ActionResult.Code.OVERLAP,
+				var refused := ActionResult.failure(ActionResult.Code.OVERLAP,
 						"Space is occupied by %s." % rules.get_type(occupant.type_id).display_name)
+				refused.blockers = _occupants_in_way(type_id, bay, floor_index, top, ignore_id, allow_layers)
+				return refused
 	var support := support_floor_for_span(floor_index, top)
 	if support != NO_SUPPORT_NEEDED:
 		for b in range(bay, bay + t.width_bays):

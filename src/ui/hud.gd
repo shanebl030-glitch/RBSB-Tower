@@ -63,6 +63,11 @@ var _population_label: Label
 var _dirty_label: Label
 var _info_title: Label
 var _info_body: Label
+## Live figures of the selected room (people, the lift's car). Below every control, so a line
+## that grows or shrinks while time runs never moves a button under a held pointer.
+var _info_live: Label
+## The links currently shown ([text, room id] pairs): an unchanged refresh keeps the buttons.
+var _link_specs: Array[Array] = []
 var _info_demolish: Button
 var _lift_row: GridContainer
 ## Under the lift buttons: why each refused change is refused, as visible text (U2).
@@ -414,6 +419,13 @@ func _build_info_panel(parent: Control) -> void:
 	_lift_reasons.visible = false
 	col.add_child(_lift_reasons)
 	col.add_child(_info_demolish)
+	_info_live = UiTheme.label("")
+	_info_live.name = "InfoLive"
+	_info_live.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info_live.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
+	_info_live.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	_info_live.visible = false
+	col.add_child(_info_live)
 
 
 func _build_overlays() -> void:
@@ -441,7 +453,7 @@ func update_money(state: TowerState) -> void:
 
 ## The inspector's current text (for tests and QA).
 func info_text() -> String:
-	return _info_body.text
+	return _info_body.text + ("\n\n" + _info_live.text if _info_live.visible else "")
 
 
 func info_title_text() -> String:
@@ -506,12 +518,21 @@ func set_active_tool(tool_id: String) -> void:
 
 
 func show_info(title: String, body: String, demolish_button: bool) -> void:
-	_info_title.text = title
-	_info_body.text = body
-	_info_demolish.visible = demolish_button
-	_links.visible = false
+	_set_info_text(title, body, demolish_button)
+	_set_links([])
 	_lift_row.visible = false
 	_lift_reasons.visible = false
+	_info_live.visible = false
+
+
+## Title, details and demolish button only. Room inspectors refresh through this a few times a
+## second, so it never hides, re-shows or rebuilds a control (a hidden button drops its press).
+func _set_info_text(title: String, body: String, demolish_button: bool) -> void:
+	if _info_title.text != title:
+		_info_title.text = title
+	if _info_body.text != body:
+		_info_body.text = body
+	_info_demolish.visible = demolish_button
 
 
 ## `live`: current figures from the simulation (RoomStatus), shown under the room details.
@@ -527,6 +548,9 @@ func inspector_link_buttons() -> Array[Button]:
 
 
 func _set_links(links: Array[Array]) -> void:
+	if links == _link_specs and _links.get_child_count() == links.size():
+		return # same targets and labels: keep the buttons (and any press in progress)
+	_link_specs = links.duplicate(true)
 	for c: Node in _links.get_children():
 		_links.remove_child(c)
 		c.queue_free()
@@ -591,15 +615,19 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 		money.append("Upkeep %s a day" % Money.format(t.upkeep_for(room.height)))
 	if not money.is_empty():
 		body += "\n" + " · ".join(money)
-	if live != "":
-		body += "\n\n" + live
-	show_info(t.display_name, body, true)
+	_set_info_text(t.display_name, body, true)
 	_set_links(_links_for(state, room))
+	if _info_live.text != live:
+		_info_live.text = live
+	_info_live.visible = live != ""
 	_info_demolish.disabled = not check.is_ok()
 	_info_demolish.text = "Demolish this lobby" if room.type_id == TowerState.LOBBY_TYPE \
 			else ("Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower())
 	if t.is_lift():
 		_show_lift_buttons(state, room)
+	else:
+		_lift_row.visible = false
+		_lift_reasons.visible = false
 
 
 ## Lift inspector: each button moves one end by one floor. It is enabled only when that change is

@@ -25,6 +25,14 @@ released, and these entries describe work in progress.
   empty bay), and a lobby's inspector links to each shaft in it, directly under the description.
   A click on a lift's end grip without dragging now opens that lift (nothing changes), so a short
   shaft whose grips cover it at low zoom can still be inspected.
+- **Fixes after James's QA (8045486728):** the inspector no longer hides and rebuilds its link
+  and lift buttons on its live refresh (4 times a second), which swallowed a click held across a
+  refresh. Unchanged links keep their buttons, and the live figures moved to their own line under
+  every control so nothing above a button changes height while time runs. The build preview now
+  gives the approved §12.4 feedback: "Inside Lobby, bays a–b. The lobby is unchanged." (both
+  lobbies for a shaft across two), "Around Lift Shaft, … The shaft is unchanged." for a lobby laid
+  around a shaft, and for a refused placement every structure in the way is outlined in amber and
+  listed. Select hover on a shaft in lobbies says which (§12.5), also on its end grip.
 - **Structure:** support is judged on the layout after the change (a cell the lobby still holds
   keeps supporting); a lobby cannot be demolished while a shaft stands in it, and the shaft is
   named and outlined (L3).

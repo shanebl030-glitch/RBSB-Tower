@@ -833,3 +833,11 @@ still waits for James's clearance of §12.15.
   the checker script. It loaded format 7 saves from the U3 build (mid-journey, and after
   removing the last interior shaft) with identical state, snapshot and 600-tick replay hashes,
   and refused format 8 cleanly, leaving the file untouched.
+
+- **After James's QA 8045486728:** (1) live inspector refreshes kept hiding and rebuilding the
+  link and lift buttons, which cancelled a held press. They now keep unchanged controls, and the
+  live figures sit below every control. Tests use real pointer events held across a refresh.
+  (2) The §12.4 tip and the blocker outline for refused placement were missing, and both are now
+  wired: `_check_geometry` reports every occupant in `ActionResult.blockers`, and the message is
+  unchanged. The §12.5 Select-hover tip was also missing and is added, on the shaft and on its
+  end grip (a short shaft at low zoom is all grip).
