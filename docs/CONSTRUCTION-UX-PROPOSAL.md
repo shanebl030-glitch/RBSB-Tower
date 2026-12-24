@@ -660,3 +660,14 @@ One review gate. The commits are staged:
 
 U3 covers lift shafts only (D5: stairs stay exclusive). No routing changes and no new feature
 scope.
+
+### 12.14 Owner decisions (Shano, 24 Dec, in the Claude Code session)
+Shano: "Approve U3-A to U3-D". This records:
+- **U3-A:** a lobby section may be laid over an existing shaft;
+- **U3-B:** save format 8 is written only when an interior shaft exists;
+- **U3-C:** in old saves, a shaft between two lobby sections stays a separator, with no automatic
+  merge, move or deletion;
+- **U3-D:** a shared cell targets the shaft; the lobby is reached from its free cells or the
+  inspector link.
+
+James's technical design review of §12 is still required before implementation starts.
