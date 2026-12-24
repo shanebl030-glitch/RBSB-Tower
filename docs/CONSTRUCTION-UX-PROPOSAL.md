@@ -310,3 +310,108 @@ GPU measurements on Shano's laptop remain a separate gate.
 - **Not in U2:** service-floor (stop) selection, auto-scrolling at the edge of the view while
   dragging (zoom out or pan first), and lifts through lobbies (U3).
 
+
+## 11. Owner requirement: continuous lobbies and whole-lobby demolition (PR #3 comment 8026795012)
+
+### 11.1 Requirement, as recorded
+- Lobby sections built next to each other become **one continuous connected lobby**, whatever
+  the number or order of the sections. A bridge section between two lobbies joins both.
+  Lobbies with a real gap stay separate.
+- Demolish on **any** part of a connected lobby targets **the whole connected lobby** as one
+  unit, never one section.
+- If anything constructed stands on any part of it, the **whole demolition is refused** until
+  that is removed: no partial demolition, no dangling floors, no way round it by clicking an
+  apparently empty section. The reason is shown and the blocking structures are identified.
+  Nothing changes on refusal: money, geometry, riders and history all stay as they are.
+- Joins look seamless, with no repeated walls between sections.
+- A lift crossing a lobby (U3) must not split it or make the demolished extent ambiguous. Lobby
+  and shaft keep explicit, independent support and transport handling, and nothing unrelated is
+  removed silently.
+
+### 11.2 What the game does today (checked at 333f56f)
+- Each lobby section is its own room, 6 bays wide, ground floor only. Sections that touch are
+  drawn as separate rooms, each with its own end walls.
+- Demolishing a section refuses only if something rests on **that section**. A section with
+  nothing above it can be demolished alone, which splits a lobby and is exactly the bypass
+  Shano describes.
+
+### 11.3 Proposed design (to agree before coding)
+- **Grouping is derived, not stored.** A connected lobby is a maximal run of lobby sections on
+  the ground floor where each section's end bay equals the next section's first bay. It is
+  computed from the existing rooms, so:
+  - it is deterministic;
+  - the order of building does not matter;
+  - a bridge joins two groups at once, and undoing the bridge splits them again;
+  - **saves need no schema change or migration**, and old saves group automatically.
+  Sections keep their room ids, so routes, history and saves stay exact. One function,
+  `TowerState.lobby_group(room_id)`, gives the group (sorted ids, bay span). Selection,
+  inspection, the demolish preview, demolition, undo and drawing all use it, so they agree.
+- **Building cost** is unchanged: one section costs one section's price (area added only). The
+  build preview shows the group it will join ("joins Lobby bays 16–28 → 16–34").
+- **Inspection.** Clicking any section selects and outlines the whole group. The inspector shows
+  one lobby: bay span, number of sections, total construction cost, total refund, and what
+  stands on it.
+- **Demolition is one atomic action:**
+  - the preview highlights the whole group with the exact total refund (the sum of each
+    section's existing refund);
+  - if anything stands on any section, the whole group is red, the blocking rooms are outlined,
+    and the tip and toast name them (for example "Cannot demolish this lobby: Office Suite on
+    floor 1 and Café on floor 1 stand on it");
+  - rooms that hang below (basement rooms dug under the lobby) also block, because removing the
+    lobby would leave them unsupported;
+  - on success every section is removed in **one history entry** (new kind `DEMOLISH_GROUP`
+    with the exact rooms and refunds), so one undo restores them all with the same ids and one
+    redo removes them all again.
+- **Drawing.** The lobby painter is told its left and right neighbours. It omits the inner end
+  walls and continues the floor, ceiling and lighting across the join, so a group reads as one
+  room. Neighbouring sections are repainted when a section is added or removed. Furniture stays
+  seeded per section, deterministic and original.
+- **People.** Removing a group goes through the same simulation sync as removing one room today
+  (walkers re-plan, routes are rebuilt). A test covers removing a lobby while people are using it
+  and replays a save made just before.
+
+### 11.4 Lifts and lobbies (input to the U3 layer design)
+- In U3 a shaft occupies a separate transport layer over lobby cells. The lobby cells under a
+  shaft remain lobby cells, so **a shaft never splits a group**, and the group's extent is the
+  lobby footprint only.
+- **Support stays independent.** A shaft that starts on the ground floor stands on the ground,
+  not on the lobby. Rooms above a lobby rest on the lobby or on the shaft cell by cell, exactly as
+  today.
+- **Recommended for demolition (decision L3):** a lobby group with a shaft or stairs standing
+  inside it is **refused**, naming the shaft ("Lift Shaft (bays 28–30) stands inside this lobby:
+  remove it first"). Nothing is removed silently, and lift identity, riders and queues cannot be
+  affected. The alternative (keep the shaft standing on bare ground) is possible but leaves a lift
+  with no lobby floor to load from, which is harder to explain.
+- Lobby demolition never resizes or removes a shaft, and shaft edits never change a lobby group.
+
+### 11.5 Decisions for Shano (recommendation first)
+- **L1. Shortening a lobby.** Shano's rule allows only whole-lobby demolition, so there is no way
+  to trim an end section. *Recommended:* keep the rule exactly. A later "lobby end handle" (like
+  U2's shaft handles) can trim an end only when nothing stands on the trimmed part, if wanted.
+- **L2. Building sections.** *Recommended:* keep 6-bay sections, which merge automatically.
+  Optional later: a drag to lay several sections in one action.
+- **L3.** A shaft or stairs inside a lobby blocks its demolition (see 11.4). *Recommended: yes.*
+
+### 11.6 Sequencing and acceptance
+- **Order (recommended):** U2 re-review → **L (connected lobbies)** as a small slice → U3 layer
+  design check (with 11.4) → U3 → P3.2. L needs no schema change and defines what "the lobby"
+  is before U3 puts shafts inside lobbies, so U3's identity and support rules are written
+  against groups once rather than reworked.
+- **Acceptance (failing tests first):**
+  - adjacent placements in either direction and in any order merge;
+  - bridges join, and gaps keep groups separate;
+  - build cost charges only the added section;
+  - one aggregate inspection from every section;
+  - whole-group demolition from every original section, with the exact refund preview and
+    refund, as one undo/redo step;
+  - refusal when anything stands on any end or middle section, including multi-storey rooms
+    and rooms spanning two sections, and for basement rooms below, with state JSON and ledger
+    byte-identical;
+  - demolition succeeds after the blockers are removed;
+  - people using the lobby re-plan, and a save made before reloads and replays identically;
+  - old saves load and group;
+  - neutrality test unchanged;
+  - seamless drawing, with no inner walls in a pixel probe.
+- **Evidence:** real in-game stills and short clips showing a merge, the whole-group preview, a
+  refused demolition with the blockers named, and a successful whole-lobby removal. Captures at
+  1024×720, 1600×900, 2560×1600 and 3840×2160 (software proxy).
