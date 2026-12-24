@@ -26,12 +26,18 @@
 ## ("sim", validated by SimRestore; absent = the simulation starts afresh). 4 = the simulation also
 ## records which units are let and the daily accounts (today's figures and closed days). Older saves are upgraded one version at a time;
 ## each step first verifies the old file's own checksum, so a damaged old save is never
-## "repaired" into a valid-looking new one.
+## "repaired" into a valid-looking new one. 8 (U3) = a lift shaft may stand inside a lobby (shared
+## cells). The writer uses 8 only while the tower has such a shaft and 7 otherwise, so a tower
+## without one stays loadable by the previous release; the file's own version is kept through
+## validation, and a file declaring 7 or older can never hold a shared cell.
 class_name SaveCodec
 extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
-const SCHEMA_VERSION := 7
+## The newest format this version reads.
+const SCHEMA_VERSION := 8
+## Written whenever the tower has no shaft inside a lobby (readable by the previous release).
+const PLAIN_SCHEMA_VERSION := 7
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -40,7 +46,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7}
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8}
 
 
 class DecodeResult:
@@ -62,13 +68,18 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 		state_dict["sim"] = sim.snapshot()
 	var doc := {
 		"format": FORMAT_ID,
-		"schema_version": SCHEMA_VERSION,
+		"schema_version": version_for(state),
 		"game_version": ProjectSettings.get_setting("application/config/version", "0.0.0"),
 		"saved_at_unix": saved_at_unix if saved_at_unix >= 0 else int(Time.get_unix_time_from_system()),
 		"state": state_dict,
 		"checksum": checksum(state_dict),
 	}
 	return JSON.stringify(doc, "\t", true)
+
+
+## The format a save of this tower is written in: 8 only while a shaft stands inside a lobby.
+static func version_for(state: TowerState) -> int:
+	return SCHEMA_VERSION if state.has_overlap() else PLAIN_SCHEMA_VERSION
 
 
 static func state_to_dict(state: TowerState) -> Dictionary:
@@ -92,7 +103,7 @@ static func state_to_dict(state: TowerState) -> Dictionary:
 	}
 
 
-## SHA-256 of the canonical state: keys sorted, rooms ordered by (floor, bay), so the value
+## SHA-256 of the canonical state: keys sorted, rooms ordered by (floor, bay, id), so the value
 ## does not depend on dictionary or list ordering.
 static func checksum(state_dict: Dictionary) -> String:
 	var canonical: Dictionary = _normalize_numbers(state_dict)
@@ -107,7 +118,13 @@ static func checksum(state_dict: Dictionary) -> String:
 				return str(fa) < str(fb) if typeof(fa) != typeof(fb) else fa < fb
 			var ba: Variant = a.get("bay", 0)
 			var bb: Variant = b.get("bay", 0)
-			return str(ba) < str(bb) if typeof(ba) != typeof(bb) else ba < bb)
+			if ba != bb:
+				return str(ba) < str(bb) if typeof(ba) != typeof(bb) else ba < bb
+			# U3: a shaft and a lobby can share their first cell; the id decides (unique, and no
+			# two rooms shared a first cell before, so older checksums are unchanged).
+			var ia: Variant = a.get("id", 0)
+			var ib: Variant = b.get("id", 0)
+			return str(ia) < str(ib) if typeof(ia) != typeof(ib) else ia < ib)
 	return JSON.stringify(canonical, "", true).sha256_text()
 
 
@@ -150,6 +167,7 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 		return _fail(out, "The save file has no valid schema version.")
 	if version.value > SCHEMA_VERSION:
 		return _fail(out, "This save was made by a newer version of RBSB-Tower (save format %d; this version supports up to %d)." % [version.value, SCHEMA_VERSION])
+	out.schema_version = version.value # the file's own version, kept through validation
 	var migrated: Variant = _migrate(doc, version.value, rules)
 	if migrated is String:
 		return _fail(out, migrated)
@@ -162,7 +180,7 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 	out.saved_at_unix = saved_at.value if saved_at.ok else 0
 	out.game_version = str(doc.get("game_version", "unknown"))
 
-	var built: Variant = _build_state(doc["state"], rules)
+	var built: Variant = _build_state(doc["state"], rules, version.value >= 8)
 	if built is String:
 		return _fail(out, built)
 	var state: TowerState = built
@@ -379,6 +397,12 @@ static func _migrate_5_to_6(doc: Dictionary, rules: GameRules) -> Variant:
 ## spot: workers and residents their own (rank by id within their unit's people), café guests the
 ## lowest free spot in id order (however many there are: no capacity is imposed). `room_since` is
 ## -1 (drawn in place). Nobody else holds a spot. Nothing else changes.
+## Schema 7 -> 8 (U3): no data changes. Format 8 only allows a shaft inside a lobby, which a file
+## declaring 7 is still refused (decode keeps the file's own version for validation).
+static func _migrate_7_to_8(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
 static func _migrate_6_to_7(doc: Dictionary, rules: GameRules) -> Variant:
 	var old_state: Variant = doc.get("state", null)
 	if typeof(old_state) != TYPE_DICTIONARY or typeof(doc.get("checksum", null)) != TYPE_STRING:
@@ -426,7 +450,8 @@ static func _migrate_6_to_7(doc: Dictionary, rules: GameRules) -> Variant:
 
 
 ## Returns a TowerState, or a String error message.
-static func _build_state(data: Dictionary, rules: GameRules) -> Variant:
+## `allow_layers`: true only when the file itself declares format 8 or newer (shared cells).
+static func _build_state(data: Dictionary, rules: GameRules, allow_layers: bool = true) -> Variant:
 	var plot: Variant = data.get("plot", null)
 	if typeof(plot) != TYPE_DICTIONARY:
 		return "The save file has no plot information."
@@ -496,7 +521,7 @@ static func _build_state(data: Dictionary, rules: GameRules) -> Variant:
 		return a.bay < b.bay)
 	var state := TowerState.new(rules)
 	for r: RoomInstance in parsed:
-		var res := state.restore_room(r)
+		var res := state.restore_room(r, allow_layers)
 		if not res.is_ok():
 			return "The save file contains an invalid room layout: %s" % res.message
 	state.restore_counters(balance.value, spent.value, refunded.value, next_id.value,

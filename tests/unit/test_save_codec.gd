@@ -142,7 +142,7 @@ func test_real_v010_save_migrates_exactly() -> void:
 	check(s.verify_integrity().is_empty(), "integrity holds after migration")
 	# Saving again writes the current schema, and that round-trips.
 	var again := SaveCodec.encode(s, 5)
-	check_eq(int(JSON.parse_string(again)["schema_version"]), SaveCodec.SCHEMA_VERSION, "re-saved as current schema")
+	check_eq(int(JSON.parse_string(again)["schema_version"]), SaveCodec.PLAIN_SCHEMA_VERSION, "re-saved as the current schema for a tower without a lift inside a lobby (format 7, U3-B)")
 	check(SaveCodec.decode(again, rules).ok, "re-saved file loads")
 
 

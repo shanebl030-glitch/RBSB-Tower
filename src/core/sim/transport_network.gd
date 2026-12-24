@@ -149,9 +149,14 @@ func _build(state: TowerState) -> void:
 				for j in r.height:
 					if i != j:
 						_link(first + i, first + j, LIFT_WAIT_ESTIMATE + LIFT_DOOR_ESTIMATE + absi(i - j) * t.seconds_per_floor)
+	# Entrances (U3 §12.15 R2): an uncovered lobby section keeps its centre exactly as before; a
+	# section whose centre a shaft covers uses the middle of its nearest free 2-bay run, and a
+	# fully covered one contributes no point. Room-id order, as always.
 	for r: RoomInstance in rooms:
 		if r.type_id == "lobby":
-			lobby_points.append(Vector2i(r.floor_index, bay_center_x(r.bay, r.width)))
+			var x := state.entrance_point(r)
+			if x >= 0:
+				lobby_points.append(Vector2i(r.floor_index, x))
 	# Walking between landings on the same segment.
 	for seg: int in _stops_in_segment:
 		var ids := _stops_in_segment[seg]

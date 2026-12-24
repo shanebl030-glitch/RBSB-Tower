@@ -135,7 +135,10 @@ func test_resize_refusals_change_nothing() -> void:
 	# Extending into another structure is an overlap, and nothing changes.
 	var before := _snapshot()
 	check_eq(state.resize(shaft.id, 1, 4).code, ActionResult.Code.OVERLAP, "extending into the stairs")
-	check_eq(state.resize(shaft.id, 0, 4).code, ActionResult.Code.OVERLAP, "extending down into the lobby")
+	# U3 (owner decisions U3-A to U3-D): a shaft may now extend down into a lobby that keeps a free
+	# 2-bay entrance; checked without changing anything (refusals into other structures and the
+	# U3-E entrance refusal are covered in test_u3_layers).
+	check(state.check_resize(shaft.id, 0, 4).is_ok(), "extending down into the lobby is allowed since U3")
 	check_eq(_snapshot(), before, "overlap refusals changed nothing")
 
 

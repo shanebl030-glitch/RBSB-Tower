@@ -879,7 +879,7 @@ func test_older_save_migrates_when_loaded_through_the_menu() -> void:
 	check_eq(game.advance_time(1.0), 30, "time runs in the migrated game")
 	check(game.save_to_slot(1), "re-saved")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE_DIR.path_join("slot_1" + SaveStore.EXTENSION)))
-	check_eq(int(saved.get("schema_version", 0)), SaveCodec.SCHEMA_VERSION, "re-saved at the current schema")
+	check_eq(int(saved.get("schema_version", 0)), SaveCodec.PLAIN_SCHEMA_VERSION, "re-saved at the current schema (format 7: no lift inside a lobby, U3)")
 	check(saved["state"].has("sim"), "re-save includes the simulation")
 
 

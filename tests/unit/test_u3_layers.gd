@@ -211,7 +211,7 @@ func test_a_shaft_lists_every_lobby_it_stands_in_and_a_lobby_lists_its_shafts() 
 	var a := _b("lobby", 0, 0)
 	var b := _b("lobby", 7, 0) # bay 6 stays empty between two separate lobbies
 	var bridge := _b("lift", 5, 0, 3) # bays 5-7: touches both
-	var inner := _b("lift", 1, 0, 3)
+	var inner := _b("lift", 0, 0, 3) # leaves bays 3-4 free: the left lobby keeps its entrance
 	var groups: Array = state.lobby_groups_for_shaft(bridge.id)
 	check_eq(groups.size(), 2, "the bridging shaft stands in two lobbies")
 	if groups.size() == 2:

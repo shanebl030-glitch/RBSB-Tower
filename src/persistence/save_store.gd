@@ -4,6 +4,10 @@
 ##   1. write the new data to  slot_N.rbsbsave.tmp  and close it;
 ##   2. read the temporary file back and confirm it decodes as a valid save;
 ##   3. if the current slot_N.rbsbsave is itself a valid save, copy it to slot_N.rbsbsave.bak;
+##      and when it is format 7 or older and the new save is format 8 (a lift inside a lobby, U3),
+##      first keep a verified copy of it as slot_N.v7-K.rbsbsave (K = 1, 2, ...), never
+##      overwritten: the newest is the current pre-upgrade snapshot, older ones are kept (slot
+##      reuse, 8 -> 7 -> 8 cycles). An identical newest copy is reused instead of adding one;
 ##   4. rename the temporary file over slot_N.rbsbsave.
 ## A failure at any step leaves the existing save untouched (step 4 is an atomic rename on Linux;
 ## the .bak copy is a second line of defence). Loading reports damaged saves and can fall back
@@ -65,12 +69,51 @@ func backup_path(slot: int) -> String:
 	return slot_path(slot) + ".bak"
 
 
-## U3 scaffold (red): no copies yet.
-func pre_upgrade_copies(_slot: int) -> PackedStringArray:
-	return PackedStringArray()
+## Kept copies of older-format saves made before this slot was first saved as format 8 (U3),
+## oldest first. The last one is the current pre-upgrade snapshot.
+func pre_upgrade_copies(slot: int) -> PackedStringArray:
+	var numbered: Dictionary[int, String] = {}
+	var d := DirAccess.open(base_dir)
+	if d == null:
+		return PackedStringArray()
+	var prefix := "slot_%d.v7-" % slot
+	for f: String in d.get_files():
+		if f.begins_with(prefix) and f.ends_with(EXTENSION):
+			var n := f.trim_prefix(prefix).trim_suffix(EXTENSION)
+			if n.is_valid_int() and int(n) > 0:
+				numbered[int(n)] = base_dir.path_join(f)
+	var keys: Array[int] = []
+	keys.assign(numbered.keys())
+	keys.sort()
+	var out := PackedStringArray()
+	for k: int in keys:
+		out.append(numbered[k])
+	return out
 
 
-func pre_upgrade_path(_slot: int) -> String:
+func pre_upgrade_path(slot: int) -> String:
+	var copies := pre_upgrade_copies(slot)
+	return copies[copies.size() - 1] if not copies.is_empty() else ""
+
+
+## Keeps a verified copy of the existing older-format save before it is replaced by format 8.
+## Returns "" on success (or when the newest copy already holds these exact bytes).
+func _keep_pre_upgrade_copy(slot: int, existing: PackedByteArray) -> String:
+	var copies := pre_upgrade_copies(slot)
+	if not copies.is_empty() and FileAccess.get_file_as_bytes(copies[copies.size() - 1]) == existing:
+		return ""
+	var next := 1
+	if not copies.is_empty():
+		next = int(copies[copies.size() - 1].get_file().trim_prefix("slot_%d.v7-" % slot).trim_suffix(EXTENSION)) + 1
+	var path := base_dir.path_join("slot_%d.v7-%d%s" % [slot, next, EXTENSION])
+	var err := DirAccess.copy_absolute(slot_path(slot), path)
+	if err == OK and fail_pre_upgrade_copy:
+		err = ERR_FILE_CANT_WRITE
+	if err == OK and FileAccess.get_file_as_bytes(path) != existing:
+		err = ERR_FILE_CORRUPT
+	if err != OK:
+		_remove_quietly(path)
+		return error_string(err)
 	return ""
 
 
@@ -137,7 +180,15 @@ func save_slot(slot: int, state: TowerState, sim: TowerSim = null) -> WriteResul
 		# Size-checked first: an oversized or unreadable file is simply not valid, so it is not
 		# backed up (and is never read into memory); the existing backup stays as it is.
 		var existing := _read_bounded(final_path)
-		if existing.ok and SaveCodec.decode(existing.text, rules).ok:
+		var existing_save := SaveCodec.decode(existing.text, rules) if existing.ok else null
+		if existing_save != null and existing_save.ok and existing_save.schema_version < SaveCodec.SCHEMA_VERSION \
+				and check.schema_version >= SaveCodec.SCHEMA_VERSION:
+			var copy_error := _keep_pre_upgrade_copy(slot, FileAccess.get_file_as_bytes(final_path))
+			if copy_error != "":
+				_remove_quietly(tmp)
+				out.error = "Could not keep a copy of your older-format save (%s). Nothing was changed." % copy_error
+				return out
+		if existing_save != null and existing_save.ok:
 			err = DirAccess.copy_absolute(final_path, backup_path(slot))
 			if err != OK:
 				_remove_quietly(tmp)
