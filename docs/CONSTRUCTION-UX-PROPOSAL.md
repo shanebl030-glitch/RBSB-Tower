@@ -671,3 +671,136 @@ Shano: "Approve U3-A to U3-D". This records:
   inspector link.
 
 James's technical design review of §12 is still required before implementation starts.
+
+### 12.15 Resolutions to James's design review (8030253673; Shano approved the clarifications 8030300599)
+These replace §12.5's claim that a section always has free cells, and sharpen §12.3, §12.7 and
+§12.9. U3-A to U3-D are unchanged. One new, narrow refusal (U3-E) is added for Shano to
+confirm.
+
+#### R1. Coverage, entrances and navigation
+- **Coverage can be total.** Two shafts (for example bays 0–2 and 3–5) can cover a whole 6-bay
+  section, and one shaft can touch two sections of one lobby, or two separate lobbies (for
+  example lobby A ending at bay 5, empty bay 6, lobby B from bay 7, and a shaft over bays 5–7).
+- **Entrance spans.** Each lobby section has at most one entrance span: its uncovered run of at
+  least **2 adjacent bays** (64 px, room for the revolving door and a person) that is nearest
+  the section centre, with ties going left. A section with no such run has no entrance.
+  - The entrance point (`lobby_points`) of an uncovered section is **exactly today's**: its
+    centre.
+  - The point moves only when a shaft covers the centre cell. It moves to the middle of the
+    entrance span, in sim x units, rounded down.
+- **U3-E (new refusal, recommended).** A placement or extension is refused if it would leave
+  any connected lobby with **no entrance span**, saying "This would block every entrance of
+  Lobby, bays a–b: leave 2 free bays." Nothing changes on refusal.
+  - It applies to: building a shaft, extending a shaft into the lobby floor, and laying a lobby
+    section over shafts (U3-A).
+  - It does not restrict anything else: full coverage of one section is allowed while the lobby
+    keeps an entrance elsewhere, and partial overlap at either end is allowed.
+  - It narrows U3-A and shaft placement only in the case that would wall a lobby off. It does
+    not change U3-B, U3-C or U3-D.
+- **Navigation from every shared cell (U3-D).**
+  - A shared cell targets the shaft.
+  - The shaft inspector lists **every connected lobby it overlaps** (one or two), sorted by
+    first bay, each with "Select lobby". Clicking it selects that whole lobby group with the
+    outline.
+  - The lobby inspector lists every shaft inside it.
+  - Every lobby keeps an entrance (U3-E), so it always has at least 2 free bays to click as
+    well. A fully covered section is reached through its group.
+
+#### R2. Real arrivals and departures, versus drawing
+- **Where people arrive and leave** (`_depart`, `_at_goal`, `_replan`) is `lobby_points`,
+  derived as in R1. Nobody arrives or leaves inside a shaft span, and the revolving door is
+  drawn on the entrance span of the group's first section that has one.
+- **People walk in front of the shaft.** On the lobby floor they are drawn in front of the
+  shaft's lobby-floor storey, never inside the car. They board only at the shaft's stop, as
+  today.
+- **Existing towers keep their exact route coordinates, order and hashes.** Points stay in
+  room-id order, and an uncovered section's point is unchanged. Existing towers have no
+  coverage, so the neutrality hashes must match.
+- **Overlapping layouts do change an entrance coordinate**, and I won't claim otherwise. When a
+  shaft is added, resized or removed over a section centre, the network is rebuilt in
+  `sync()`:
+  - people on their way out re-plan to the new points;
+  - people walking on the lobby floor stay walkable (shaft cells count as occupied) and re-plan;
+  - people waiting outside arrive at the new points;
+  - nobody is at a removed point when it moves, because arrival at a point ends the trip in the
+    same tick.
+- **Saves.** Points are derived from the rooms and never stored, so a reload derives the same
+  points.
+- **Tests:**
+  - live trips while a shaft is added, resized and removed over a centre, with ids conserved and
+    snapshot validation;
+  - save every tick and replay;
+  - removing the overlap restores the original points exactly, compared with a tower that never
+    had it.
+
+#### R3. Support, structure and undo
+- **The rule: actual support after the operation.** A structure resting on or hanging from a
+  cell blocks an operation only if that cell would be **left empty**. The owner rule says
+  "…or would otherwise be unsupported".
+  - Without overlap, a cell has one occupant, so this is the same as today's rule for every
+    existing tower.
+  - Example: a basement room hanging under a shared ground cell does not block removing the
+    shaft, because the lobby still holds that cell.
+- **L3 stays unconditional and separate.** A lobby with any shaft cell on any of its cells is
+  refused for demolition, whatever support says, naming each shaft.
+- **The same check everywhere:** `check_demolish`, `check_resize` (shortening frees cells),
+  `revert_build`, `revert_demolish_group`, redo, `apply_resize`, and load. On load, each
+  structure's support cells must be held by **another** structure. A shaft's own old cells
+  never support it during a resize (`ignore_id`).
+- **Indexes.**
+  - `_insert`, `_erase` and `_replace` touch only the room's own layer, so they never delete the
+    other occupant.
+  - `verify_integrity` checks that each room's cells are in its layer's index only, that every
+    overlap is lift over lobby, that each index's size equals the sum of its rooms' areas, and
+    that there are no stale or orphan cells.
+  - Refused operations leave both indexes and the state JSON byte-identical.
+- **Tests:**
+  - a lobby spanning two shafts;
+  - a shaft spanning two sections;
+  - a shaft touching two separate lobbies;
+  - partial overlap at each end;
+  - two independent ids;
+  - blocker identification;
+  - a room on the shaft top, and a basement room under a shared cell, when removing each layer;
+  - resize shortening off a lobby cell;
+  - undo, redo and load of each case;
+  - the old layout unchanged after every refused mutation.
+
+#### R4. Save versions and compatibility
+- **The input version is kept through validation.** `decode` records the file's original
+  `schema_version` before migrating and passes it to state building. The layered rule applies
+  only if that version is at least 8.
+  - A file declaring 7 or lower with an overlap is refused, even with a recomputed checksum
+    (tested).
+  - Migration 7→8 adds no data.
+- **The writer picks the version by content (U3-B).** It writes 8 if the tower has any shaft
+  cell on a lobby cell, otherwise 7. It goes back to 7 as soon as the last overlap is removed.
+  - The snapshot holds room ids, positions and route legs, which are re-planned on every layout
+    change. So a schema 7 save written after the overlap is gone references nothing that older
+    code cannot rebuild.
+- **The pre-upgrade copy is kept.** The first time a slot whose current file is format 7 or
+  lower is about to be written as format 8, its old file is copied once to `slot_N.v7.rbsbsave`.
+  - That copy is never overwritten. The normal `.bak` rotation is unchanged.
+  - Restoring it is manual until the Beta 2 stage 6 updater adds a recovery option. Its path is
+    documented in SAVES.md.
+- **Real cross-version tests, using the old executable built from `eaaffed7d29f`** (save format
+  7; simulation and save code unchanged since):
+  - a populated schema 7 save from the U3 build, with people mid-journey and full accounts,
+    loads in the old build, and its state and snapshot match;
+  - a save written as 7 again after removing the last overlap loads in the old build;
+  - a schema 8 save is refused cleanly by the old build ("newer version"), with the file left
+    untouched.
+- **Limits.** An older build cannot open a tower that still has an interior shaft: going back
+  needs the `.v7` copy, a format 7 save, or removing the interior shafts first. Shano's own save
+  remains a later real acceptance check (Beta 2 stage 8).
+
+#### Updated test matrix (red first)
+| Area | Cases |
+|---|---|
+| Overlap rule | Shaft over lobby: centre, either end, partial, over two sections, touching two lobbies; two shafts in one section; lobby section laid over a shaft (U3-A); refused against every unit type, stairs and shafts, blocker named; price charged once |
+| Entrances (U3-E) | Centre point unchanged when uncovered; point moves to the nearest 2-bay span; full coverage of one section allowed while another entrance remains; refusal when the last entrance would go (shaft build, extension, lobby over shaft); refusal leaves state byte-identical |
+| Selection | Shared cell targets the shaft (hover, inspect, demolish); inspector lists one or two lobbies and links to the correct group; lobby lists its shafts; demolish on a shared cell never touches the lobby |
+| Support and history | Actual post-operation support for every listed operation; L3 refusal from every section; layer-local insert, erase and replace; integrity cardinalities; undo, redo and load of each case |
+| Simulation | Neutrality hashes on existing towers; live trips through add, resize and remove over a centre; nobody arrives inside a shaft; save every tick and replay; overlap removal restores original points |
+| Saves | Version kept through validation; tampered schema 7 overlap refused; 7 when no overlap and back to 7 after the last one; the `.v7` copy; real old-executable loading of 7 and clean refusal of 8 |
+| Drawing | Transport above lobby; door on the first entrance span; furniture outside shaft spans; redraw on shaft changes |
