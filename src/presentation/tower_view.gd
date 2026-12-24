@@ -16,6 +16,8 @@ var structure: StructureLayer
 var sim_layer: SimLayer
 var effects: Effects
 var preview: PlacementPreview
+## Lift-shaft end handles and their resize preview (U2), above everything else in the world.
+var shaft_handles: ShaftHandles
 var _visuals: Dictionary[int, RoomVisual] = {}
 var _anim_accum: float = 0.0
 
@@ -35,6 +37,9 @@ func _ready() -> void:
 	add_child(effects)
 	preview = PlacementPreview.new()
 	add_child(preview)
+	shaft_handles = ShaftHandles.new()
+	shaft_handles.name = "ShaftHandles"
+	add_child(shaft_handles)
 
 
 func bind(p_state: TowerState) -> void:
@@ -54,6 +59,10 @@ func bind(p_state: TowerState) -> void:
 	ground.basements = state.rules.basement_floors
 	ground.queue_redraw()
 	structure.state = state
+	shaft_handles.state = state
+	shaft_handles.camera = camera as CameraController
+	shaft_handles.plan = null
+	shaft_handles.hide_handles()
 	for r: RoomInstance in state.rooms():
 		_add_visual(r, false)
 	state.room_added.connect(_on_room_added)

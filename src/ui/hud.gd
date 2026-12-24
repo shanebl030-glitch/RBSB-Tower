@@ -63,6 +63,8 @@ var _info_title: Label
 var _info_body: Label
 var _info_demolish: Button
 var _lift_row: GridContainer
+## Under the lift buttons: why each refused change is refused, as visible text (U2).
+var _lift_reasons: Label
 ## Inspector lift buttons by action: "extend_up", "extend_down", "shorten_top", "shorten_bottom".
 var lift_buttons: Dictionary[String, Button] = {}
 var _tip: PanelContainer
@@ -394,6 +396,13 @@ func _build_info_panel(parent: Control) -> void:
 		_lift_row.add_child(b)
 		lift_buttons[spec[0]] = b
 	col.add_child(_lift_row)
+	_lift_reasons = UiTheme.label("")
+	_lift_reasons.name = "LiftReasons"
+	_lift_reasons.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lift_reasons.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
+	_lift_reasons.add_theme_color_override("font_color", UiTheme.NEGATIVE.lightened(0.2))
+	_lift_reasons.visible = false
+	col.add_child(_lift_reasons)
 	col.add_child(_info_demolish)
 
 
@@ -467,7 +476,7 @@ func set_active_tool(tool_id: String) -> void:
 	else:
 		var t := rules.get_type(tool_id)
 		if t.is_lift():
-			show_info(t.display_name, "%s\n\nCost: %s + %s per floor\n%d bays · %d to %d floors · %s\n\nPress on one end floor, drag to the other, release (a click builds %d floors). Esc cancels.\nOne car serves every floor the shaft spans; extend or shorten it later from the inspector." % [
+			show_info(t.display_name, "%s\n\nCost: %s + %s per floor\n%d bays · %d to %d floors · %s\n\nPress on one end floor, drag to the other, release (a click builds %d floors). Esc cancels.\nOne car serves every floor the shaft spans. Later, in the Select tool, drag the handles at its top and bottom ends (or use the inspector buttons) to extend or shorten it." % [
 				t.description, Money.format(t.cost), Money.format(t.cost_per_floor), t.width_bays, t.min_height, t.max_height,
 				t.floor_rule_text(), t.min_height], false)
 		elif t.is_stairs():
@@ -483,6 +492,7 @@ func show_info(title: String, body: String, demolish_button: bool) -> void:
 	_info_body.text = body
 	_info_demolish.visible = demolish_button
 	_lift_row.visible = false
+	_lift_reasons.visible = false
 
 
 ## `live`: current figures from the simulation (RoomStatus), shown under the room details.
@@ -516,30 +526,46 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 		_show_lift_buttons(state, room)
 
 
-## Lift inspector: each button is enabled only when the resize is allowed, and its hint shows
-## the exact cost or refund, or why it is refused.
+## Lift inspector: each button moves one end by one floor. It is enabled only when that change is
+## allowed (planned by ShaftResizePlan, the same plan the drag handles use); its hint shows the
+## exact cost or refund, and every refusal is also written out under the buttons.
 func _show_lift_buttons(state: TowerState, room: RoomInstance) -> void:
 	_lift_row.visible = true
-	var spans := {
-		"extend_up": Vector2i(room.floor_index, room.height + 1),
-		"extend_down": Vector2i(room.floor_index - 1, room.height + 1),
-		"shorten_top": Vector2i(room.floor_index, room.height - 1),
-		"shorten_bottom": Vector2i(room.floor_index + 1, room.height - 1),
+	var specs := {
+		"extend_up": [ShaftResizePlan.End.TOP, room.top_floor() + 1],
+		"extend_down": [ShaftResizePlan.End.BOTTOM, room.floor_index - 1],
+		"shorten_top": [ShaftResizePlan.End.TOP, room.top_floor() - 1],
+		"shorten_bottom": [ShaftResizePlan.End.BOTTOM, room.floor_index + 1],
 	}
-	for action: String in spans:
-		var span: Vector2i = spans[action]
+	var reasons: Array[String] = []
+	for action: String in specs:
+		var spec: Array = specs[action]
+		var plan := ShaftResizePlan.make(state, room.id, spec[0], spec[1])
 		var b := lift_buttons[action]
-		var check := state.check_resize(room.id, span.x, span.y)
-		b.disabled = not check.is_ok()
-		var range_text := "floors %s–%s" % [Floors.label(span.x), Floors.label(span.x + span.y - 1)]
-		if check.is_ok():
-			HoverTip.set_hint(b, "%s to %s: %s" % [b.text, range_text, Money.format(check.money_delta)])
+		b.disabled = not plan.changed
+		var bottom := plan.bottom
+		var height := plan.height
+		if plan.changed:
+			HoverTip.set_hint(b, "%s to floors %s–%s: %s" % [b.text, Floors.label(bottom), Floors.label(plan.top()),
+					Money.format(plan.money_delta)])
 		else:
-			HoverTip.set_hint(b, check.message)
+			HoverTip.set_hint(b, plan.reason)
+			reasons.append("%s: %s" % [b.text, plan.reason])
 		for c: Dictionary in b.pressed.get_connections():
 			b.pressed.disconnect(c["callable"])
 		var room_id := room.id
-		b.pressed.connect(func() -> void: lift_resize_pressed.emit(room_id, span.x, span.y))
+		b.pressed.connect(func() -> void: lift_resize_pressed.emit(room_id, bottom, height))
+	_lift_reasons.text = "\n".join(reasons)
+	_lift_reasons.visible = not reasons.is_empty()
+
+
+## The visible refusal reasons under the lift buttons ("" when none are shown).
+func lift_reason_text() -> String:
+	return _lift_reasons.text if _lift_reasons.visible else ""
+
+
+func lift_reason_label() -> Label:
+	return _lift_reasons
 
 
 func show_cursor_tip(screen_pos: Vector2, text: String, ok: bool) -> void:

@@ -193,8 +193,9 @@ func test_handles_appear_on_the_selected_lift_in_the_select_tool_only() -> void:
 	var shaft := Rect2(game.camera.world_to_screen(WorldGrid.room_rect(28, 0, 3, 7).position),
 			WorldGrid.room_rect(28, 0, 3, 7).size * game.camera.zoom.x)
 	check(area.encloses(top) and area.encloses(bottom), "both handles inside the tower area")
-	check(top.get_center().y <= shaft.position.y + 1.0, "top handle at the top end")
-	check(bottom.get_center().y >= shaft.end.y - 1.0, "bottom handle at the bottom end")
+	var floor_px := WorldGrid.FLOOR_H * game.camera.zoom.x
+	check(top.position.y >= shaft.position.y and top.end.y <= shaft.position.y + floor_px, "top handle on the top floor's end")
+	check(bottom.end.y <= shaft.end.y and bottom.position.y >= shaft.end.y - floor_px, "bottom handle on the bottom floor's end")
 	check(absf(top.get_center().x - shaft.get_center().x) < 1.0, "top handle centred on the shaft")
 	game.set_tool("office")
 	await wait_frames(2)
@@ -203,13 +204,16 @@ func test_handles_appear_on_the_selected_lift_in_the_select_tool_only() -> void:
 
 func test_hovering_a_lift_in_select_shows_its_handles() -> void:
 	await _tower()
+	# Hover follows the real pointer each frame; headless runs have none, so drive it directly
+	# (as test_game_flow does). The real-input QA scenario covers it with an actual pointer.
 	var p := _cell_screen(29.5, 2)
-	_motion(p, p, 0)
-	await wait_frames(3)
+	game._update_hover(p)
 	check_eq(game.shaft_handles.room_id, lift_id, "hover shows the handles")
-	var off := _cell_screen(12, 3)
-	_motion(p, off, 0)
-	await wait_frames(3)
+	var grip := game.shaft_handles.handle_screen_rect(ShaftResizePlan.End.TOP).get_center()
+	game._update_hover(grip)
+	check_eq(game.shaft_handles.hot_end, ShaftResizePlan.End.TOP, "pointer on the top handle highlights it")
+	check(game.hud.cursor_tip_text().contains("Drag"), "tip explains the handle: %s" % game.hud.cursor_tip_text())
+	game._update_hover(_cell_screen(12, 3))
 	check_eq(game.shaft_handles.room_id, -1, "moving away hides them")
 
 
@@ -281,7 +285,7 @@ func test_a_partial_extension_is_obvious_before_release_and_commits_the_legal_pa
 	await _tower()
 	await _select_lift()
 	game.state.balance = 2 * 12000 + 500
-	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 11)
+	var at := await _drag_handle_to(ShaftResizePlan.End.TOP, 9)
 	var plan := game.shaft_handles.plan
 	check(plan != null and plan.partial(), "preview is partial")
 	var tip := game.hud.cursor_tip_text()
@@ -294,6 +298,9 @@ func test_a_partial_extension_is_obvious_before_release_and_commits_the_legal_pa
 
 func test_dragging_the_bottom_handle_into_the_basement_and_shortening() -> void:
 	await _tower()
+	# Frame lower so B2 is inside the tower area (a release over the strip would cancel).
+	game.camera.centre_on(Vector2(29.5 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.0))
+	await wait_frames(2)
 	await _select_lift()
 	var at := await _drag_handle_to(ShaftResizePlan.End.BOTTOM, -2)
 	_mouse_button(at, false)
@@ -374,8 +381,10 @@ func test_inspector_states_each_refusal_as_visible_text() -> void:
 	check(text.contains("Shorten top:"), "visible reason for Shorten top: %s" % text)
 	var plan := ShaftResizePlan.make(game.state, lift_id, ShaftResizePlan.End.TOP, 5)
 	check(text.contains(plan.reason), "same reason as the handle preview (%s)" % plan.reason)
-	check(game.hud.right_column.get_global_rect().encloses(game.hud.lift_reason_label().get_global_rect().grow(-0.5))
-			or not game.hud.lift_reason_label().is_visible_in_tree(), "reasons inside the inspector column")
+	var col := game.hud.right_column.get_global_rect()
+	var lr := game.hud.lift_reason_label().get_global_rect()
+	check(game.hud.right_column.is_ancestor_of(game.hud.lift_reason_label()) and lr.position.x >= col.position.x
+			and lr.end.x <= col.end.x + 0.5, "reasons inside the inspector column (scrolling with it)")
 
 
 func test_a_handle_resize_while_people_ride_keeps_the_car_and_its_riders() -> void:

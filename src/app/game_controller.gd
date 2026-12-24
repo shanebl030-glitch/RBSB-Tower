@@ -54,6 +54,16 @@ var _space_down: bool = false
 ## Space was used as a pan modifier while held, so its release does not toggle pause.
 var _space_used: bool = false
 var _cursor_shape: int = Input.CURSOR_ARROW
+## U2: the lift whose end handle is being dragged (-1: none) and which end.
+var _handle_room: int = -1
+var _handle_end: int = ShaftResizePlan.End.TOP
+## Last pointer position seen by the handle drag (re-planned each frame as the camera moves).
+var _handle_pointer: Vector2 = Vector2.ZERO
+
+## Lift-shaft end handles and their resize preview (drawn by the tower view).
+var shaft_handles: ShaftHandles:
+	get:
+		return view.shaft_handles
 ## Lift shaft drag: the floor where the left button went down, or NO_DRAG.
 const NO_DRAG := -(1 << 30)
 var _lift_anchor_floor: int = NO_DRAG
@@ -235,6 +245,7 @@ func _begin_play(p_state: TowerState, p_sim: TowerSim = null) -> void:
 
 
 func _bind_state(p_state: TowerState, playing: bool, p_sim: TowerSim = null) -> void:
+	_handle_room = -1 # a handle drag never carries over to another tower
 	if state != null and state.changed.is_connected(_on_state_changed):
 		state.changed.disconnect(_on_state_changed)
 	state = p_state
@@ -357,6 +368,9 @@ func set_tool(tool_id: String) -> void:
 	view.ground.building_mode = rules.has_type(tool_id)
 	view.preview.hide_preview()
 	_lift_anchor_floor = NO_DRAG
+	_cancel_shaft_drag("")
+	if tool_id != Hud.TOOL_SELECT:
+		view.shaft_handles.hide_handles()
 
 
 ## Builds a room or transport. `height` 0 means the type's default (rooms 1, stairs 2, lift 2).
@@ -618,11 +632,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if mode != Mode.PLAYING or has_modal():
 		_end_left_pan()
+		_cancel_shaft_drag("")
 		_space_down = false
 		return
 	if event is InputEventKey and (event as InputEventKey).physical_keycode == KEY_SPACE and not event.is_echo() \
 			and not (event as InputEventKey).ctrl_pressed:
 		_handle_space(event as InputEventKey)
+		get_viewport().set_input_as_handled()
+		return
+	if _handle_shaft_drag(event):
 		get_viewport().set_input_as_handled()
 		return
 	if _over_docked_ui(event):
@@ -750,6 +768,136 @@ func _handle_left_pan(event: InputEvent) -> bool:
 	return false
 
 
+## U2: dragging a lift shaft's ▲ or ▼ handle (Select tool, without Space). The press grabs the
+## handle; motion previews the largest legal span towards the floor under the pointer (floors,
+## price or refund, first conflict and its reason); the release applies it through the same
+## resize as the inspector, as one undoable step. Esc, a right click, a release over docked UI or
+## a dialog cancel it. Wheel zoom stays available during the drag. Returns true when it used the
+## event.
+func _handle_shaft_drag(event: InputEvent) -> bool:
+	if _handle_room == -1:
+		if not (event is InputEventMouseButton):
+			return false
+		var press := event as InputEventMouseButton
+		if not press.pressed or press.button_index != MOUSE_BUTTON_LEFT or current_tool != Hud.TOOL_SELECT \
+				or _space_down or hud.is_pointer_over_ui(press.position):
+			return false
+		var end := view.shaft_handles.end_at(press.position)
+		if end == -1:
+			return false
+		_handle_room = view.shaft_handles.room_id
+		_handle_end = end
+		_update_shaft_plan(press.position)
+		_update_cursor()
+		return true
+	if event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_cancel_shaft_drag("") # the release never reached the game
+			return false
+		_update_shaft_plan(mm.position)
+		return true
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+			if hud.is_pointer_over_ui(mb.position):
+				_cancel_shaft_drag("Lift shaft change cancelled.")
+			else:
+				_finish_shaft_drag(mb.position)
+			return true
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
+			_cancel_shaft_drag("Lift shaft change cancelled.")
+			return true
+		return false
+	if event.is_action_pressed("cancel"):
+		_cancel_shaft_drag("Lift shaft change cancelled.")
+		return true
+	return false
+
+
+## True while a lift shaft's end handle is being dragged.
+func is_resizing_shaft() -> bool:
+	return _handle_room != -1
+
+
+func _shaft_plan_at(screen_pos: Vector2) -> ShaftResizePlan:
+	var target := WorldGrid.cell_at(camera.screen_to_world(screen_pos)).y
+	return ShaftResizePlan.make(state, _handle_room, _handle_end as ShaftResizePlan.End, target)
+
+
+func _update_shaft_plan(screen_pos: Vector2) -> void:
+	var room := state.get_room(_handle_room)
+	if room == null:
+		_cancel_shaft_drag("")
+		return
+	_handle_pointer = screen_pos
+	var plan := _shaft_plan_at(screen_pos)
+	view.shaft_handles.plan = plan
+	view.shaft_handles.show_for(_handle_room, _handle_end)
+	view.shaft_handles.queue_redraw()
+	view.preview.hide_preview()
+	hud.show_cursor_tip(screen_pos, plan.summary(rules.get_type(room.type_id).display_name), plan.changed)
+
+
+func _finish_shaft_drag(screen_pos: Vector2) -> void:
+	var room := state.get_room(_handle_room)
+	var plan := _shaft_plan_at(screen_pos) if room != null else null
+	var room_id := _handle_room
+	_cancel_shaft_drag("")
+	if plan == null:
+		return
+	var name := rules.get_type(room.type_id).display_name
+	if plan.changed:
+		var result := resize_lift(room_id, plan.bottom, plan.height)
+		if result.is_ok() and plan.partial():
+			hud.toast("%s stopped at floor %s: %s" % [name, Floors.label(plan.top() if plan.end == ShaftResizePlan.End.TOP else plan.bottom),
+					plan.reason], ToastStack.Kind.WARNING)
+	elif plan.partial():
+		hud.toast("%s unchanged: %s" % [name, plan.reason], ToastStack.Kind.ERROR)
+
+
+## Ends a handle drag without changing anything; `message` (if any) is toasted.
+func _cancel_shaft_drag(message: String) -> void:
+	if _handle_room == -1:
+		return
+	_handle_room = -1
+	view.shaft_handles.plan = null
+	view.shaft_handles.queue_redraw()
+	hud.hide_cursor_tip()
+	_update_cursor()
+	if message != "":
+		hud.toast(message, ToastStack.Kind.INFO)
+
+
+## Which lift shows its handles: the one being resized; else in the Select tool the lift under
+## the cursor (or the one whose handle the cursor is on), else the selected lift.
+func _update_shaft_handles(screen_pos: Vector2, in_world: bool) -> void:
+	var handles := view.shaft_handles
+	if _handle_room != -1:
+		return
+	if current_tool != Hud.TOOL_SELECT or has_modal():
+		handles.hide_handles()
+		return
+	var id := -1
+	var hot := handles.end_at(screen_pos) if in_world else -1
+	if hot != -1:
+		id = handles.room_id
+	elif in_world:
+		var cell := WorldGrid.cell_at(camera.screen_to_world(screen_pos))
+		var under := state.room_at(cell.x, cell.y)
+		if under != null and rules.get_type(under.type_id).is_lift():
+			id = under.id
+	if id == -1 and selected_room_id != -1:
+		var sel := state.get_room(selected_room_id)
+		if sel != null and rules.get_type(sel.type_id).is_lift():
+			id = sel.id
+	if id != handles.room_id:
+		handles.show_for(id)
+		hot = handles.end_at(screen_pos) if in_world else -1
+	handles.show_for(id, hot)
+	_update_cursor()
+
+
 func _end_left_pan() -> void:
 	_left_down = false
 	if _left_panning:
@@ -764,6 +912,8 @@ func is_panning() -> bool:
 
 func _update_cursor() -> void:
 	var want := Input.CURSOR_DRAG if (_left_panning or _space_down) else Input.CURSOR_ARROW
+	if _handle_room != -1 or (want == Input.CURSOR_ARROW and view != null and view.shaft_handles.hot_end != -1):
+		want = Input.CURSOR_VSIZE
 	if want != _cursor_shape:
 		_cursor_shape = want
 		Input.set_default_cursor_shape(want as Input.CursorShape)
@@ -876,6 +1026,8 @@ func _process(delta: float) -> void:
 	# leave a lift drag stuck to the pointer.
 	if _lift_anchor_floor != NO_DRAG and (has_modal() or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 		_lift_anchor_floor = NO_DRAG
+	if _handle_room != -1 and has_modal():
+		_cancel_shaft_drag("")
 	advance_time(delta)
 	hud.set_clock(state.clock)
 	hud.set_unsaved(is_unsaved())
@@ -896,6 +1048,16 @@ func _update_hover(screen_pos: Vector2) -> void:
 	var cell := WorldGrid.cell_at(world_pos)
 	var inside := cell.x >= 0 and cell.x < rules.plot_width and rules.has_floor(cell.y)
 	hud.set_cursor_cell(cell, inside, camera.zoom.x)
+	var in_world := vp.has_point(screen_pos) and not hud.is_pointer_over_ui(screen_pos)
+	_update_shaft_handles(screen_pos, in_world and not is_panning() and not _space_down)
+	if _handle_room != -1:
+		if not has_modal():
+			_update_shaft_plan(_handle_pointer) # the pointer of the drag's own events
+		return
+	if in_world and view.shaft_handles.hot_end != -1:
+		view.preview.hide_preview()
+		hud.show_cursor_tip(screen_pos, "Drag to extend or shorten the shaft at this end.", true)
+		return
 	if has_modal() or not vp.has_point(screen_pos) or hud.is_pointer_over_ui(screen_pos) or is_panning() or _space_down:
 		view.preview.hide_preview()
 		hud.hide_cursor_tip()

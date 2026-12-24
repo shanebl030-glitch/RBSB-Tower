@@ -27,19 +27,20 @@ func _b(type_id: String, bay: int, floor_index: int, height: int = 0) -> RoomIns
 	return r.room
 
 
-## Ground lobbies, a lift at bays 8-10 over floors G-3, offices on both sides up to floor 3.
+## Ground lobbies, a lift at bays 12-14 over floors G-3, offices on both sides up to floor 3
+## (bays 4-11 and 15-22).
 func _small_tower() -> RoomInstance:
-	for b in [0, 6, 12, 18]:
+	for b in [0, 6, 15, 21]:
 		_b("lobby", b, 0)
-	var lift := _b("lift", 8, 0, 4)
+	var lift := _b("lift", 12, 0, 4)
 	for f in range(1, 4):
-		_b("office", 0, f)
-		_b("office", 11, f)
+		_b("office", 4, f)
+		_b("office", 15, f)
 	return lift
 
 
 func _state_json() -> String:
-	return JSON.stringify(state.to_dict())
+	return JSON.stringify(SaveCodec.state_to_dict(state))
 
 
 # --- the plan ---------------------------------------------------------------------------------
@@ -69,7 +70,7 @@ func test_running_out_of_money_stops_at_the_last_affordable_floor() -> void:
 
 func test_a_unit_in_the_way_is_named_with_its_floor_and_blocks_at_once() -> void:
 	var lift := _small_tower()
-	var blocker := _b("office", 4, 4) # bays 4-11 on floor 4, resting on the lift and the offices
+	var blocker := _b("office", 8, 4) # bays 8-15 on floor 4, resting on the lift and the offices
 	var plan := ShaftResizePlan.make(state, lift.id, TOP, 9)
 	check(not plan.changed, "nothing can be added")
 	check_eq(plan.blocked_floor, 4, "blocked at floor 4")
@@ -101,7 +102,7 @@ func test_shortening_refunds_and_stops_at_the_minimum_height() -> void:
 
 func test_a_floor_holding_a_room_up_cannot_be_removed() -> void:
 	var lift := _small_tower()
-	_b("office", 4, 4)
+	_b("office", 8, 4)
 	var plan := ShaftResizePlan.make(state, lift.id, TOP, 1)
 	check(not plan.changed, "nothing removed")
 	check_eq(plan.blocked_floor, 3, "floor 3 holds the office up")
@@ -114,13 +115,21 @@ func test_extending_down_into_the_basement() -> void:
 	check(plan.changed, "can extend down: %s" % plan.reason)
 	check_eq([plan.bottom, plan.height], [-2, 6], "spans B2-3")
 	check_eq(plan.money_delta, -2 * PER_FLOOR, "two floors")
+	# Raising the bottom off the ground would leave the shaft standing on nothing.
 	var shorter := ShaftResizePlan.make(state, lift.id, BOTTOM, 1)
-	check_eq([shorter.bottom, shorter.height], [1, 3], "bottom raised to floor 1")
+	check(not shorter.changed, "the bottom cannot leave the ground floor unsupported")
+	check_eq(shorter.blocked_floor, 0, "floor G cannot be removed")
+	check_eq(shorter.reason, "Nothing is built under floor 1 to hold the shaft up.", "plain reason")
+	# From the basement it can be raised back up.
+	check(history.resize(state, lift.id, -2, 6).is_ok(), "extended to B2")
+	var up := ShaftResizePlan.make(state, lift.id, BOTTOM, 0)
+	check_eq([up.bottom, up.height], [0, 4], "bottom raised back to G")
+	check_eq(up.money_delta, rules.shorten_refund_for("lift", 2), "refund for two floors")
 
 
 func test_a_plan_never_changes_the_tower() -> void:
 	var lift := _small_tower()
-	_b("office", 4, 4)
+	_b("office", 8, 4)
 	var before := _state_json()
 	for end: int in [TOP, BOTTOM]:
 		for f in range(-5, 35):
@@ -136,7 +145,10 @@ func test_one_floor_plans_match_the_inspector_resizes() -> void:
 		var span: Vector2i = c[2]
 		var check_r := state.check_resize(lift.id, span.x, span.y)
 		check_eq(plan.changed, check_r.is_ok(), "end %d to %d allowed the same" % [c[0], c[1]])
-		check_eq(Vector2i(plan.bottom, plan.height), span, "end %d to %d same span" % [c[0], c[1]])
+		var expect := span if check_r.is_ok() else Vector2i(lift.floor_index, lift.height)
+		check_eq(Vector2i(plan.bottom, plan.height), expect, "end %d to %d same span" % [c[0], c[1]])
+		if not check_r.is_ok():
+			check(plan.reason != "", "end %d to %d refused with a reason" % [c[0], c[1]])
 		check_eq(plan.money_delta, check_r.money_delta, "end %d to %d same money" % [c[0], c[1]])
 
 
@@ -193,7 +205,7 @@ func _car_identity(car: LiftCar) -> Dictionary:
 	var waiting := {}
 	for f: int in car.waiting:
 		waiting[f] = (car.waiting[f] as Array).duplicate()
-	return {"id": car.id, "passengers": car.passengers.duplicate(), "crossing": car.crossing,
+	return {"id": car.lift_id, "passengers": car.passengers.duplicate(), "crossing": car.crossing,
 		"step": car.step, "floor": car.floor_position(), "door": car.door, "waiting": waiting}
 
 
@@ -205,10 +217,12 @@ func _check_consistent(sim: TowerSim, label: String) -> void:
 ## Resize the shaft mid-transfer: same car object and id, riders, crossing, step, door, waiting
 ## queues (on floors still served) and position. Then save on every tick for the rest of the stop
 ## and check each reload restores exactly and, AHEAD ticks later, matches the original that ran on.
-func _resize_mid_transfer(end: int, target: int, at_floor_above: int, label: String) -> void:
+func _resize_mid_transfer(end: int, target: int, at_floor_above: int, label: String, start_bottom: int = 0) -> void:
 	const AHEAD := 600
 	const SAVE_TICKS := 40
 	var lift := _busy_tower()
+	if start_bottom != lift.floor_index:
+		check(state.resize(lift.id, start_bottom, lift.top_floor() - start_bottom + 1).is_ok(), "%s: shaft starts at %d" % [label, start_bottom])
 	var sim := TowerSim.new(state)
 	sim.stage_full_occupancy()
 	if not _live_transfer(sim, lift.id, at_floor_above):
@@ -261,8 +275,8 @@ func test_extending_down_during_a_live_transfer_keeps_the_car_and_replays() -> v
 
 
 func test_shortening_the_far_end_during_a_live_transfer_keeps_the_car_and_replays() -> void:
-	# The car is at floor 2 or above; removing G keeps its floor in service.
-	_resize_mid_transfer(BOTTOM, 1, 2, "shorten bottom")
+	# The shaft starts at B2 and the car is at floor 1 or above; removing B2 keeps its floor in service.
+	_resize_mid_transfer(BOTTOM, -1, 1, "shorten bottom", -2)
 
 
 func test_undo_and_redo_during_a_live_transfer_are_exact() -> void:
