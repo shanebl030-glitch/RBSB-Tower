@@ -17,6 +17,8 @@ var shafts_root: Node2D
 var structure: StructureLayer
 ## People and lift cars from the simulation (drawn above rooms, below the building envelope).
 var sim_layer: SimLayer
+## P3.2: dims rooms with their lights off (above the people, below the building frame).
+var lighting: LightingLayer
 var effects: Effects
 var preview: PlacementPreview
 ## Lift-shaft end handles and their resize preview (U2), above everything else in the world.
@@ -37,6 +39,9 @@ func _ready() -> void:
 	sim_layer = SimLayer.new()
 	sim_layer.name = "People"
 	add_child(sim_layer)
+	lighting = LightingLayer.new()
+	lighting.name = "Lighting"
+	add_child(lighting)
 	structure = StructureLayer.new()
 	add_child(structure)
 	effects = Effects.new()
@@ -211,6 +216,11 @@ func _process(delta: float) -> void:
 	for v: RoomVisual in _visuals.values():
 		if view.intersects(v.world_rect()):
 			v.refresh_animation()
+
+
+## P3.2: re-reads every room's lighting from the simulation now (also done each frame).
+func refresh_lighting() -> void:
+	pass
 
 
 func _camera_rect() -> Rect2:

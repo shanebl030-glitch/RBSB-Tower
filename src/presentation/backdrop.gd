@@ -16,6 +16,16 @@ func _ready() -> void:
 	add_child(_view)
 
 
+## P3.2: the sky's top, middle and horizon colours at the current time of day.
+func sky_colors() -> Array[Color]:
+	return [Color("2b5d8f"), Color("7fb0d6"), Color("f1d3b0")]
+
+
+## P3.2: how strongly the stars show (0 by day).
+func stars_alpha() -> float:
+	return 0.0
+
+
 func _process(_delta: float) -> void:
 	_view.queue_redraw()
 

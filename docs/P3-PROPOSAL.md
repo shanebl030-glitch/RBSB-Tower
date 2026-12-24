@@ -22,6 +22,38 @@ more specific than sections 1–8, section 9 decides.
 
 Created By Shane BlackbuRn
 
+**P3.2 implementation choices** (James cleared P3.2 in 8049003567; these choices fall within
+§4, §6 and §9.4, and anything that goes beyond them is flagged for review):
+- **Presentation only.** Lighting is derived each frame from the simulation's state and clock by
+  `RoomLighting`, which is read-only. No simulation decision reads it. The save format, schedules,
+  random draws and transfer log are unchanged, and a test checks that the state and snapshot
+  hashes after a lit day match an unlit one.
+- **Offices:** lights on while anyone is in the office, off when the last person leaves. Departures
+  are already spread per person by the simulation, from 17:00 over 90 minutes. A desk monitor is
+  on only while its own worker holds that desk.
+- **Homes:** lights on while a resident is home and awake, and dark once everyone home is asleep.
+  The TV is on only while an awake resident sits on the sofa (spots 0 and 1).
+- **Sleep:** each resident has a bedtime of 22:00–00:30 and a wake time of 05:45–06:45, spread per
+  person and per day by a fixed hash of their id and the day. The wake window ends before the
+  earliest departure at 07:00. Sleeping changes no simulation decision.
+  - P3.2 limit: a sleeping resident stays drawn at their place, in the dark. The bed pose is the
+    "sleep" activity of P3.3.
+  - The inspector says how many residents are asleep.
+- **Daylight:** a smooth curve gives the night from 20:45 to 05:30, dawn from 05:30 to 07:30, day,
+  and dusk from 18:30 to 20:45. A room with its lights off is only slightly dimmer by day (daylight
+  through the glass) and dark at night. A lit room looks the same at any hour. This is how
+  "less needed in daylight" is met.
+- **Sky:** the colours change through the day; the sun rises and sets, and a moon and stars come
+  out at night. The distant skyline's windows light up at dusk, and the street and building frame
+  darken at night.
+- **Cafés (interim until P3.4):** lit and steaming while open in the current visitor window
+  (10:00–20:00), and while anyone is still inside after closing. A table steams only while a
+  customer sits at it. The inspector shows the hours as provisional.
+- **Public and safety lighting:** lobbies, stairs and lift shafts stay lit at all hours. Exit signs
+  glow as a separate, labelled safety layer.
+- **Curtains** sway only while someone is home and awake. No room animates without a person to
+  explain it.
+
 ## 1. Why: what the game does today (measured or read from the code at 598e6b8)
 
 | # | Today | Evidence |

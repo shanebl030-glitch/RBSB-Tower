@@ -9,6 +9,8 @@ var visual_seed: int = 0
 var joins: int = 0
 ## U3: the shared-lobby drawing (shaft spans, real entrance), or null for the classic one.
 var layout: RoomArt.LobbyLayout = null
+## P3.2: the lighting this room is drawn with (null until the first refresh).
+var light: RoomLighting.LightState = null
 var _anim: RoomAnimLayer
 
 
