@@ -91,7 +91,8 @@ class RoomAnimLayer extends Node2D:
 		# instead of one per shape.
 		var t := Time.get_ticks_msec() / 1000.0
 		var rec := ArtMesh.new()
-		RoomArt.draw_animated(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t, owner_visual.joins, owner_visual.layout)
+		RoomArt.draw_animated(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t, owner_visual.joins, owner_visual.layout,
+				owner_visual.light)
 		_mesh = rec.build()
 		draw_mesh(_mesh, null)
 

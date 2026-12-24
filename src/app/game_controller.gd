@@ -146,6 +146,7 @@ func _build_scene() -> void:
 	camera.make_current()
 	view.camera = camera
 	backdrop.camera = camera
+	backdrop.time_source = func() -> int: return state.clock.seconds if state != null else 12 * 3600
 	ui_layer = CanvasLayer.new()
 	ui_layer.layer = 10
 	add_child(ui_layer)

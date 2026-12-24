@@ -7,6 +7,26 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### P3.2: room state follows occupancy, day and night (P3 proposal §4/§6/§9.4; awaiting James's review)
+- **Lights follow real presence at the actual time.** An office is lit while anyone is in it, and
+  each desk's monitor is on only while its worker sits there. A flat is lit while a resident is
+  home and awake; its TV is on only while an awake resident sits on the sofa, and its curtains move
+  only while someone is home and awake. Nothing is lit or animated without a present person who
+  explains it (checked every 2 game minutes over a whole day in the tests).
+- **Sleep:** residents go to bed between 22:00 and 00:30 and wake between 05:45 and 06:45, spread
+  per person and per day, so lights go out one by one. A sleeper stays at their place in the dark
+  flat (a bed pose comes with P3.3); the flat's inspector says "(N asleep)".
+- **Cafés (interim until P3.4):** lit and steaming during the visitor window (10:00–20:00) or
+  while anyone is inside; a table steams only while a customer sits at it. The inspector shows
+  "Open (interim)" / "Closed (interim)" and Help gives the hours.
+- **Public and safety lighting kept:** lobbies, stairs and lift shafts are always lit; the exit
+  signs on stairs glow green as a separate, labelled safety layer (Help).
+- **Day and night:** a gradual sky (night, dawn, day, dusk) with the sun's and moon's arcs, stars
+  and skyline windows lit after dusk; unlit rooms are only slightly dimmer by day and dark at
+  night; flat windows show the night; the street and frame darken and the street lamps come on.
+- No simulation, behaviour or save change (format 8 unchanged; identical transfer hash, snapshot
+  and save with or without lighting). Provisional artwork.
+
 ### U3: lift shafts inside lobbies (design §12/§12.15, owner decisions U3-A to U3-E; design cleared by James 8043626329; awaiting James's review)
 - A **lift shaft may stand inside a lobby**, in either build order (a lobby section can also be
   laid over a shaft). Both keep their own ids, prices and refunds. It is the only shared cell:

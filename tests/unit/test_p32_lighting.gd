@@ -90,7 +90,7 @@ func test_no_room_is_lit_or_animated_without_a_present_person_who_explains_it() 
 	sim.run(sim.day_start(2) - sim.now()) # a settled day 2: tenants in, routines running
 	var counts := {"office_lit": 0, "office_dark": 0, "home_lit": 0, "home_dark_occupied": 0, "screens": 0, "tv": 0,
 			"cafe_lit_empty": 0, "table_steam": 0, "public": 0}
-	var lit_at_2230: Array[int] = [0, 0] # lit, dark (homes with somebody home)
+	var night_homes: Dictionary = {} # time -> [lit, dark] among homes with somebody home, from 22:00
 	for step in DAY / 120: # every 2 game minutes over day 2
 		sim.run(120)
 		var tod := _tod(sim)
@@ -125,8 +125,9 @@ func test_no_room_is_lit_or_animated_without_a_present_person_who_explains_it() 
 					check_eq(ls.animated, not awake.is_empty(), "flat %d curtains move only while someone is home and awake" % r.id)
 					if (ls.screens & 1) != 0:
 						counts["tv"] += 1
-					if tod >= 22 * 3600 + 30 * 60 and tod < 22 * 3600 + 32 * 60 and not here.is_empty():
-						lit_at_2230[0 if ls.lit else 1] += 1
+					if tod >= 22 * 3600 and not here.is_empty():
+						night_homes[tod] = (night_homes.get(tod, [0, 0]) as Array)
+						(night_homes[tod] as Array)[0 if ls.lit else 1] += 1
 				"cafe":
 					var open := tod >= TowerSim.VISITOR_FROM and tod < TowerSim.VISITOR_FROM + TowerSim.VISITOR_SPREAD
 					check_eq(ls.lit, open or not here.is_empty(), "café %d lit while open (interim hours) or anyone is inside (%d)" % [r.id, tod])
@@ -144,7 +145,11 @@ func test_no_room_is_lit_or_animated_without_a_present_person_who_explains_it() 
 	# The day really exercised every case (not vacuous).
 	for k: String in ["office_lit", "office_dark", "home_lit", "home_dark_occupied", "screens", "tv", "table_steam", "public"]:
 		check(int(counts[k]) > 0, "the day included %s (%d samples)" % [k, counts[k]])
-	check(lit_at_2230[0] > 0 and lit_at_2230[1] > 0, "at 22:30 some occupied homes are lit and some dark (a natural mix): %s" % [lit_at_2230])
+	var mixed := 0
+	for v: Array in night_homes.values():
+		if v[0] > 0 and v[1] > 0:
+			mixed += 1
+	check(mixed >= 10, "late in the evening, occupied homes are lit and dark at the same time (a natural mix) in %d of %d samples: %s" % [mixed, night_homes.size(), night_homes])
 
 
 func test_office_lights_go_out_at_spread_times_as_the_last_worker_leaves() -> void:
@@ -248,4 +253,5 @@ func test_the_flat_inspector_says_how_many_residents_are_asleep() -> void:
 		if r.type_id == "cafe":
 			cafe = r
 			break
-	check(RoomStatus.describe(sim, cafe).contains("provisional hours"), "the café shows its hours as provisional: %s" % RoomStatus.describe(sim, cafe))
+	var ctext := RoomStatus.describe(sim, cafe)
+	check(ctext.contains("Closed (interim)"), "at 02:00 the café says it is closed, labelled interim (P3.4 brings café hours): %s" % ctext)

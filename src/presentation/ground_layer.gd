@@ -117,6 +117,18 @@ func _tree(ci: Object, base: Vector2, rng: RandomNumberGenerator) -> void:
 	ci.draw_rect(Rect2(base.x - 12, base.y - 2, 24, 4), Color("6a5a48"))
 
 
+## The lamp heads of the street lamps either side of a plot `plot_bays` wide (world positions);
+## P3.2 lights them at night (LightingLayer).
+static func lamp_heads(plot_bays: int) -> PackedVector2Array:
+	var pw := plot_bays * WorldGrid.BAY_W
+	var out := PackedVector2Array()
+	for side in 2:
+		for i in 7:
+			var x := (-80.0 - i * 150.0) if side == 0 else (pw + 80.0 + i * 150.0)
+			out.append(Vector2(x + (55.0 if side == 0 else -55.0), 2) + Vector2(14, -84))
+	return out
+
+
 func _lamp(ci: Object, base: Vector2) -> void:
 	ci.draw_line(base, base + Vector2(0, -84), Color("2c3137"), 2.5)
 	ci.draw_line(base + Vector2(0, -84), base + Vector2(12, -88), Color("2c3137"), 2.0)

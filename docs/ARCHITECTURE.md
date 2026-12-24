@@ -124,6 +124,27 @@ the live inspector text. Since S5 it also lets units, closes each day at midnigh
 takings, upkeep booked into the ledger) and keeps the `DayBook`; `FinancesDialog` (src/ui) shows
 it. Save schemas 3 and 4 store `TowerSim.snapshot()` and `SimRestore` validates it on load. Details: docs/SIMULATION.md.
 
+## Room lighting and day/night (0.2.0 slice P3.2)
+
+Presentation only; nothing in the simulation or the save changes (a test runs a 3-day tower with
+and without lighting queries and compares the transfer hash, the snapshot and the save).
+`RoomLighting` (src/presentation) derives each room's `LightState` from the simulation's spot
+holders (`TowerSim.spot_holders`) and clock: offices lit while anyone holds a spot, a desk's
+monitor only while its desk is held; flats lit while a resident is home and awake, the TV only for
+an awake sofa holder, curtains only while someone is awake; cafés lit in the interim visitor window
+(until P3.4) or while anyone is inside, a table's cup steaming only for a seated customer.
+Residents sleep from a bedtime (22:00-00:30) to a wake time (05:45-06:45) hashed from their id and
+the day. Lobbies, stairs and lifts are public lighting (always lit). `daylight(t)` is a smoothstep
+curve (dawn 05:30-07:30, dusk 18:30-20:45).
+`TowerView.refresh_lighting` (when the clock has moved, at most 30 Hz) reads rooms only, never the
+whole population: it hands each `RoomVisual` its `LightState` (the animated layer draws ceiling
+beams, lamps, screens, TV, steam and curtain movement from it; fittings stay in the static mesh),
+and fills `LightingLayer` (between the people and the building frame): a night-blue shade over
+unlit private rooms (12% by full day, 78% at night), night glass over flat windows, street-lamp
+glows, and the separate safety layer (exit-sign glow on stairs, always on). Ground and frame are
+tinted at night. `Backdrop` takes the time through `time_source` and blends night, twilight and
+day sky colours, moves the sun and moon, shows stars and lights the skyline windows from dusk.
+
 ## Deliberately deferred
 
 (Section written for v0.1.0; 0.2.0 slices since add the clock, stairs, lifts, the people

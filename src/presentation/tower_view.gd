@@ -25,6 +25,16 @@ var preview: PlacementPreview
 var shaft_handles: ShaftHandles
 var _visuals: Dictionary[int, RoomVisual] = {}
 var _anim_accum: float = 0.0
+## P3.2: the simulation lighting is read from, and the tick it was last read at.
+var _sim: TowerSim
+var _lit_tick: int = -1
+
+## How dark an unlit room is drawn by full day and at night (P3.2).
+const DAY_DARKNESS := 0.12
+const NIGHT_DARKNESS := 0.78
+## The street and the building frame at night (multiplied; white by day).
+const NIGHT_GROUND := Color(0.42, 0.47, 0.6)
+const NIGHT_STRUCTURE := Color(0.55, 0.6, 0.72)
 
 
 func _ready() -> void:
@@ -86,6 +96,8 @@ func bind(p_state: TowerState) -> void:
 func bind_sim(p_sim: TowerSim) -> void:
 	assert(p_sim == null or p_sim.state == state, "The simulation belongs to a different tower.")
 	sim_layer.sim = p_sim
+	_sim = p_sim
+	refresh_lighting()
 
 
 ## The lobby join flags a room is drawn with (RoomArt.JOIN_*); 0 for other rooms.
@@ -189,6 +201,7 @@ func _add_visual(r: RoomInstance, animate: bool) -> void:
 func _on_room_added(r: RoomInstance) -> void:
 	_add_visual(r, true)
 	_refresh_joins_around(r)
+	_lit_tick = -1
 
 
 func _on_room_removed(r: RoomInstance) -> void:
@@ -199,6 +212,7 @@ func _on_room_removed(r: RoomInstance) -> void:
 		if effects_enabled:
 			effects.collapse(r.type_id, r, seed_for(r))
 	_refresh_joins_around(r)
+	_lit_tick = -1
 
 
 func _on_changed() -> void:
@@ -210,6 +224,9 @@ func _process(delta: float) -> void:
 	if _anim_accum < ANIM_INTERVAL or camera == null:
 		return
 	_anim_accum = 0.0
+	# Lighting follows the simulation clock: re-read when it has moved (not while paused).
+	if _sim != null and _sim.now() != _lit_tick:
+		refresh_lighting()
 	if camera.zoom.x < 0.5:
 		return # details are too small to see; skip animation work when zoomed far out
 	var view := _camera_rect().grow(64.0)
@@ -219,8 +236,40 @@ func _process(delta: float) -> void:
 
 
 ## P3.2: re-reads every room's lighting from the simulation now (also done each frame).
+## Reads rooms only (each room's own spot holders), never the whole population.
 func refresh_lighting() -> void:
-	pass
+	if state == null:
+		return
+	var d := 1.0 if _sim == null else RoomLighting.daylight(_sim.now())
+	_lit_tick = -1 if _sim == null else _sim.now()
+	var shade := lerpf(DAY_DARKNESS, NIGHT_DARKNESS, 1.0 - d)
+	var darkness: Dictionary[int, float] = {}
+	var rects: Dictionary[int, Rect2] = {}
+	var signs := PackedVector2Array()
+	var windows: Array[Rect2] = []
+	var glass := RoomArt.apartment_windows()
+	for r: RoomInstance in state.rooms():
+		var v: RoomVisual = _visuals.get(r.id, null)
+		if v == null:
+			continue
+		var ls := RoomLighting.room_state(_sim, state, r)
+		if not ls.equals(v.light):
+			v.light = ls
+			v.refresh_animation()
+		if not ls.lit and not ls.public:
+			darkness[r.id] = shade
+			rects[r.id] = v.world_rect()
+		if r.type_id == "apartment":
+			for g: Rect2 in glass:
+				windows.append(Rect2(v.position + g.position, g.size))
+		if r.type_id == "stairs":
+			for k in r.height:
+				signs.append(v.position + Vector2(11, k * WorldGrid.FLOOR_H + TransportArt.CEIL + 9.5))
+	lighting.set_lighting(darkness, rects, signs, 0.35 + 0.65 * (1.0 - d))
+	lighting.set_windows(windows, 0.85 * (1.0 - d))
+	lighting.set_street_lamps(GroundLayer.lamp_heads(state.rules.plot_width), clampf((1.0 - d) * 1.4 - 0.2, 0.0, 1.0))
+	ground.modulate = NIGHT_GROUND.lerp(Color.WHITE, d)
+	structure.modulate = NIGHT_STRUCTURE.lerp(Color.WHITE, d)
 
 
 func _camera_rect() -> Rect2:

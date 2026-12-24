@@ -23,7 +23,7 @@ func before_each() -> void:
 		check(game.build_at("lobby", b, 0).is_ok(), "lobby at %d" % b)
 	for b in [6, 39]:
 		check(game.build_at("lift", b, -1, 8).is_ok(), "lift at %d" % b)
-	check(game.build_at("stairs", 19, 0).is_ok(), "stairs")
+	check(game.build_at("stairs", 60, 0).is_ok(), "stairs")
 	for f in range(1, 7):
 		for spec: Array in [["cafe", 0], ["apartment", 9], ["office", 21], ["office", 42], ["office", 50]]:
 			check(game.build_at(spec[0], spec[1], f).is_ok(), "%s at %d floor %d" % [spec[0], spec[1], f])
@@ -73,7 +73,7 @@ func test_every_room_draws_the_lighting_state_of_the_simulation_through_a_day() 
 func test_dark_rooms_are_dimmed_more_at_night_and_lit_or_public_rooms_are_not() -> void:
 	var office := game.state.base_at(21, 3)
 	var lobby := game.state.base_at(1, 0)
-	var stairs := game.state.base_at(19, 0)
+	var stairs := game.state.room_at(60, 0)
 	await _to(2, 2 * 3600) # 02:00: offices empty and dark
 	check(not game.view.visual(office.id).light.lit, "the office is dark at 02:00")
 	var night_dark := game.view.lighting.darkness_of(office.id)
@@ -83,14 +83,21 @@ func test_dark_rooms_are_dimmed_more_at_night_and_lit_or_public_rooms_are_not() 
 	await _to(2, 12 * 3600) # noon: the office is lit
 	check(game.view.visual(office.id).light.lit, "the office is lit at noon")
 	check_eq(game.view.lighting.darkness_of(office.id), 0.0, "a lit room is not dimmed")
-	await _to(2, 21 * 3600)
+	# A dark room by full day: any flat or office with nobody (awake) in it, between 09:00 and
+	# 16:00 on days 3-5 (a third of residents stay home on a given day, so search).
 	var found_day_dark := -1.0
-	await _to(3, 13 * 3600) # a day-time dark room: some office or flat with nobody in it
-	for r: RoomInstance in game.state.rooms():
-		if r.type_id == "apartment" and not game.view.visual(r.id).light.lit:
-			found_day_dark = game.view.lighting.darkness_of(r.id)
+	for day in range(3, 6):
+		for hour in range(9, 17):
+			await _to(day, hour * 3600)
+			for r: RoomInstance in game.state.rooms():
+				if (r.type_id == "apartment" or r.type_id == "office") and not game.view.visual(r.id).light.lit:
+					found_day_dark = game.view.lighting.darkness_of(r.id)
+					break
+			if found_day_dark >= 0.0:
+				break
+		if found_day_dark >= 0.0:
 			break
-	check(found_day_dark >= 0.0, "a flat is dark by day (residents at work)")
+	check(found_day_dark >= 0.0, "a room is dark by day (its people out)")
 	check(found_day_dark > 0.0 and found_day_dark < 0.3, "by day an unlit room is only slightly dimmer (daylight): %.2f" % found_day_dark)
 
 
@@ -129,9 +136,14 @@ func test_the_sky_and_street_follow_the_time_of_day() -> void:
 	check(top_dusk.get_luminance() > top_night.get_luminance() and top_dusk.get_luminance() < top_noon.get_luminance(), "19:58 is in between")
 	check(night_stars > 0.5 and game.backdrop.stars_alpha() < night_stars, "stars at night, fading at dusk")
 	check(night_ground.get_luminance() < 0.7, "the street is darker at night: %s" % night_ground)
-	await _to(2, 12 * 3600)
+	await _to(3, 1 * 3600)
+	check(game.view.lighting.street_lamp_alpha() > 0.6, "the street lamps are lit at night: %.2f" % game.view.lighting.street_lamp_alpha())
+	check_eq(game.view.lighting.street_lamps().size(), GroundLayer.lamp_heads(game.rules.plot_width).size(), "every street lamp glows")
+	check(game.view.lighting.street_lamps().size() >= 10, "both sides of the plot have lamps")
+	await _to(3, 12 * 3600)
 	check(game.view.ground.modulate.is_equal_approx(Color.WHITE), "and normal by day")
 	check_eq(game.backdrop.stars_alpha(), 0.0, "no stars at noon")
+	check_eq(game.view.lighting.street_lamp_alpha(), 0.0, "street lamps off by day")
 
 
 func test_a_paused_game_holds_its_lighting_still() -> void:
@@ -148,3 +160,18 @@ func test_a_paused_game_holds_its_lighting_still() -> void:
 		if absf(game.view.lighting.darkness_of(r.id) - float(dark[r.id])) > 0.0001:
 			changed += 1
 	check_eq(changed, 0, "no room's lighting changes while paused")
+
+
+func test_flat_windows_show_the_night_outside_after_dark() -> void:
+	var flat := game.state.base_at(9, 2)
+	var rect := WorldGrid.room_rect(flat.bay, flat.floor_index, flat.width)
+	var glass: Array[Rect2] = []
+	for g: Rect2 in RoomArt.apartment_windows():
+		glass.append(Rect2(rect.position + g.position, g.size))
+	await _to(2, 12 * 3600)
+	check_eq(game.view.lighting.window_night(), 0.0, "by day the windows show the painted daytime view")
+	await _to(2, 23 * 3600)
+	check(game.view.lighting.window_night() >= 0.7, "at night the glass is dark: %.2f" % game.view.lighting.window_night())
+	var drawn: Array[Rect2] = game.view.lighting.night_windows()
+	for g: Rect2 in glass:
+		check(drawn.has(g), "the flat's window %s is darkened" % g)

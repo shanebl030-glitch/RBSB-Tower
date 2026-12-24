@@ -65,8 +65,10 @@ static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomN
 	_shell(ci, size, joins)
 
 
+## `light` (P3.2): the room's lighting from RoomLighting; null draws it fully lit and active (the
+## placement ghost and other previews).
 static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value: int, t: float, joins: int = 0,
-		layout: LobbyLayout = null) -> void:
+		layout: LobbyLayout = null, light: RoomLighting.LightState = null) -> void:
 	match type_id:
 		"lobby":
 			if layout != null:
@@ -74,11 +76,11 @@ static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value
 			else:
 				_lobby_anim(ci, size, seed_value, t, joins)
 		"cafe":
-			_cafe_anim(ci, size, seed_value, t)
+			_cafe_anim(ci, size, seed_value, t, light)
 		"office":
-			_office_anim(ci, size, seed_value, t)
+			_office_anim(ci, size, seed_value, t, light)
 		"apartment":
-			_apartment_anim(ci, size, seed_value, t)
+			_apartment_anim(ci, size, seed_value, t, light)
 
 
 # --- shared structure -------------------------------------------------------------------------
@@ -123,7 +125,10 @@ static func _clipped(ci: Object, poly: PackedVector2Array, clip: PackedVector2Ar
 		Paint.colored_polygon(ci, piece, color)
 
 
-static func _ceiling_lights(ci: Object, s: Vector2, spacing: float, color: Color, cone_alpha: float, pendant: bool) -> void:
+## Ceiling fittings; with `beams` also their glow and light cones. Rooms whose lights follow
+## occupancy (P3.2) draw the fittings in their static picture and the beams in the animated layer,
+## only while lit (_ceiling_beams).
+static func _ceiling_lights(ci: Object, s: Vector2, spacing: float, color: Color, cone_alpha: float, pendant: bool, beams: bool = true) -> void:
 	var count := maxi(1, int(s.x / spacing))
 	var gap := s.x / count
 	for i in count:
@@ -131,6 +136,19 @@ static func _ceiling_lights(ci: Object, s: Vector2, spacing: float, color: Color
 		if pendant:
 			ci.draw_line(Vector2(cx, CEIL), Vector2(cx, CEIL + 12), Color("1b1b1b"), 1.0)
 			Paint.colored_polygon(ci, PackedVector2Array([Vector2(cx - 5, CEIL + 18), Vector2(cx + 5, CEIL + 18), Vector2(cx + 3, CEIL + 12), Vector2(cx - 3, CEIL + 12)]), Color("22262b"))
+		else:
+			ci.draw_rect(Rect2(cx - 10, CEIL, 20, 2), color.lightened(0.4) if beams else Color("c9ced3"))
+	if beams:
+		_ceiling_beams(ci, s, spacing, color, cone_alpha, pendant)
+
+
+## The glow and light cones of _ceiling_lights' fittings (lights on).
+static func _ceiling_beams(ci: Object, s: Vector2, spacing: float, color: Color, cone_alpha: float, pendant: bool) -> void:
+	var count := maxi(1, int(s.x / spacing))
+	var gap := s.x / count
+	for i in count:
+		var cx := gap * (i + 0.5)
+		if pendant:
 			Paint.glow(ci, Vector2(cx, CEIL + 19), Vector2(9, 4), Color(color, 0.55), 12)
 			Paint.light_cone(ci, Vector2(cx, CEIL + 18), 10, 46, FLOOR_Y - CEIL - 18, Color(color, cone_alpha))
 		else:
@@ -428,16 +446,22 @@ static func _cafe(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 		ci.draw_line(Vector2(sx - 4, FLOOR_Y - 6), Vector2(sx + 4, FLOOR_Y - 6), Color("2b2b2b"), 1.0)
 		ci.draw_rect(Rect2(sx - 4, FLOOR_Y - 1, 8, 1), Color("2b2b2b"))
 	_plant(ci, Vector2(s.x * 0.47, FLOOR_Y - 30), 22, rng, Color("c9734f"))
-	_ceiling_lights(ci, s, 46, Color("ffc982"), 0.2, true)
+	_ceiling_lights(ci, s, 46, Color("ffc982"), 0.2, true, false)
 
 
-static func _cafe_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> void:
+## P3.2: lights and the machine's steam while open or occupied; a table's cup steams only while a
+## customer sits at it.
+static func _cafe_anim(ci: Object, s: Vector2, seed_value: int, t: float, light: RoomLighting.LightState = null) -> void:
+	if light == null or light.lit:
+		_ceiling_beams(ci, s, 46, Color("ffc982"), 0.2, true)
 	var machine_x := s.x * 0.52 + 13.0
 	var top_y := FLOOR_Y - 26 - 18
-	_steam(ci, Vector2(machine_x, top_y), t, seed_value, 16.0)
+	if light == null or (light.steam & 1) != 0:
+		_steam(ci, Vector2(machine_x, top_y), t, seed_value, 16.0)
 	var tables := maxi(1, int((s.x * 0.5) / 44.0))
 	for i in tables:
-		_steam(ci, Vector2(22.0 + i * 44.0 - 0.5, FLOOR_Y - 25), t + i * 0.7, seed_value + i, 10.0)
+		if light == null or (light.steam & (1 << (1 + i))) != 0:
+			_steam(ci, Vector2(22.0 + i * 44.0 - 0.5, FLOOR_Y - 25), t + i * 0.7, seed_value + i, 10.0)
 
 
 static func _steam(ci: Object, origin: Vector2, t: float, seed_value: int, height: float) -> void:
@@ -480,16 +504,24 @@ static func _office(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	for d: Array in office_desks(open_start, open_end):
 		_desk(ci, d[0], d[1], d[2], accent)
 	_plant(ci, Vector2(open_end - 4 if left_meeting else open_start - 2, FLOOR_Y), 30, rng)
-	_ceiling_lights(ci, s, 54, Color("e9f3ff"), 0.12, false)
+	_ceiling_lights(ci, s, 54, Color("e9f3ff"), 0.12, false, false)
 
 
-static func _office_anim(ci: Object, s: Vector2, seed_value: int, t: float) -> void:
+## P3.2: ceiling lights while anyone is in; a desk's monitor only while its worker holds the desk
+## (off: a dark screen with a faint reflection).
+static func _office_anim(ci: Object, s: Vector2, seed_value: int, t: float, light: RoomLighting.LightState = null) -> void:
+	if light == null or light.lit:
+		_ceiling_beams(ci, s, 54, Color("e9f3ff"), 0.12, false)
 	var span := _office_open_span(s, seed_value)
 	var desks := office_desks(span.x, span.y)
 	for i in desks.size():
 		var dx: float = desks[i][0]
 		var lift: float = desks[i][1]
 		var screen := Rect2(dx - 9, FLOOR_Y - lift - 33, 14, 9)
+		if light != null and (light.screens & (1 << i)) == 0:
+			ci.draw_rect(screen, Color("1b2026"))
+			ci.draw_line(screen.position + Vector2(2, 7), screen.position + Vector2(6, 2), Color(1, 1, 1, 0.08), 1.0)
+			continue
 		var hue := 0.52 + 0.05 * sin(seed_value + i)
 		ci.draw_rect(screen, Color.from_hsv(hue, 0.55, 0.55))
 		var scroll := fposmod(t * 3.0 + i * 1.3 + seed_value, 4.0)
@@ -621,7 +653,7 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 		ci.draw_rect(Rect2(wx - 2, CEIL, 4, FLOOR_Y - CEIL - 62), Color("bfb6a8"))
 		ci.draw_rect(Rect2(wx - 2, FLOOR_Y - 62, 4, 2), Color("a69c8c"))
 	# Living room: rear window, sofa, rug, coffee table, TV unit, floor lamp, shelves.
-	_window(ci, Rect2(bay * 1.2, CEIL + 10, bay * 2.2, 40))
+	_window(ci, apartment_windows()[0])
 	ci.draw_rect(Rect2(bay * 0.6, FLOOR_Y - 3, bay * 3.6, 2), Color(sofa_c.lightened(0.45), 0.9))
 	var sofa := Rect2(bay * 0.5, FLOOR_Y - 22, 62, 18)
 	Paint.box(ci, Rect2(sofa.position.x, sofa.position.y - 8, sofa.size.x, 14), sofa_c.darkened(0.1), 4)
@@ -639,7 +671,7 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 	var lamp_x := 12.0
 	ci.draw_line(Vector2(lamp_x, FLOOR_Y), Vector2(lamp_x, FLOOR_Y - 46), Color("2d2d2d"), 1.5)
 	Paint.colored_polygon(ci, PackedVector2Array([Vector2(lamp_x - 7, FLOOR_Y - 46), Vector2(lamp_x + 7, FLOOR_Y - 46), Vector2(lamp_x + 4, FLOOR_Y - 56), Vector2(lamp_x - 4, FLOOR_Y - 56)]), Color("f1e3c6"))
-	Paint.glow(ci, Vector2(lamp_x, FLOOR_Y - 46), Vector2(10, 12), Color(1.0, 0.85, 0.55, 0.35), 14)
+	# (its glow is drawn by _apartment_anim while the flat is lit, P3.2)
 	# Kitchen: base and wall cabinets, hob, fridge.
 	var k0 := living_end + 4
 	var kw := kitchen_end - living_end - 8
@@ -657,7 +689,7 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 	ci.draw_line(Vector2(fridge.position.x + 3, fridge.position.y + 8), Vector2(fridge.position.x + 3, fridge.position.y + 16), Color("8a929b"), 1.5)
 	# Bedroom: bed, headboard, side table with lamp, wardrobe, rear window.
 	var b0 := kitchen_end + 4
-	_window(ci, Rect2(b0 + bay * 1.6, CEIL + 10, bay * 1.6, 36))
+	_window(ci, apartment_windows()[1])
 	var bed := Rect2(b0 + 8, FLOOR_Y - 16, 66, 12)
 	ci.draw_rect(Rect2(bed.position.x - 4, FLOOR_Y - 34, 5, 34), Color("6b4a33"))
 	Paint.box(ci, bed, Color("f5f2ec"), 3)
@@ -668,11 +700,17 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 	ci.draw_rect(Rect2(nx, FLOOR_Y - 14, 12, 14), Color("8a6447"))
 	ci.draw_line(Vector2(nx + 6, FLOOR_Y - 14), Vector2(nx + 6, FLOOR_Y - 21), Color("2d2d2d"), 1.0)
 	Paint.colored_polygon(ci, PackedVector2Array([Vector2(nx + 1, FLOOR_Y - 21), Vector2(nx + 11, FLOOR_Y - 21), Vector2(nx + 9, FLOOR_Y - 28), Vector2(nx + 3, FLOOR_Y - 28)]), Color("f1e3c6"))
-	Paint.glow(ci, Vector2(nx + 6, FLOOR_Y - 22), Vector2(14, 9), Color(1.0, 0.85, 0.55, 0.3), 12)
 	var wardrobe := Rect2(s.x - 30, FLOOR_Y - 64, 24, 64)
 	Paint.box(ci, wardrobe, Color("cbb79c"), 1, Color("a8916f"), 1)
 	ci.draw_line(Vector2(wardrobe.get_center().x, wardrobe.position.y + 2), Vector2(wardrobe.get_center().x, wardrobe.end.y - 2), Color("a8916f"), 1.0)
-	_ceiling_lights(ci, s, 70, Color("ffe3b3"), 0.1, false)
+	_ceiling_lights(ci, s, 70, Color("ffe3b3"), 0.1, false, false)
+
+
+## The glass of a flat's living-room and bedroom windows, relative to the room (P3.2 darkens them
+## after dusk, LightingLayer).
+static func apartment_windows() -> Array[Rect2]:
+	var bay := WorldGrid.BAY_W
+	return [Rect2(bay * 1.2, CEIL + 10, bay * 2.2, 40), Rect2(bay * 8.0 + 4 + bay * 1.6, CEIL + 10, bay * 1.6, 36)]
 
 
 static func _window(ci: Object, r: Rect2) -> void:
@@ -684,9 +722,19 @@ static func _window(ci: Object, r: Rect2) -> void:
 	ci.draw_rect(Rect2(r.position.x - 3, r.end.y, r.size.x + 6, 2), Color("f4f1ea"))
 
 
-static func _apartment_anim(ci: Object, _s: Vector2, seed_value: int, t: float) -> void:
+## P3.2: ceiling lights and lamps while a resident is home and awake; the TV only while an awake
+## resident sits on the sofa; the curtains move only while someone is home and awake.
+static func _apartment_anim(ci: Object, s: Vector2, seed_value: int, t: float, light: RoomLighting.LightState = null) -> void:
 	var bay := WorldGrid.BAY_W
 	var living_end := bay * 5.0
+	if light == null or light.lit:
+		_ceiling_beams(ci, s, 70, Color("ffe3b3"), 0.1, false)
+		Paint.glow(ci, Vector2(12.0, FLOOR_Y - 46), Vector2(10, 12), Color(1.0, 0.85, 0.55, 0.35), 14)
+		var nx := bay * 8.0 + 4 + 8 + 66 + 6
+		Paint.glow(ci, Vector2(nx + 6, FLOOR_Y - 22), Vector2(14, 9), Color(1.0, 0.85, 0.55, 0.3), 12)
+	_curtains(ci, seed_value, t, light == null or light.animated)
+	if light != null and (light.screens & 1) == 0:
+		return # TV off: the static picture shows its dark screen
 	# Television: shifting colours and a soft spill of light.
 	var tv := Rect2(living_end - 41, FLOOR_Y - 41, 30, 18)
 	var hue := fposmod(t * 0.05 + seed_value * 0.13, 1.0)
@@ -694,9 +742,13 @@ static func _apartment_anim(ci: Object, _s: Vector2, seed_value: int, t: float) 
 	ci.draw_rect(tv, Color.from_hsv(hue, 0.45, flicker * 0.85))
 	ci.draw_rect(Rect2(tv.position.x + 2, tv.position.y + 10, 26 * (0.5 + 0.5 * sin(t * 0.9)), 3), Color(1, 1, 1, 0.25))
 	Paint.glow(ci, tv.get_center() + Vector2(0, 8), Vector2(42, 20), Color.from_hsv(hue, 0.4, 1.0, 0.12 * flicker), 14)
-	# Curtains drifting at the living-room window.
+
+
+## Curtains at the living-room window: drifting while `moving`, still otherwise.
+static func _curtains(ci: Object, seed_value: int, t: float, moving: bool) -> void:
+	var bay := WorldGrid.BAY_W
 	var wx := bay * 1.2
-	var sway := sin(t * 0.8 + seed_value) * 1.5
+	var sway := sin(t * 0.8 + seed_value) * 1.5 if moving else 0.0
 	for side in 2:
 		var x0 := wx - 4 if side == 0 else wx + bay * 2.2 - 6
 		Paint.colored_polygon(ci, PackedVector2Array([Vector2(x0, CEIL + 8), Vector2(x0 + 10, CEIL + 8),

@@ -321,6 +321,8 @@ class HelpDialog extends ModalDialog:
 				["Drag a lift's end handle", "Select tool: extend or shorten the shaft (preview first; Esc or right click cancels)"],
 				["Lift inside a lobby", "A shaft may stand in a lobby; keep 2 free bays as its entrance. Click the shaft to reach the lobby"],
 				["X or Delete", "Demolish tool (a connected lobby is removed as a whole)"],
+				["Room lights", "On while someone is in; homes go dark while residents sleep. Cafés: provisional hours 10:00–20:00"],
+				["Green glow on stairs", "Emergency exit signs: a separate safety lighting layer, always on"],
 				["Space (tap)", "Pause / resume time"],
 				["[ and ]  (or , and .)", "Slower / faster (1×, 3×, 10×)"],
 				["Ctrl+Z / Ctrl+Y", "Undo / redo"],

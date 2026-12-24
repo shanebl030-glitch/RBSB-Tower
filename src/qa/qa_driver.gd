@@ -116,6 +116,10 @@ func _run() -> void:
 			await _l_lobbies()
 		"u3-shafts":
 			await _u3_shafts()
+		"p32-lights":
+			await _p32_lights()
+		"p32-movie":
+			await _p32_movie()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -2780,3 +2784,157 @@ func _u3_layout(room_id: int) -> Dictionary:
 	if l == null:
 		return {"classic": true}
 	return {"cover_px": l.cover.map(func(v: Vector2) -> Array: return [v.x, v.y]), "entry_x_px": l.entry_x, "door": l.door}
+
+
+# --- P3.2: room state follows occupancy, day and night ------------------------------------------
+
+## The P3.1 tower built by mouse from an empty plot (no staging), plus stairs at bay 60 (G-1,
+## the safety layer). Returns _build_queue_tower's result with the stairs counted.
+func _p32_tower() -> Dictionary:
+	var tower := await _build_queue_tower()
+	if not tower["ok"]:
+		return tower
+	tower["planned"] = int(tower["planned"]) + 1
+	if await _mouse_build_framed("stairs", 60, 0, 0.6):
+		tower["built"] = int(tower["built"]) + 1
+	else:
+		_failures.append("Mouse build failed: stairs at bay 60")
+	_key(KEY_ESCAPE)
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	tower["build_hash"] = SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	return tower
+
+
+func _p32_to(day: int, seconds_of_day: int) -> void:
+	game.run_ticks(maxi(game.sim.day_start(day) + seconds_of_day - game.state.clock.seconds, 0))
+	game.view.refresh_lighting()
+
+
+## Checks every room's drawn lighting against RoomLighting and that every lit or animated private
+## room has a present person who explains it; returns the counts for the shot's record.
+func _p32_audit() -> Dictionary:
+	var sim := game.sim
+	var c := {"lit_private": 0, "dark_private": 0, "public": 0, "monitors_on": 0, "tvs_on": 0, "asleep": 0,
+			"cafes_lit": 0, "cafes_lit_empty_open_hours": 0, "mismatches": 0, "unexplained": 0}
+	for r: RoomInstance in game.state.rooms():
+		var want := RoomLighting.room_state(sim, game.state, r)
+		var v := game.view.visual(r.id)
+		if v == null or not want.equals(v.light):
+			c["mismatches"] += 1
+		if want.public:
+			c["public"] += 1
+			continue
+		var inside := sim.inside_count(r.id)
+		if r.type_id == "apartment":
+			c["asleep"] += RoomLighting.asleep_count(sim, r.id)
+		if want.lit:
+			c["lit_private"] += 1
+			if r.type_id == "cafe":
+				c["cafes_lit"] += 1
+				if inside == 0:
+					c["cafes_lit_empty_open_hours"] += 1 # interim visitor window
+			elif inside - (RoomLighting.asleep_count(sim, r.id) if r.type_id == "apartment" else 0) <= 0:
+				c["unexplained"] += 1
+		else:
+			c["dark_private"] += 1
+		for i in 8:
+			if (want.screens & (1 << i)) != 0:
+				if r.type_id == "office":
+					c["monitors_on"] += 1
+				else:
+					c["tvs_on"] += 1
+	_expect(c["mismatches"] == 0, "Drawn lighting matches the simulation (%d mismatches)" % c["mismatches"])
+	_expect(c["unexplained"] == 0, "No lit room without a present, awake person (%d)" % c["unexplained"])
+	c["daylight"] = snappedf(RoomLighting.daylight(game.state.clock.seconds), 0.001)
+	return c
+
+
+func _p32_shot(file_name: String) -> Dictionary:
+	var rec := await _p3_shot(file_name, -99, [])
+	rec.erase("rooms")
+	rec["lighting"] = _p32_audit()
+	rec["sky_top"] = game.backdrop.sky_colors()[0].to_html(false)
+	return rec
+
+
+func _p32_lights() -> void:
+	var tower := await _p32_tower()
+	if not tower["ok"]:
+		return
+	var label := _provisional_label("P3.2 lighting review capture · cafés on interim hours until P3.4")
+	var shots: Array = []
+	var whole := func() -> void: _frame_world(31.0, 4.6, minf(0.42, 0.9 * game.hud.world_rect().size.y / (12.5 * WorldGrid.FLOOR_H)))
+	# The whole tower through a day (day 2, everyone moved in on their own).
+	for t: Array in [["p32-tower-0300-night", 3 * 3600], ["p32-tower-0630-dawn", 6 * 3600 + 1800],
+			["p32-tower-0900-morning", 9 * 3600], ["p32-tower-1200-day", 12 * 3600], ["p32-tower-1730-leaving", 17 * 3600 + 1800],
+			["p32-tower-1858-dusk", 18 * 3600 + 58 * 60], ["p32-tower-1958-dusk", 19 * 3600 + 58 * 60],
+			["p32-tower-2230-bedtimes", 22 * 3600 + 1800]]:
+		_p32_to(2, t[1])
+		whole.call()
+		await _frames(4)
+		shots.append(await _p32_shot(t[0]))
+	# Close-ups: flats at bedtime (some lit, some asleep in the dark), offices emptying, stairs safety glow.
+	_p32_to(2, 23 * 3600 + 20 * 60)
+	_frame_world(9.0, 3.5, 1.3)
+	await _frames(4)
+	shots.append(await _p32_shot("p32-close-flats-2320"))
+	_p32_to(3, 2 * 3600)
+	_frame_world(61.0, 0.5, 2.2)
+	await _frames(4)
+	shots.append(await _p32_shot("p32-close-stairs-0200-safety"))
+	_frame_world(9.0, 3.5, 1.3)
+	await _frames(4)
+	shots.append(await _p32_shot("p32-close-flats-0200-asleep"))
+	_p32_to(3, 17 * 3600 + 50 * 60)
+	_frame_world(36.0, 3.5, 1.1)
+	await _frames(4)
+	shots.append(await _p32_shot("p32-close-offices-1750"))
+	_p32_to(3, 20 * 3600 + 20 * 60)
+	_frame_world(15.5, 3.5, 1.6)
+	await _frames(4)
+	shots.append(await _p32_shot("p32-close-cafe-2020-closed"))
+	# Paused: nothing changes.
+	game.set_speed(SimClock.Speed.PAUSED)
+	var before := _p32_audit()
+	var sky := game.backdrop.sky_colors()
+	await _frames(30)
+	_expect(JSON.stringify(_p32_audit()) == JSON.stringify(before) and game.backdrop.sky_colors() == sky, "Paused: lighting and sky hold still")
+	label.queue_free()
+	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
+	_write_json("p32-lights%s.json" % _suffix(), {"build_state_sha256": tower["build_hash"],
+		"built_by_mouse": tower["built"], "planned": tower["planned"], "shots": shots,
+		"note": "Provisional artwork. Café lighting follows the interim visitor window (10:00-20:00) until P3.4.",
+		"verify": Array(game.sim.verify())})
+
+
+## For a short clip (run with --write-movie --fixed-fps 30): the whole tower paused at dusk, then
+## 1x, 3x and 10x through the evening, then a 1x close-up of flats at bedtime.
+func _p32_movie() -> void:
+	var tower := await _p32_tower()
+	if not tower["ok"]:
+		return
+	var label := _provisional_label("P3.2 lighting clip · paused, 1×, 3×, 10× · cafés on interim hours")
+	var segs: Array = []
+	_p32_to(2, 17 * 3600 + 40 * 60)
+	_frame_world(31.0, 4.6, minf(0.42, 0.9 * game.hud.world_rect().size.y / (12.5 * WorldGrid.FLOOR_H)))
+	for seg: Array in [[SimClock.Speed.PAUSED, 60, "paused 17:40"], [SimClock.Speed.NORMAL, 150, "1x"],
+			[SimClock.Speed.FAST, 150, "3x"], [SimClock.Speed.FASTEST, 1050, "10x through dusk"]]:
+		var f0 := Engine.get_frames_drawn()
+		var t0 := game.state.clock.seconds
+		game.set_speed(seg[0])
+		await _frames(seg[1])
+		segs.append({"what": seg[2], "start_frame": f0, "end_frame": Engine.get_frames_drawn(), "start_tick": t0, "end_tick": game.state.clock.seconds})
+	game.set_speed(SimClock.Speed.PAUSED)
+	_p32_to(2, 22 * 3600 + 40 * 60)
+	_frame_world(9.0, 3.5, 1.3)
+	var f1 := Engine.get_frames_drawn()
+	var t1 := game.state.clock.seconds
+	game.set_speed(SimClock.Speed.FAST)
+	await _frames(int((seconds if seconds > 0.0 else 20.0) * 30))
+	game.set_speed(SimClock.Speed.PAUSED)
+	segs.append({"what": "3x close-up: flats at bedtime", "start_frame": f1, "end_frame": Engine.get_frames_drawn(), "start_tick": t1, "end_tick": game.state.clock.seconds})
+	_p32_audit()
+	label.queue_free()
+	_expect(game.sim.verify().is_empty(), "Simulation consistent after the capture")
+	_write_json("p32-movie%s.json" % _suffix(), {"build_state_sha256": tower["build_hash"], "segments": segs})

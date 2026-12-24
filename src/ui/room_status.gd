@@ -42,12 +42,22 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 			if p.state == Person.State.IN_ROOM:
 				home += 1
 		if t.occupants > 0 or t.capacity > 0:
-			lines.append("Inside now: %d" % sim.inside_count(room.id))
+			var inside_line := "Inside now: %d" % sim.inside_count(room.id)
+			if t.capacity > 0 and t.occupants == 0:
+				# P3.2 interim: cafés open in the visitor window (10:00–20:00, see Help) until café
+				# hours and staff arrive in P3.4. Kept on this line so the inspector does not grow.
+				inside_line += " · %s (interim)" % ("Open" if RoomLighting.cafe_open(sim.now()) else "Closed")
+			lines.append(inside_line)
 		if t.occupants > 0:
 			lines.append(_occupancy(sim, room))
 			if sim.is_let(room.id):
 				var who := "Residents at home" if t.category == TowerSim.RESIDENTIAL_CATEGORY else "Staff at work"
-				lines.append("%s: %d of %d" % [who, home, total])
+				var line := "%s: %d of %d" % [who, home, total]
+				if t.category == TowerSim.RESIDENTIAL_CATEGORY:
+					var sleeping := RoomLighting.asleep_count(sim, room.id)
+					if sleeping > 0:
+						line += " (%d asleep)" % sleeping
+				lines.append(line)
 		if t.capacity > 0:
 			var served: int = sim.book.visits.get(room.id, 0)
 			lines.append("Visitors here now: %d · Served today: %d (%s)" % [visitors, served, Money.format(served * t.revenue_per_guest)])
@@ -69,14 +79,17 @@ static func live_line_choices(t: RoomType) -> Array[PackedStringArray]:
 	elif t.is_stairs():
 		slots.append(PackedStringArray(["People on these stairs: 9999"]))
 	elif t.occupants > 0 or t.capacity > 0:
-		slots.append(PackedStringArray(["Inside now: 9999"]))
+		if t.capacity > 0 and t.occupants == 0:
+			slots.append(PackedStringArray(["Inside now: 9999 · Closed (interim)", "Inside now: 9999 · Open (interim)"]))
+		else:
+			slots.append(PackedStringArray(["Inside now: 9999"]))
 		if t.occupants > 0:
 			slots.append(PackedStringArray([
 				"Let, but cut off since day 9999, 23:59: the tenants leave if nobody can reach it for a whole day.",
 				"Let: rent is paid at midnight.",
 				"Vacant: a tenant moves in at about day 9999, 23:59.",
 				"Vacant: no tenant will move in until it can be reached from a ground-floor lobby."]))
-			slots.append(PackedStringArray(["Residents at home: 9999 of 9999", "Staff at work: 9999 of 9999"]))
+			slots.append(PackedStringArray(["Residents at home: 9999 of 9999 (9999 asleep)", "Staff at work: 9999 of 9999"]))
 		if t.capacity > 0:
 			slots.append(PackedStringArray(["Visitors here now: 9999 · Served today: 99999 ($999,999,999)"]))
 		# People are only ever cut off from rooms they live, work or visit in.
