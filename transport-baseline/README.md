@@ -13,4 +13,4 @@ feature/0.2.0-living-tower). Godot 4.7.2, headless, source at ea726c4.
   (2) shafts may share cells with any room (to estimate interior retrofit lifts at the
   INTERIOR bays).
   With PEN=0 and no INTERIOR, the results equal the unmodified code day for day (runs A and B).
-- run-*.log: raw output; SUMMARY.md: table.
+- run-*.log: raw output; SUMMARY.md: table (total shafts, corrected per-lift peaks); REPRO.md: exact commands, base SHA, environment and limits; column-sweep.*: placement feasibility sweep.

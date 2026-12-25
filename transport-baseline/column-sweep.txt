@@ -1,0 +1,8 @@
+dense                  B3-29: 46/62 columns legal; blocked by {'spacing': 16}; up to 8 more full-height shafts, e.g. bays [6, 12, 18, 24, 30, 36]
+dense                  G-29: 46/62 columns legal; blocked by {'spacing': 16}; up to 8 more full-height shafts, e.g. bays [6, 12, 18, 24, 30, 36]
+stacked                B3-29: 42/62 columns legal; blocked by {'spacing': 16, 'stairs': 4}; up to 8 more full-height shafts, e.g. bays [6, 12, 18, 24, 32, 38]
+stacked                G-29: 42/62 columns legal; blocked by {'spacing': 16, 'stairs': 4}; up to 8 more full-height shafts, e.g. bays [6, 12, 18, 24, 32, 38]
+staggered              B3-29: 26/62 columns legal; blocked by {'spacing': 16, 'stairs': 28}; up to 6 more full-height shafts, e.g. bays [6, 12, 22, 28, 39, 45]
+staggered              G-29: 26/62 columns legal; blocked by {'spacing': 16, 'stairs': 24}; up to 6 more full-height shafts, e.g. bays [6, 12, 22, 28, 39, 45]
+staggered-every-floor  B3-29:  0/62 columns legal; blocked by {'spacing': 16, 'stairs': 55}; up to 0 more full-height shafts, e.g. bays []
+staggered-every-floor  G-29:  0/62 columns legal; blocked by {'spacing': 16, 'stairs': 52}; up to 0 more full-height shafts, e.g. bays []
