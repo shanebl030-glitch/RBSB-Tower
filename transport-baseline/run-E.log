@@ -1,0 +1,12 @@
+config E: LIFTS=2 PEN=0 INTERIOR=21,39
+built 174 integrity ["A lift shaft shares a cell with something other than a lobby."]
+interior=21,39 lifts=2 rooms=174 population=564
+  per lift: avg riders (minute samples) ["1:0.7", "173:2.3", "174:2.1", "2:0.2"] peak queue { 1: 22, 173: 126, 174: 82, 2: 3 }
+day 1: staff 324 res 240 visitors 1080 trips 3128 | wait avg 742s max 11536s | ride avg 144s | trip avg 971s | replans 0 abandoned 0
+  per lift: avg riders (minute samples) ["1:0.9", "173:2.5", "174:2.5", "2:0.2"] peak queue { 1: 28, 173: 146, 174: 100, 2: 3 }
+day 2: staff 324 res 240 visitors 1080 trips 3277 | wait avg 915s max 12558s | ride avg 161s | trip avg 1160s | replans 0 abandoned 0
+  per lift: avg riders (minute samples) ["1:0.8", "173:2.4", "174:2.2", "2:0.2"] peak queue { 1: 26, 173: 139, 174: 75, 2: 3 }
+day 3: staff 324 res 240 visitors 1080 trips 3172 | wait avg 821s max 10776s | ride avg 150s | trip avg 1055s | replans 0 abandoned 0
+  per lift: avg riders (minute samples) ["1:0.8", "173:2.4", "174:2.3", "2:0.2"] peak queue { 1: 23, 173: 137, 174: 105, 2: 3 }
+day 4: staff 324 res 240 visitors 1080 trips 3221 | wait avg 898s max 13089s | ride avg 153s | trip avg 1135s | replans 0 abandoned 0
+ms 24281
