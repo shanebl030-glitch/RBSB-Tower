@@ -336,6 +336,35 @@ func remove_file(path: String) -> Error:
 	return OK if DirAccess.remove_absolute(path) == OK else ERR_FILE_CANT_WRITE
 
 
+## Sets a file's modification time to `mtime_ns` (decimal nanoseconds since the epoch, as
+## `stat %.9Y` gives without the point), without following a link; checked afterwards.
+func set_mtime_ns(path: String, mtime_ns: String) -> Error:
+	var g := _gate("set_mtime")
+	if g.err != OK:
+		return g.err
+	if not RegEx.create_from_string("^[0-9]{10,20}$").search(mtime_ns) or is_link(path) or not FileAccess.file_exists(path):
+		return ERR_INVALID_PARAMETER
+	var stamp := "@%s.%s" % [mtime_ns.left(mtime_ns.length() - 9), mtime_ns.right(9)]
+	if OS.execute("touch", ["-m", "-h", "-c", "-d", stamp, "--", path]) != 0:
+		return ERR_FILE_CANT_WRITE
+	var out: Array = []
+	if OS.execute("stat", ["-c", "%.9Y", "--", path], out) != 0 or (out[0] as String).strip_edges().replace(".", "") != mtime_ns:
+		return ERR_FILE_CANT_WRITE
+	return OK
+
+
+## Removes an empty folder (rmdir); a folder with anything in it is refused.
+func remove_dir_empty(path: String) -> Error:
+	if not exists_any(path):
+		return OK
+	var g := _gate("remove_dir")
+	if g.err != OK:
+		return g.err
+	if is_link(path) or OS.execute("rmdir", ["--", path]) != 0:
+		return ERR_FILE_CANT_WRITE
+	return OK
+
+
 ## Removes a folder tree this updater created. Links inside are removed, never followed. A link
 ## given as the root is refused.
 func remove_tree(path: String) -> Error:

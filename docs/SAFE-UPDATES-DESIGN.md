@@ -1105,6 +1105,140 @@ James's SU1 review (8076232906) asked for it next. It is therefore split:
 - Injected faults are not real power loss.
 - The SU3 session lock and pre-launch verification remain mandatory.
 
+### 14.7 SU2b as implemented: snapshots, save readers, plans and restores (revision 7)
+Approved by Shano (8077958126) under James's SU2b scope (8077934920). Sandbox only: synthetic
+fixtures in throwaway folders. Nothing reads, copies or touches Shano's real profiles, and nothing
+installs or migrates.
+
+**SU2b-0: carry-forward checks (James 8077934920).**
+- The journal validator rejects:
+  - a `done` record with no step open (including `n = -1`);
+  - `undone` records that are not the exact reverse order of the intents;
+  - commit clean-up of any folder the transaction did not itself create or move;
+  - any journaled path whose folders, between the trusted root and the path, include a symlink.
+  These are checked at run time and again at recovery.
+- Recovery re-syncs every folder a step touched, and their parents, before it discards the
+  journal. A persistent sync failure keeps the journal (`recovery_incomplete`).
+- **Same filesystem:** `rename_noreplace` uses `mv -n -T --no-copy` (coreutils ≥ 9.4, on Mint 22
+  and Ubuntu 24.04).
+  - Measured: two bind mounts of one filesystem share a device number, and plain `mv -n` silently
+    copied across them and exited 0. `--no-copy` refuses (EXDEV).
+  - CI tests this with a real bind mount (`test_rename_bind_mount.sh`).
+  - File types come from `stat %f` (raw mode bits), not the locale-dependent `%F`.
+
+**SU2b-1: protected set and snapshots (§6.1, §6.2).** `SaveSnapshot`:
+- **Protected set:** slots with their `.bak` and `.tmp`, the `.v7-K` and `pre-F-K` copies,
+  `settings.cfg`, and unknown files (reported, never interpreted). A link, folder or special file
+  refuses the snapshot.
+- **Space:** checked first (data + 10% + 1 MiB).
+- **Copies:**
+  - each copy keeps its mode and nanosecond time;
+  - each copy is verified against its original, and the original is re-checked (a writer during
+    the copy gives `data_changed`);
+  - `snapshot.json` records, per file, the path, category, size, SHA-256, original mode,
+    nanosecond time and header status, with a digest file beside it;
+  - files are made 0400 and folders 0500, then synced, then renamed no-replace from `.tmp` to the
+    final name, then synced again.
+- **Partial snapshots:** a partial `.tmp` is removed (`clean_partial`). Snapshots are never
+  deleted automatically.
+- **Tested:**
+  - a kill or failure at every operation;
+  - a writer during the copy;
+  - tampering detected by `verify`;
+  - real low space on a 1 MiB / 3 MiB tmpfs (`test_snapshot_low_space.sh`).
+
+**SU2b-2: classification with the real readers (§6.3, T8).**
+- The game has `-- --check-save=FILE`: one ASCII line from the real loader,
+  `RBSB-CHECK-SAVE ok format=F day=D time=HH:MM` or `RBSB-CHECK-SAVE refused <reason>`.
+  - Exit status 0 when every file is openable, 1 otherwise.
+  - It never writes. An oversized file is refused without being read.
+- `SaveClassifier` runs a target build on a **copy**:
+  - in a fresh private throwaway folder;
+  - with a cleared environment (throwaway HOME and XDG folders, `PATH=/usr/bin:/bin`, `LC_ALL=C`);
+  - under `timeout -k`.
+  The legacy 6526a9b build is driven through its `--save-info` (D6).
+- **Statuses:**
+
+  | Status | Meaning |
+  |---|---|
+  | missing | no file |
+  | empty | zero bytes |
+  | unsupported | header format newer than the target reads; not run |
+  | openable | format and day/time |
+  | damaged | the reader's reason |
+  | unreadable | a link or special file, a hang, a crash, unparsable output, or a reader that changed its copy |
+
+- **Corpus** (`SaveCorpus`, synthetic):
+  - formats 1–9 (format 1 from the v0.1.0 fixture; 2–6 rebuilt as those builds wrote them);
+  - a save in the middle of the morning rush;
+  - saves to be refused: checksum, truncated, empty, not JSON, other format, overlapping rooms,
+    newer format, oversized.
+- **Agreement:** `test_save_reader_agreement.sh` (CI) rebuilds the 6526a9b executable from its
+  commit and this build's executable. It classifies the whole corpus through the updater and
+  compares each verdict with that build's own `SaveStore.load_slot`. Result: 17/17 for each build,
+  locally and in CI run 51860795264.
+- **Real data folder:** the harness's own Godot runs use a separate data folder, so the check
+  that the real data folder's logs are unchanged can only fail through a reader.
+
+**SU2b-3: save plans and restores (§6.5, T9, T10).**
+- **`SavePlan`:** pure decisions over the classifications of the current files, the snapshot S,
+  and (on a re-update) the set-aside copies. Every row of §6.5:
+  - keep openable files;
+  - restore S and set the current files aside;
+  - set aside a tower made in a newer version (the slot is empty in the target);
+  - ask about a slot deleted in the newer version (default: leave it empty);
+  - leave corrupt files in place, restoring them only by choice;
+  - `.bak` follows its slot; `.tmp` is set aside; `.v7`, `pre-F-K` and unknown files are never
+    moved;
+  - settings come from S only when going to an older version;
+  - re-update with progress on both timelines: Shano chooses keep, swap, or move the other tower
+    to a free slot. The default overwrites nothing.
+
+  Invalid choices are refused, including two choices that would fill one slot.
+- **`SaveRestore`:**
+  1. Recovers any interrupted journal first.
+  2. Checks before anything changes: same filesystem, every file and source verified, and space.
+  3. Takes a fresh pre-operation snapshot.
+  4. Runs one journaled transaction:
+     - `make-dir` creates `<UTC>-<seq>-from-<version>-<digest8>`;
+     - `aside-file` moves each file by no-replace rename (bytes, mode and times kept; a file
+       changed since checking is refused);
+     - `restore-file` copies into a private staging file beside the destination, verifies it,
+       applies the **recorded original mode and nanosecond time**, syncs, renames it no-replace
+       into a free destination, and verifies it again.
+  5. Commits, then verifies every restored file.
+- **Undo** never removes anything it did not make:
+  - an occupied destination is refused, never replaced;
+  - if another writer creates a file where an original was set aside, both are kept: the new file
+    in place, the original in the set-aside folder;
+  - a set-aside folder is removed on undo only if it is empty.
+- **Tests:**
+  - a three-slot plan restored with exact metadata;
+  - **a kill at every one of the transaction's 127 operations**, with recovery to exactly the old
+    or the new state (both reached);
+  - kills during recovery, recovered again;
+  - **an injected failure at every operation**, reported honestly (nothing changed, or committed
+    and completed);
+  - low space refused up front;
+  - a file appearing at a restore destination;
+  - set-aside on another filesystem refused;
+  - tampered restore journals refused;
+  - **three successive upgrades and rollbacks**, with every tower ever written still present in
+    the data, a snapshot or a set-aside folder;
+  - a real ENOSPC during the restore copy on a tmpfs (`test_restore_low_space.sh`), rolled back to
+    exactly the old state.
+
+**Untested, and limits that still apply:**
+- **Plans and restores are an engine, with no user interface yet.** The Versions & backups dialog,
+  consent binding (§7.2) and the terminal commands are later stages.
+- `mv` exiting non-zero after an apparent move is still untested (it would need a fake `mv`).
+- Injected faults and tmpfs ENOSPC are not real power loss or a real failing disk.
+- The **SU3 session lock** (which keeps the game from writing during an operation), the health
+  gate and pre-launch verification, and **SU4 owner key custody**, all remain mandatory before
+  anything runs on Shano's machine.
+- Frozen classifiers for b393040 and eaaffed are not built (D6 adds them only if Shano wants those
+  builds as rollback targets).
+
 ## 15. Revision 2 changes (James's review 8052513162)
 
 | Review point | Where addressed |
@@ -1156,6 +1290,14 @@ James's SU1 review (8076232906) asked for it next. It is therefore split:
 | In-band rotation may only retire its signer (`revoked` refused) | §14.6, §5.6 |
 | Private staging folder proven before writing; mode durability; 0500 moves; 0500 is not immutability | §14.6 |
 | Hardening: commit carries clean-up; modes kept through moves; sealed vs transitional checks; journal read and sequence validation; recovery-pending reports; same-filesystem renames | §14.6.1 |
+
+## 20. Revision 7 changes (SU2b, James 8077934920, Shano 8077958126)
+| Change | Where |
+|---|---|
+| Carry-forward journal rules (done/no-open, exact reverse undo, owned clean-up, symlinked ancestors, re-sync); `mv --no-copy` against bind mounts; locale-independent `stat %f` | §14.7 |
+| Protected set and verified snapshots with original modes and nanosecond times | §14.7, §6.2 |
+| `--check-save` in the game; `SaveClassifier` with the real readers (6526a9b `--save-info`); corpus agreement in CI | §14.7, §6.3 |
+| Save plans for every §6.5 row, including both timelines; journaled restores with set-aside, pre-operation snapshot, kill/failure matrices and real low space | §14.7, §6.5 |
 
 Created By Shane BlackbuRn
 

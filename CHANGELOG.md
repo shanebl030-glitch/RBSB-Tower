@@ -7,6 +7,31 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### SU2b: safe save-game backups, validation and recovery (SAFE-UPDATES-DESIGN §14.7; sandbox only, no user interface yet)
+- **Backups (snapshots):** a complete, verified, read-only copy of every save, `.bak`, `.tmp`,
+  numbered copy and the settings, with each file's original permissions and exact time recorded.
+  It is refused cleanly on low disk space, or when a save changes while it is being copied.
+- **Telling saves apart:** saves are checked by the target version's own loader, run on a copy in
+  a throwaway folder with a time limit:
+  - the game's new `--check-save` mode, or the 0.2.0 test build's `--save-info`;
+  - every case gets its own answer: missing, empty, too new, openable (with the tower's day and
+    time), damaged (with the reason) or unreadable;
+  - a test checks that both readers agree with the real Load on formats 1–9 and on damaged saves.
+- **Rollback plans:** for every slot, the plan decides what to keep, what to restore from the
+  backup and what to set aside. A tower made in a newer version is kept aside, and nothing is
+  overwritten silently. When both versions have progress, the player chooses.
+- **Restores:**
+  - one crash-safe transaction, with a fresh backup first;
+  - every replaced file is set aside rather than deleted;
+  - restored files get back their original permissions and times;
+  - a kill or failure at any step, a real full disk included, leaves exactly the old or the new
+    saves.
+- **Journal hardening (James 8077934920):** stricter record checks, no clean-up of folders the
+  transaction did not create, symlinked folders refused, and folders flushed to disk before the
+  journal is discarded. Renames can no longer turn into copies across bind mounts.
+- **Not yet:** there is no menu for this yet. Test fixtures only; nothing touches real saves,
+  installs or migrates. The session lock (SU3) and key custody (SU4) are still to come.
+
 ### SU2a: crash-safe update journal (SAFE-UPDATES-DESIGN §14.6; sandbox only, not used by the game)
 - **Journal:** a write-ahead update journal with recovery. A crash or a failed write at any step
   leaves the update files exactly as before, or exactly as after, never a mixture. This includes a

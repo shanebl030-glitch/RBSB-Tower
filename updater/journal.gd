@@ -32,7 +32,7 @@ const LOG := "journal.log"
 const MAX_RECORD := 65536
 
 const STEPS := ["trust-write", "stage-verified", "place-version", "move-dir", "remove-tree", "stage-copy",
-		"set-aside", "place"]
+		"set-aside", "place", "make-dir", "aside-file", "restore-file"]
 
 var io: UpdaterIO
 var dir := ""
@@ -292,7 +292,7 @@ func _resync(records: Array[Dictionary]) -> Error:
 ## folder that is a link. A root itself must be a real folder; what lies above a root is the
 ## caller's choice and is not checked (same-user programs are out of scope, §3).
 func _unsafe(args: Dictionary) -> String:
-	for k: String in ["path", "parent", "from", "to", "staging", "dest", "aside"]:
+	for k: String in ["path", "parent", "from", "to", "staging", "dest", "aside", "source"]:
 		if not args.has(k) or typeof(args[k]) != TYPE_STRING:
 			continue
 		var p: String = args[k]
@@ -438,6 +438,9 @@ func _check_args(step: String, a: Dictionary) -> String:
 		"stage-copy": ["files", "payload", "staging"],
 		"set-aside": ["aside", "dest", "mode"],
 		"place": ["dest", "files", "staging"],
+		"make-dir": ["path"],
+		"aside-file": ["from", "sha", "to"],
+		"restore-file": ["dest", "mode", "mtime_ns", "sha", "source", "staging"],
 	}
 	if not keys.has(step):
 		return "unknown step"
@@ -468,6 +471,14 @@ func _check_args(step: String, a: Dictionary) -> String:
 				ok = ok and UpdateManifest.is_name(n, 96) and _sha(a.files[n])
 		"set-aside":
 			ok = _inside(a.aside) and _inside(a.dest) and _mode(a.mode)
+		"make-dir":
+			ok = _inside(a.path)
+		"aside-file":
+			ok = _inside(a.from) and _inside(a.to) and _sha(a.sha)
+		"restore-file":
+			ok = _inside(a.dest) and _inside(a.source) and _sha(a.sha) and _mode(a.mode) and _matches(a.mtime_ns, "^[0-9]{10,20}$") \
+					and _inside(a.staging) and (a.staging as String).get_base_dir() == (a.dest as String).get_base_dir() \
+					and _matches((a.staging as String).get_file(), "^\\.rbsb-restore-[0-9a-f]{16}$")
 	return "" if ok else "an argument is malformed or lies outside the allowed folders"
 
 

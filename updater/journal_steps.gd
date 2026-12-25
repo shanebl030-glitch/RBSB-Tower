@@ -34,6 +34,12 @@ static func do_step(io: UpdaterIO, step: String, a: Dictionary) -> Error:
 			return e
 		"place":
 			return _place(io, a)
+		"make-dir":
+			return _make_dir(io, a.path)
+		"aside-file":
+			return _aside_file(io, a)
+		"restore-file":
+			return _restore_file(io, a)
 	return _fail("unknown_step", "Unknown journal step '%s'." % step)
 
 
@@ -57,6 +63,16 @@ static func undo_step(io: UpdaterIO, step: String, a: Dictionary) -> Error:
 			return _unmove_dir(io, a.dest, a.aside, func() -> bool: return true, a.mode)
 		"place":
 			return _unmove_dir(io, a.staging, a.dest, func() -> bool: return matches(a.dest, a.files), 448)
+		"make-dir":
+			# Only an empty folder is removed: one still holding a set-aside file is kept.
+			if UpdaterIO.exists_any(a.path) and not _is_empty_dir(a.path):
+				return OK
+			var e := io.remove_dir_empty(a.path)
+			return e if e != OK else io.sync([(a.path as String).get_base_dir()])
+		"aside-file":
+			return _unaside_file(io, a)
+		"restore-file":
+			return _unrestore_file(io, a)
 	return ERR_INVALID_PARAMETER
 
 
@@ -274,3 +290,105 @@ static func _place(io: UpdaterIO, a: Dictionary) -> Error:
 	if e != OK:
 		return e
 	return OK if matches(a.dest, a.files) else _fail("unexpected_state", "The placed files did not verify.")
+
+
+# --- save restore steps (SU2b-3, §6.5) -------------------------------------------------------
+
+## make-dir: a private folder that did not exist before the intent (the caller checks).
+static func _make_dir(io: UpdaterIO, path: String) -> Error:
+	if io.kind_of(path) == "dir":
+		return OK
+	var e := io.mkdir_private(path)
+	return e if e != OK else io.sync([path, path.get_base_dir()])
+
+
+## aside-file: moves a file from the data root into the set-aside folder by a no-replace rename,
+## keeping its bytes, mode and times. Refuses a file that changed since it was checked.
+static func _aside_file(io: UpdaterIO, a: Dictionary) -> Error:
+	var from: String = a.from
+	var to: String = a.to
+	if not UpdaterIO.exists_any(from) and io.kind_of(to) == "file" and UpdaterIO.sha256_file(to) == a.sha:
+		return OK # done before a crash
+	if io.kind_of(from) != "file" or UpdaterIO.sha256_file(from) != a.sha:
+		return _fail("data_changed", "%s changed after it was checked; nothing was moved." % from.get_file())
+	var e := io.rename_noreplace(from, to)
+	if e == ERR_ALREADY_EXISTS:
+		return _fail("set_aside_exists", "The set-aside name is already taken; nothing was overwritten.")
+	if e != OK:
+		return e
+	e = io.sync([from.get_base_dir(), to.get_base_dir()])
+	if e != OK:
+		return e
+	return OK if UpdaterIO.sha256_file(to) == a.sha else _fail("unexpected_state", "The file set aside did not verify.")
+
+
+static func _unaside_file(io: UpdaterIO, a: Dictionary) -> Error:
+	var from: String = a.from
+	var to: String = a.to
+	if not UpdaterIO.exists_any(to):
+		return OK # never moved, or already moved back
+	if UpdaterIO.exists_any(from):
+		# Something else wrote a new file at that name after the original was set aside. Neither is
+		# overwritten: the new file stays where it is and the original stays in the set-aside
+		# folder, which is never removed automatically.
+		return OK
+	if UpdaterIO.sha256_file(to) != a.sha:
+		return _fail("unexpected_state", "The set-aside copy of %s changed; recovery will not move it." % from.get_file())
+	var e := io.rename_noreplace(to, from)
+	return e if e != OK else io.sync([from.get_base_dir(), to.get_base_dir()])
+
+
+## restore-file: copies `source` (a snapshot copy or a set-aside file, which stays where it is)
+## into a private staging file beside `dest`, verifies it, applies the recorded mode and nanosecond
+## time, syncs, then renames it into place (no-replace) and verifies it there. `dest` must be free:
+## an occupied destination is refused, never overwritten.
+static func _restore_file(io: UpdaterIO, a: Dictionary) -> Error:
+	var dest: String = a.dest
+	var staging: String = a.staging
+	if not UpdaterIO.exists_any(staging) and io.kind_of(dest) == "file" and UpdaterIO.sha256_file(dest) == a.sha:
+		return OK # done before a crash
+	if UpdaterIO.exists_any(dest):
+		return _fail("destination_occupied", "%s appeared while restoring; it was left as it is and nothing was overwritten (anything already set aside stays in the set-aside folder)." % dest.get_file())
+	if io.kind_of(a.source) != "file" or UpdaterIO.sha256_file(a.source) != a.sha:
+		return _fail("backup_changed", "The backup copy of %s changed; nothing was restored." % dest.get_file())
+	var e := io.remove_file(staging)
+	if e == OK:
+		e = io.copy_file(a.source, staging)
+	if e != OK:
+		return e
+	if UpdaterIO.sha256_file(staging) != a.sha:
+		return _fail("unexpected_state", "The restored copy of %s did not verify." % dest.get_file())
+	e = io.chmod(staging, a.mode)
+	if e == OK:
+		e = io.set_mtime_ns(staging, a.mtime_ns)
+	if e == OK:
+		e = io.sync([staging, staging.get_base_dir()])
+	if e == OK:
+		e = io.rename_noreplace(staging, dest)
+		if e == ERR_ALREADY_EXISTS:
+			return _fail("destination_occupied", "%s appeared while restoring; it was left as it is and nothing was overwritten (anything already set aside stays in the set-aside folder)." % dest.get_file())
+	if e == OK:
+		e = io.sync([dest.get_base_dir()])
+	if e != OK:
+		return e
+	return OK if UpdaterIO.sha256_file(dest) == a.sha else _fail("unexpected_state", "The restored %s did not verify." % dest.get_file())
+
+
+## Undo: the staging file is ours (unique name); `dest` is ours only if it holds exactly the
+## restored bytes, since the step refuses an occupied destination. Anything else is left alone.
+static func _unrestore_file(io: UpdaterIO, a: Dictionary) -> Error:
+	var dest: String = a.dest
+	var e := io.remove_file(a.staging)
+	if e == OK and io.kind_of(dest) == "file" and UpdaterIO.sha256_file(dest) == a.sha:
+		e = io.remove_file(dest)
+	return e if e != OK else io.sync([dest.get_base_dir()])
+
+
+static func _is_empty_dir(path: String) -> bool:
+	if UpdaterIO.is_link(path) or not DirAccess.dir_exists_absolute(path):
+		return false
+	var d := DirAccess.open(path)
+	if d == null:
+		return false
+	d.include_hidden = true
+	return d.get_files().is_empty() and d.get_directories().is_empty()
