@@ -111,10 +111,12 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 						asides.append(file)
 						restores.append([file, "aside", file])
 						slot_action = "swap"
+						row.merge({"action": "swap", "text": "slot %d: %s opens; %s kept aside" % [n, a.get("day_time", "?"), c.get("day_time", "?")]}, true)
 					elif pick.begins_with("to_slot:"):
 						var m := int(pick.trim_prefix("to_slot:"))
 						taken_free[m] = true
 						restores.append(["saves/slot_%d.rbsbsave" % m, "aside", file])
+						row.merge({"action": pick, "text": "slot %d keeps %s; %s goes into the free slot %d" % [n, c.get("day_time", "?"), a.get("day_time", "?"), m]}, true)
 				else:
 					if choice != null:
 						return _bad("bad_choice", "Slot %d has nothing to choose." % n)
@@ -141,6 +143,7 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 					asides.append(file)
 					restores.append([file, "snapshot", file])
 					slot_action = "restore_snapshot"
+					row.merge({"action": "restore", "text": "restore %s (%s); the %s file is kept aside" % [s.get("day_time", "?"), label, cs]}, true)
 			"missing":
 				if s_ok:
 					var pick3: String = choice if choice != null else "leave_empty"
@@ -151,6 +154,7 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 					if pick3 == "restore":
 						restores.append([file, "snapshot", file])
 						slot_action = "restore_snapshot"
+						row.merge({"action": "restore", "text": "restore %s (%s) into slot %d" % [s.get("day_time", "?"), label, n]}, true)
 				elif a_ok:
 					var pick4: String = choice if choice != null else "leave_empty"
 					if not pick4 in ["leave_empty", "restore_aside"]:
@@ -160,10 +164,13 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 					if pick4 == "restore_aside":
 						restores.append([file, "aside", file])
 						slot_action = "restore_aside"
+						row.merge({"action": "restore_aside", "text": "bring back %s into slot %d (it stays kept aside too)" % [a.get("day_time", "?"), n]}, true)
 				else:
 					if choice != null:
 						return _bad("bad_choice", "Slot %d has nothing to choose." % n)
 					row.merge({"action": "none", "text": "slot %d is empty" % n}, true)
+		# `choice`: what Shano picked ("" = the default); `action` and `text` describe what will happen.
+		row["choice"] = str(choice) if choice != null else ""
 		if row.action != "none" or (cur as Dictionary).has(file):
 			rows.append(row)
 		# The slot's .bak follows the slot.

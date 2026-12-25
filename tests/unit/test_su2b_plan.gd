@@ -159,3 +159,25 @@ func test_an_empty_slot_with_a_tower_kept_aside_offers_it_back() -> void:
 	var c := _plan({S1: _ok("Day 15 11:00")}, {}, "newer", aside, {2: "restore_aside"})
 	check_eq(_ops(c.value), ["restore saves/slot_2.rbsbsave <- aside:saves/slot_2.rbsbsave", "restore saves/slot_2.rbsbsave.bak <- aside:saves/slot_2.rbsbsave.bak"],
 			"brought back with its .bak")
+
+
+## The rows are what Shano consents to, so a choice must show as what will happen.
+func test_rows_describe_the_chosen_action_not_the_default() -> void:
+	var c := _plan({S1: {"reason": "checksum", "status": "damaged"}}, {S1: _ok("Day 30 18:20")}, "older", {}, {1: "restore_from_backup"})
+	var row := _row(c.value, S1)
+	check_eq(row.action, "restore", "chosen restore shows as restore")
+	check(row.text.contains("restore Day 30 18:20") and row.text.contains("kept aside") and not row.text.contains("left untouched"), row.text)
+	var a := _plan({}, {S3: _ok("Day 7 10:00")}, "older", {}, {3: "restore"})
+	check_eq(_row(a.value, S3).action, "restore", "a deleted slot restored by choice")
+	var cur := {S1: _ok("Day 15 11:00")}
+	var aside := {S1: _ok("Day 19 09:00")}
+	var sw := _row(_plan(cur, {}, "newer", aside, {1: "swap"}).value, S1)
+	check_eq(sw.action, "swap", "swap shown")
+	check(sw.text.contains("Day 19 09:00 opens") and sw.text.contains("Day 15 11:00 kept aside"), sw.text)
+	var mv := _row(_plan(cur, {}, "newer", aside, {1: "to_slot:3"}).value, S1)
+	check_eq(mv.action, "to_slot:3", "moving to a free slot shown")
+	check(mv.text.contains("slot 3"), mv.text)
+	var back := _row(_plan(cur, {}, "newer", {S2: _ok("Day 19 09:00")}, {2: "restore_aside"}).value, S2)
+	check_eq(back.action, "restore_aside", "bringing a tower back shown")
+	for r: Dictionary in [row, sw, mv, back]:
+		check(r.has("choice"), "the row records the choice")
