@@ -1,0 +1,12 @@
+save_D.rbsbsave fmt9 by NEW      (reads<= 9): ok=True untouched=True state=1613f5dc snap=10e86ff1 +600=c5645fe7 
+save_D.rbsbsave fmt9 by B393040  (reads<= 8): ok=False untouched=True state= snap= +600= This save was made by a newer version of RBSB-Tower (save format 9; this version supports up to
+save_D.rbsbsave fmt9 by EAAFFED  (reads<= 7): ok=False untouched=True state= snap= +600= This save was made by a newer version of RBSB-Tower (save format 9; this version supports up to
+save_E.rbsbsave fmt7 by NEW      (reads<= 9): ok=True untouched=True state=9748eb5b snap=eb857172 +600=fedd2090 
+save_E.rbsbsave fmt7 by B393040  (reads<= 8): ok=True untouched=True state=9748eb5b snap=eb857172 +600=fedd2090 
+save_E.rbsbsave fmt7 by EAAFFED  (reads<= 7): ok=True untouched=True state=9748eb5b snap=eb857172 +600=fedd2090 
+save_F.rbsbsave fmt7 by NEW      (reads<= 9): ok=True untouched=True state=3ef8f012 snap=4da10b4e +600=f35efaee 
+save_F.rbsbsave fmt7 by B393040  (reads<= 8): ok=True untouched=True state=3ef8f012 snap=4da10b4e +600=f35efaee 
+save_F.rbsbsave fmt7 by EAAFFED  (reads<= 7): ok=True untouched=True state=3ef8f012 snap=4da10b4e +600=f35efaee 
+save_G.rbsbsave fmt8 by NEW      (reads<= 9): ok=True untouched=True state=0907b560 snap=d2900817 +600=a6af0cb0 
+save_G.rbsbsave fmt8 by B393040  (reads<= 8): ok=True untouched=True state=0907b560 snap=d2900817 +600=a6af0cb0 
+save_G.rbsbsave fmt8 by EAAFFED  (reads<= 7): ok=False untouched=True state= snap= +600= This save was made by a newer version of RBSB-Tower (save format 8; this version supports up to

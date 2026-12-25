@@ -1,0 +1,69 @@
+{
+	"final_state_sha256": "569a50ff34a3cbb87b554c08c925ae5f406a83d5869a1325c9307bc6110d66a0",
+	"first_segment_frame": 255,
+	"segments": [
+		{
+			"from": 201146,
+			"max_overflow_shown": 1,
+			"seconds": 14.0,
+			"segment": "morning rush, capped queue",
+			"speed": "1×",
+			"to": 201566,
+			"zoom": 1.4
+		},
+		{
+			"from": 207000,
+			"max_overflow_shown": 0,
+			"seconds": 8.0,
+			"segment": "offices at work around a core",
+			"speed": "1×",
+			"to": 207240,
+			"zoom": 1.6
+		},
+		{
+			"from": 217200,
+			"max_overflow_shown": 0,
+			"seconds": 8.0,
+			"segment": "flats and narrow cafés",
+			"speed": "1×",
+			"to": 217440,
+			"zoom": 1.3
+		},
+		{
+			"from": 234300,
+			"max_overflow_shown": 0,
+			"seconds": 14.0,
+			"segment": "evening rush down (no queue reaches its cap in this tower)",
+			"speed": "1×",
+			"to": 234720,
+			"zoom": 1.3
+		},
+		{
+			"from": 242400,
+			"max_overflow_shown": 0,
+			"seconds": 8.0,
+			"segment": "dusk, whole tower",
+			"speed": "3×",
+			"to": 243120,
+			"zoom": 0.49
+		},
+		{
+			"from": 258000,
+			"max_overflow_shown": 0,
+			"seconds": 6.0,
+			"segment": "night, whole tower",
+			"speed": "3×",
+			"to": 258540,
+			"zoom": 0.49
+		},
+		{
+			"from": 266400,
+			"max_overflow_shown": 0,
+			"seconds": 6.0,
+			"segment": "02:00 flats and shafts",
+			"speed": "1×",
+			"to": 266580,
+			"zoom": 1.3
+		}
+	]
+}
