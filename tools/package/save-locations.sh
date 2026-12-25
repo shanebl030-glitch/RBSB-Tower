@@ -134,19 +134,36 @@ rbsb_list_launchers() {
       [[ -f "$f" ]] || continue
       exec_line="$(grep -m1 '^Exec=' "$f" 2>/dev/null || true)"
       [[ "$exec_line" == *RBSB-Tower* || "$exec_line" == *play-test-profile.sh* ]] || continue
-      # The first quoted or plain word after Exec= (enough for what our scripts and a person write).
-      prog="${exec_line#Exec=}"
-      if [[ "$prog" == \"* ]]; then prog="${prog#\"}"; prog="${prog%%\"*}"; else prog="${prog%% *}"; fi
-      prog="${prog//\\\\/\\}"
+      # Split Exec into words (double quotes and the \" \` \$ \\ escapes of the Desktop Entry
+      # Specification), skip a leading env and its NAME=value words, and take the program.
+      local words=() vars=() w="" q=0 i ch rest="${exec_line#Exec=}"
+      for ((i = 0; i < ${#rest}; i++)); do
+        ch="${rest:i:1}"
+        if [[ $q == 1 ]]; then
+          if [[ "$ch" == "\\" && $((i + 1)) -lt ${#rest} ]]; then i=$((i + 1)); w+="${rest:i:1}"
+          elif [[ "$ch" == '"' ]]; then q=0
+          else w+="$ch"; fi
+        elif [[ "$ch" == '"' ]]; then q=1
+        elif [[ "$ch" == " " ]]; then [[ -n "$w" ]] && words+=("$w"); w=""
+        else w+="$ch"; fi
+      done
+      [[ -n "$w" ]] && words+=("$w")
+      local k=0
+      [[ "${words[0]:-}" == "env" || "${words[0]:-}" == */env ]] && k=1
+      while [[ $k -lt ${#words[@]} && "${words[k]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do vars+=("${words[k]}"); k=$((k + 1)); done
+      prog="${words[k]:-}"
       case "$prog" in
         */play-test-profile.sh) opens="test profile of $(dirname "$prog") ($(dirname "$prog")/test-profile/RBSB-Tower)" ;;
-        */RBSB-Tower.x86_64) opens="normal profile ($(dirname "$(rbsb_normal_saves)")), unless it sets XDG_DATA_HOME" ;;
+        */RBSB-Tower.x86_64) opens="normal profile ($(dirname "$(rbsb_normal_saves)"))" ;;
         *) opens="unknown: check what $prog does" ;;
       esac
-      [[ "$exec_line" == *XDG_DATA_HOME=* ]] && opens="the folder its XDG_DATA_HOME points at: ${exec_line#Exec=}"
+      for w in "${vars[@]}"; do
+        [[ "$w" == XDG_DATA_HOME=* ]] && opens="the folder its XDG_DATA_HOME points at: ${w#XDG_DATA_HOME=}"
+      done
       echo "  $f"
       echo "    starts: $prog$([[ -e "$prog" ]] || echo "   (MISSING)")"
       echo "    opens:  $opens"
+      [[ ${#vars[@]} -gt 0 ]] && echo "    with:   ${vars[*]}"
     done
   done
   return 0

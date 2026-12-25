@@ -31,6 +31,22 @@ released, and these entries describe work in progress.
 - **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
   (U4d).
 
+### Upgrade tooling: edge cases from James's review 8062585603 (tests first)
+- `find-my-saves.sh` read only the first word of a shortcut's command, so a shortcut starting
+  `env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia …/play-test-profile.sh` (the
+  owner's) was reported as "unknown". It now splits the command the way the Desktop Entry
+  Specification does, skips `env` and its NAME=value words, and shows them ("with: …").
+- `copy-saves-to-test-profile.sh`: if the test profile's saves folder already existed but was
+  empty, the checked copy was moved INSIDE it (`saves/.copy-XXXX/…`), so the game would not have
+  seen the saves. An empty folder is now replaced and the copy renamed into place (`mv -T`). A
+  file there, or a folder holding only folders, is refused with nothing changed.
+- `install-desktop-entry.sh --nvidia-offload` (with or without `--test-profile`) keeps the NVIDIA
+  PRIME choice in the menu entry. A second option was silently ignored before; unknown or
+  combined-with-`--remove` options are now refused.
+- Tests: `test_save_scripts.sh` 65 checks (root and ordinary user), `test_desktop_entry.sh`.
+- docs/LARGE-TOWER-REQUIREMENTS.md records the owner's large-tower request (8063111851) as a
+  future requirement. It authorises no implementation.
+
 ### Upgrading from a build played with its test profile (James 8061732211, owner 8061782515)
 - **Found in review:** the backup and copy scripts only looked in the normal profile
   (~/.local/share/RBSB-Tower). A tower played with an older build's `./play-test-profile.sh`

@@ -12,6 +12,10 @@
 #   ./install-desktop-entry.sh --test-profile  the same, but the entry starts ./play-test-profile.sh,
 #                                              so it opens THIS folder's test-profile saves (use
 #                                              this if you play a beta from its test profile)
+#   add --nvidia-offload                       start it on the NVIDIA GPU (PRIME render offload:
+#                                              __NV_PRIME_RENDER_OFFLOAD=1
+#                                              __GLX_VENDOR_LIBRARY_NAME=nvidia), as a shortcut
+#                                              with those settings does
 #   ./install-desktop-entry.sh --remove        remove the menu entry (the game and saves stay)
 # There is one RBSB-Tower menu entry; running this again from any folder repoints it there.
 # It never touches shortcuts you made yourself (e.g. on the desktop).
@@ -34,6 +38,7 @@ refresh() {
 }
 
 if [[ "${1:-}" == "--remove" ]]; then
+  [[ $# == 1 ]] || { echo "usage: $0 --remove   (no other option)" >&2; exit 1; }
   removed=0
   if [[ -f "$ENTRY" ]]; then
     if ! grep -qx "$MARK" "$ENTRY"; then
@@ -51,11 +56,14 @@ if [[ "${1:-}" == "--remove" ]]; then
   exit 0
 fi
 TEST_PROFILE=0
-case "${1:-}" in
-  "") ;;
-  --test-profile) TEST_PROFILE=1 ;;
-  *) echo "usage: $0 [--test-profile | --remove]" >&2; exit 1 ;;
-esac
+NVIDIA=0
+for a in "$@"; do
+  case "$a" in
+    --test-profile) TEST_PROFILE=1 ;;
+    --nvidia-offload) NVIDIA=1 ;;
+    *) echo "usage: $0 [--test-profile] [--nvidia-offload] | --remove" >&2; exit 1 ;;
+  esac
+done
 
 GAME_DIR="$(pwd -P)"
 BIN="$GAME_DIR/RBSB-Tower.x86_64"
@@ -96,6 +104,11 @@ case "$GAME_DIR" in
   *$'\n'*|*$'\r'*|*$'\t'*) echo "error: the game folder's path contains a line break or tab; move it to a simpler path" >&2; exit 1 ;;
 esac
 
+EXEC="$(exec_quote "$RUN")"
+if [[ $NVIDIA == 1 ]]; then
+  # NVIDIA PRIME render offload, as in TEST-NOTES (the hybrid-graphics laptop's RTX GPU).
+  EXEC="env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia $EXEC"
+fi
 mkdir -p "$APPS" "$ICONS"
 install -m 0644 "$GAME_DIR/rbsb-tower.svg" "$ICON"
 tmp="$(mktemp "$APPS/.rbsb-tower.desktop.XXXXXX")"
@@ -107,7 +120,7 @@ Version=1.5
 Name=$NAME
 GenericName=Tower Building Game
 Comment=Build and run a living tower (offline, no account). Created By Shane BlackbuRn
-Exec=$(exec_quote "$RUN")
+Exec=$EXEC
 Path=$(string_escape "$GAME_DIR")
 Icon=rbsb-tower
 Terminal=false
@@ -122,7 +135,7 @@ trap - EXIT
 refresh
 echo "Added RBSB-Tower to the application menu (Games)."
 echo "  Entry: $ENTRY"
-echo "  Runs:  $RUN"
+echo "  Runs:  $RUN$([[ $NVIDIA == 1 ]] && echo "   (NVIDIA PRIME render offload)")"
 if [[ $TEST_PROFILE == 1 ]]; then
   echo "  Saves: this folder's test-profile ($GAME_DIR/test-profile/RBSB-Tower)"
 else

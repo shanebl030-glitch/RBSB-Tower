@@ -114,5 +114,19 @@ rm "$WORK/tp/RBSB-Tower/play-test-profile.sh"
 out=$("$WORK/tp/RBSB-Tower/install-desktop-entry.sh" --test-profile 2>&1) && bad "--test-profile without the launcher" || ok "--test-profile refuses when play-test-profile.sh is missing"
 out=$("$WORK/tp/RBSB-Tower/install-desktop-entry.sh" --bogus 2>&1) && bad "accepted --bogus" || ok "unknown option refused"
 
+# --nvidia-offload keeps the owner's NVIDIA PRIME choice in the entry (James 8062585603).
+echo "== --test-profile --nvidia-offload"
+export HOME="$WORK/home" XDG_DATA_HOME="$WORK/home/.local/share"; rm -rf "$HOME"; mkdir -p "$HOME"
+game="$WORK/nv/RBSB Tower"; make_game "$game"; entry="$XDG_DATA_HOME/applications/rbsb-tower.desktop"
+out=$("$game/install-desktop-entry.sh" --test-profile --nvidia-offload 2>&1) && ok "installs with both options" || bad "both options: $out"
+[[ "$(decode_exec "$entry" | tr '\n' '|')" == "env|__NV_PRIME_RENDER_OFFLOAD=1|__GLX_VENDOR_LIBRARY_NAME=nvidia|$(cd "$game" && pwd -P)/play-test-profile.sh|" ]] \
+  && ok "Exec is env with the two offload variables, then play-test-profile.sh" || bad "Exec: $(decode_exec "$entry" | tr '\n' '|')"
+if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$entry" && ok "validates" || bad "validate"; fi
+out=$("$game/install-desktop-entry.sh" --nvidia-offload --test-profile 2>&1) && ok "options in either order" || bad "order: $out"
+out=$("$game/install-desktop-entry.sh" --nvidia-offload 2>&1)
+[[ "$(decode_exec "$entry" | tr '\n' '|')" == "env|__NV_PRIME_RENDER_OFFLOAD=1|__GLX_VENDOR_LIBRARY_NAME=nvidia|$(cd "$game" && pwd -P)/RBSB-Tower.x86_64|" ]] \
+  && ok "--nvidia-offload alone wraps the game itself" || bad "offload alone: $(decode_exec "$entry" | tr '\n' '|')"
+out=$("$game/install-desktop-entry.sh" --remove --test-profile 2>&1) && bad "accepted --remove with another option" || ok "--remove takes no other option"
+
 echo
 if [[ $failures -eq 0 ]]; then echo "DESKTOP ENTRY TEST PASS"; else echo "DESKTOP ENTRY TEST FAIL ($failures)"; exit 1; fi

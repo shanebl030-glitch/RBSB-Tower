@@ -71,7 +71,10 @@ Switching to this build later (only after the checklist and your decision)
   - If your shortcut "opens: test profile of ..." (step 3), this build's ./test-profile already
     holds the copy from step 5 and everything you did there. Start it from the menu with:
       (in this folder)   ./install-desktop-entry.sh --test-profile
-    Menu > Games > "RBSB-Tower (test profile)" then starts this build on that tower.
+    Menu > Games > "RBSB-Tower (test profile)" then starts this build on that tower. If your
+    shortcut starts the game on the RTX 4060 (find-my-saves.sh shows "with:
+    __NV_PRIME_RENDER_OFFLOAD=1 ..."), keep that choice:
+      (in this folder)   ./install-desktop-entry.sh --test-profile --nvidia-offload
   - If you play from the normal profile:
       (in this folder)   ./install-desktop-entry.sh
   Do NOT use the plain ./install-desktop-entry.sh if your tower is in a test profile: it would

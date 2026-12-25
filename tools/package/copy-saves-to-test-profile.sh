@@ -53,6 +53,17 @@ if [[ $YES == 0 ]]; then
     exit 1
   fi
 fi
+# Where the copy goes must be a folder we can fill or nothing at all (James 8062585603).
+if [[ -e "$DST" || -L "$DST" ]] && [[ ! -d "$DST" || -L "$DST" ]]; then
+  echo "error: $DST exists but is not a folder; nothing was copied. Move it away and run again." >&2
+  exit 1
+fi
+if [[ -d "$DST" ]] && [[ -z "$(find "$DST" -type f -print -quit 2>/dev/null)" ]]; then
+  if ! rmdir "$DST" 2>/dev/null; then
+    echo "error: $DST holds folders but no saves; nothing was copied. Look inside it, move it away and run again." >&2
+    exit 1
+  fi
+fi
 if [[ -d "$DST" ]] && [[ -n "$(find "$DST" -type f -print -quit 2>/dev/null)" ]]; then
   ASIDE="$HERE/test-profile/RBSB-Tower/saves-replaced-$(date +%Y%m%d-%H%M%S)"
   mv "$DST" "$ASIDE"
@@ -69,7 +80,9 @@ if ! diff -q <(list "$SRC") <(list "$TMP") >/dev/null; then
   echo "error: the copy did not match (was the game running and saving?). Nothing was copied." >&2
   exit 1
 fi
-mv "$TMP" "$DST"
+# DST does not exist at this point, so mv renames the checked copy into place (never nests it).
+[[ ! -e "$DST" ]] || { echo "error: $DST appeared while copying; nothing was copied" >&2; exit 1; }
+mv -T "$TMP" "$DST"
 trap - EXIT
 echo "Copied and checked $(list "$DST" | wc -l) save files into $DST"
 echo "The original in $SRC was only read. Start this build with ./play-test-profile.sh,"

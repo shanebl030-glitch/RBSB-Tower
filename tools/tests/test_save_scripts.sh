@@ -186,6 +186,19 @@ mkdir -p "$OH/Desktop" "$OH/.local/share/applications"
 printf '[Desktop Entry]\nType=Application\nName=RBSB Tower beta\nExec="%s/play-test-profile.sh"\n' "$OLD" > "$OH/Desktop/rbsb-beta.desktop"
 printf '[Desktop Entry]\nType=Application\nName=RBSB-Tower\nExec="%s/RBSB-Tower.x86_64"\nX-RBSB-Tower-Entry=1\n' "$OLD" > "$OH/.local/share/applications/rbsb-tower.desktop"
 printf '[Desktop Entry]\nType=Application\nName=Other game\nExec=/usr/games/other\n' > "$OH/Desktop/other.desktop"
+# Shano's real shortcut starts the launcher through env with the NVIDIA offload variables
+# (James 8062585603): the report must see through env and NAME=value words.
+printf '[Desktop Entry]\nType=Application\nName=RBSB nvidia\nExec=env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia "%s/play-test-profile.sh"\n' "$OLD" > "$OH/Desktop/rbsb-nvidia.desktop"
+# (unquoted is only valid for a path without spaces, so this one uses such a folder)
+printf '[Desktop Entry]\nType=Application\nName=RBSB nvidia2\nExec=env __NV_PRIME_RENDER_OFFLOAD=1 %s/RBSB-Tower.x86_64\n' "$WORK/plain-old-build" > "$OH/Desktop/rbsb-nvidia2.desktop"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./find-my-saves.sh 2>&1)"
+echo "$out" | grep -A3 "rbsb-nvidia.desktop" | grep -q "opens:  test profile of $OLD" \
+  && ok "an env-prefixed shortcut is reported as opening the old build's test profile" || bad "env shortcut: $(echo "$out" | grep -A3 rbsb-nvidia.desktop)"
+echo "$out" | grep -A3 "rbsb-nvidia.desktop" | grep -q "with:   __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia" \
+  && ok "and its NVIDIA offload settings are shown" || bad "offload not shown: $(echo "$out" | grep -A3 rbsb-nvidia.desktop)"
+echo "$out" | grep -A3 "rbsb-nvidia2.desktop" | grep -q "starts: $WORK/plain-old-build/RBSB-Tower.x86_64" && echo "$out" | grep -A3 "rbsb-nvidia2.desktop" | grep -q "opens:  normal profile" \
+  && ok "an unquoted env-prefixed game shortcut opens the normal profile" || bad "env2: $(echo "$out" | grep -A3 rbsb-nvidia2.desktop)"
+rm "$OH/Desktop/rbsb-nvidia.desktop" "$OH/Desktop/rbsb-nvidia2.desktop"
 launch_before="$(tree_hash "$OH/Desktop")$(tree_hash "$OH/.local/share/applications")"
 out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./find-my-saves.sh 2>&1)"
 echo "$out" | grep -A2 "rbsb-beta.desktop" | grep -q "test profile of $OLD" \
@@ -207,6 +220,24 @@ out="$(cd "$FG" && HOME="$OH" XDG_DATA_HOME= ./find-my-saves.sh 2>&1)"
 echo "$out" | grep -q 'slot_1.rbsbsave: OK - Day 41 · 09:30, \$9,876,543, 77 rooms' && ok "slots are described by the game (day, time, balance, rooms)" || bad "game description missing: $out"
 seen="$(cat "$FG/seen-data-home" 2>/dev/null)"
 [[ -n "$seen" && "$seen" != "$OH"* && ! -e "$seen" ]] && ok "the game ran with a throwaway data folder, since removed" || bad "game ran with data home '$seen'"
+
+echo "copy into an existing but empty or odd test-profile saves folder (James 8062585603)"
+H5="$WORK/home five"; mkdir -p "$H5"; make_saves "$H5/.local/share"
+src5="$(tree_hash "$H5/.local/share/RBSB-Tower/saves")"
+P5="$WORK/pkg five"; pkg "$P5"; mkdir -p "$P5/test-profile/RBSB-Tower/saves"
+out="$(cd "$P5" && HOME="$H5" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --yes 2>&1)"; code=$?
+[[ $code == 0 && -f "$P5/test-profile/RBSB-Tower/saves/slot_1.rbsbsave" ]] && [[ "$(tree_hash "$P5/test-profile/RBSB-Tower/saves")" == "$src5" ]] \
+  && ok "an empty saves folder: the files land in it, not nested one level down" || bad "empty destination ($code): $out; $(find "$P5/test-profile" | head)"
+[[ -z "$(find "$P5/test-profile" -name '.copy-*')" ]] && ok "no staging folder left behind" || bad "staging folder left: $(find "$P5/test-profile" -name '.copy-*')"
+P6="$WORK/pkg six"; pkg "$P6"; mkdir -p "$P6/test-profile/RBSB-Tower/saves/stray-folder"
+out="$(cd "$P6" && HOME="$H5" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --yes 2>&1)"; code=$?
+[[ $code == 1 && -d "$P6/test-profile/RBSB-Tower/saves/stray-folder" && ! -e "$P6/test-profile/RBSB-Tower/saves/slot_1.rbsbsave" ]] \
+  && ok "a saves folder holding only folders: refuses and leaves it alone" || bad "folder-only destination ($code): $out"
+P7="$WORK/pkg seven"; pkg "$P7"; mkdir -p "$P7/test-profile/RBSB-Tower"; printf 'not a folder\n' > "$P7/test-profile/RBSB-Tower/saves"
+out="$(cd "$P7" && HOME="$H5" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --yes 2>&1)"; code=$?
+[[ $code == 1 ]] && grep -q "not a folder" "$P7/test-profile/RBSB-Tower/saves" && ok "a file where the saves folder should be: refuses and leaves it alone" || bad "file destination ($code): $out"
+[[ -z "$(find "$P6/test-profile" "$P7/test-profile" -name '.copy-*')" ]] && ok "and leaves no staging folder" || bad "staging left after refusal"
+[[ "$(tree_hash "$H5/.local/share/RBSB-Tower/saves")" == "$src5" ]] && ok "the source saves are unchanged" || bad "source changed"
 
 echo
 if [[ $failures == 0 ]]; then echo "save scripts: all checks passed"; exit 0; fi
