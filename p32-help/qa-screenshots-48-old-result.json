@@ -1,0 +1,26 @@
+{
+	"adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+	"adapter_vendor": "Mesa",
+	"api": "4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5",
+	"cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+	"cpu_threads": 4,
+	"distro": "Ubuntu 24.04.5 LTS",
+	"engine": "4.8-stable (official)",
+	"failures": [
+		"Last Help row visible after scrolling to the end ([P: (305.0, 686.0), S: (596.0, 18.14583)] in [P: (110.0, 87.0), S: (803.0, 594.0)], scroll 26)"
+	],
+	"game_version": "0.2.0-dev",
+	"logical_size": [
+		1024.0,
+		768.0
+	],
+	"os": "Linux",
+	"os_version": "24.04",
+	"passed": false,
+	"renderer": "gl_compatibility",
+	"scenario": "screenshots",
+	"window_size": [
+		1024,
+		768
+	]
+}
