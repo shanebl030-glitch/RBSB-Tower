@@ -132,6 +132,9 @@ jobs:
       - name: SU1 update package end to end (ustar archive, test-key signing, strict staging; reproducible)
         run: tools/tests/test_update_package.sh
 
+      - name: SU2b rename never copies across bind mounts (same device number, EXDEV)
+        run: tools/tests/test_rename_bind_mount.sh
+
       - name: Package test candidates and checksums
         run: tools/package.sh
 

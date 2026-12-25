@@ -94,7 +94,7 @@ static func verify_staged(folder: String, manifest: Dictionary, sealed := true, 
 	var files: Array = manifest.files
 	if not d.get_directories().is_empty() or d.get_files().size() != files.size():
 		return bad.call("The version folder holds files the signed description does not list.")
-	var args := PackedStringArray(["-c", "%u %a %F", "--", folder])
+	var args := PackedStringArray(["-c", "%u %f", "--", folder])
 	for e: Dictionary in files:
 		args.append(folder.path_join(e.path))
 	var out: Array = []
@@ -104,18 +104,20 @@ static func verify_staged(folder: String, manifest: Dictionary, sealed := true, 
 	if rows.size() != files.size() + 1:
 		return bad.call("The version folder could not be checked.")
 	var me := str(io.uid())
-	var top := rows[0].split(" ", true, 2)
-	if top.size() != 3 or top[0] != me or top[2] != "directory":
+	# %f is the raw st_mode in hex: type bits and permission bits, independent of the locale.
+	var top := rows[0].split(" ")
+	if top.size() != 2 or top[0] != me or UpdaterIO.kind_from_hex(top[1]) != "dir":
 		return bad.call("The version folder is not a folder owned by this user.")
-	if not (top[1] == "500" or (not sealed and top[1] == "700")):
-		return bad.call("The version folder has mode %s, not the read-only 500." % top[1])
+	var dmode := top[1].hex_to_int() & 511
+	if not (dmode == 320 or (not sealed and dmode == 448)):
+		return bad.call("The version folder has mode %o, not the read-only 500." % dmode)
 	for i in files.size():
 		var e: Dictionary = files[i]
-		var row := rows[i + 1].split(" ", true, 2)
-		if row.size() != 3 or row[0] != me or not (row[2] in ["regular file", "regular empty file"]):
+		var row := rows[i + 1].split(" ")
+		if row.size() != 2 or row[0] != me or UpdaterIO.kind_from_hex(row[1]) != "file":
 			return bad.call("%s is not a regular file owned by this user." % e.path)
-		if row[1] != ("755" if e.mode == "0755" else "644"):
-			return bad.call("%s has mode %s, not %s." % [e.path, row[1], (e.mode as String).substr(1)])
+		if row[1].hex_to_int() & 511 != (493 if e.mode == "0755" else 420):
+			return bad.call("%s has mode %o, not %s." % [e.path, row[1].hex_to_int() & 511, (e.mode as String).substr(1)])
 		var p := folder.path_join(e.path)
 		if FileAccess.get_size(p) != e.bytes or UpdaterIO.sha256_file(p) != e.sha256:
 			return bad.call("%s does not match its signed SHA-256." % e.path)

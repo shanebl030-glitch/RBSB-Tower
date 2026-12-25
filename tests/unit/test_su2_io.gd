@@ -87,3 +87,30 @@ func test_sync_and_chmod_results_are_checked() -> void:
 	check_eq(io.chmod(f, 256), OK, "chmod 0400")
 	check_eq(FileAccess.get_unix_permissions(f), 256, "applied")
 	check(io.chmod(DIR.path_join("missing"), 420) != OK, "chmod of a missing path is an error")
+
+
+# --- SU2b carry-forward (James 8077934920) ----------------------------------------------------
+
+func test_entry_kinds_are_read_without_locale_dependent_text() -> void:
+	var io := UpdaterIO.new()
+	io.write_new(DIR.path_join("f"), _bytes("x"))
+	io.write_new(DIR.path_join("e"), PackedByteArray())
+	DirAccess.make_dir_absolute(DIR.path_join("d"))
+	OS.execute("ln", ["-s", DIR.path_join("f"), DIR.path_join("l")])
+	check_eq(io.kind_of(DIR.path_join("f")), "file", "regular file (from the raw st_mode bits)")
+	check_eq(io.kind_of(DIR.path_join("e")), "file", "an empty file is still a regular file")
+	check_eq(io.kind_of(DIR.path_join("d")), "dir", "folder")
+	check_eq(io.kind_of(DIR.path_join("l")), "link", "a link is reported as a link, not followed")
+	check_eq(io.kind_of(DIR.path_join("none")), "", "missing")
+
+
+func test_syncs_are_recorded_and_a_persistent_failure_keeps_failing() -> void:
+	var io := UpdaterIO.new()
+	io.write_new(DIR.path_join("f"), _bytes("x"))
+	check_eq(io.sync([DIR.path_join("f"), DIR]), OK, "synced")
+	check(io.synced.has(DIR) and io.synced.has(DIR.path_join("f")), "the synced paths are recorded")
+	var bad := UpdaterIO.new()
+	bad.fail_always_name = "sync"
+	check(bad.sync([DIR]) != OK and bad.sync([DIR]) != OK, "every sync fails, not only the first")
+	check_eq(bad.mkdir_private(DIR.path_join("ok")), OK, "other operations still work")
+

@@ -280,3 +280,83 @@ func test_a_failure_whose_recovery_also_fails_reports_pending_recovery_not_uncha
 		check(now == OLD or now == NEW, "fail from op %d: consistent" % k)
 	check(tried > 3, "%d cases where recovery could not run" % tried)
 
+
+# --- SU2b carry-forward (James 8077934920 points 1 and 2) -------------------------------------
+
+func test_carry_forward_sequence_rules() -> void:
+	var b := _stopped_log()
+	var begin: Dictionary = b[0]
+	var intent: Dictionary = b[1]
+	var done: Dictionary = b[2]
+	var neg := done.duplicate(true)
+	neg.n = -1
+	_expect_refused([begin, neg], "done with n=-1 and no open step")
+	_expect_refused([begin, intent, done, neg], "done with n=-1 after the step closed")
+	# Two steps, undone must cover them exactly in reverse: undoing step 1 while skipping step 2
+	# is refused.
+	var intent2 := intent.duplicate(true)
+	intent2.n = 2
+	var done2 := done.duplicate(true)
+	done2.n = 2
+	var undone1 := intent.duplicate(true)
+	undone1.state = "undone"
+	_expect_refused([begin, intent, done, intent2, done2, undone1], "undo that skips the later step")
+	var victim := DIR.path_join("victim")
+	_expect_refused([begin, intent, done, {"args": {"cleanup": [victim]}, "n": 0, "state": "commit", "step": "commit"}],
+			"clean-up of a folder this transaction did not create or move")
+
+
+func test_paths_with_a_symlinked_folder_under_the_root_are_refused() -> void:
+	var real := DIR.path_join("real")
+	DirAccess.make_dir_absolute(real)
+	var elsewhere := DIR.path_join("elsewhere")
+	DirAccess.make_dir_absolute(elsewhere)
+	var f := FileAccess.open(real.path_join("t.json"), FileAccess.WRITE)
+	f.store_string(OLD)
+	f.close()
+	OS.execute("ln", ["-s", real, DIR.path_join("sub")])
+	var j := Journal.new(UpdaterIO.new(), JDIR, ROOTS)
+	check_eq(j.begin("test"), OK, "begun")
+	check(j.trust_write(DIR.path_join("sub/t.json"), NEW.to_ascii_buffer()) != OK, "a step through a symlinked folder is refused before its intent")
+	check_eq(FileAccess.get_file_as_string(real.path_join("t.json")), OLD, "nothing written through the link")
+	check(not FileAccess.get_file_as_string(JDIR.path_join(Journal.LOG)).contains("intent"), "no intent was recorded")
+	check(Journal.recover(UpdaterIO.new(), JDIR, ROOTS).ok, "the empty transaction recovers")
+	# A link swapped in after the intent was written: recovery refuses before acting.
+	DirAccess.remove_absolute(DIR.path_join("sub"))
+	DirAccess.rename_absolute(real, DIR.path_join("sub"))
+	var io := UpdaterIO.new()
+	io.kill_op = 9
+	var j2 := Journal.new(io, JDIR, ROOTS)
+	j2.begin("test")
+	j2.trust_write(DIR.path_join("sub/t.json"), NEW.to_ascii_buffer())
+	DirAccess.rename_absolute(DIR.path_join("sub"), DIR.path_join("moved"))
+	OS.execute("ln", ["-s", elsewhere, DIR.path_join("sub")])
+	var r := Journal.recover(UpdaterIO.new(), JDIR, ROOTS)
+	check(not r.ok and r.code == "journal_unsafe_path", "recovery refuses a symlinked folder on a journaled path: %s %s" % [r.code, r.error])
+	check_eq(DirAccess.get_files_at(elsewhere).size(), 0, "nothing was written through it")
+	check(FileAccess.file_exists(JDIR.path_join(Journal.LOG)), "the journal is kept")
+
+
+func test_recovery_resyncs_affected_folders_and_keeps_the_journal_while_syncs_fail() -> void:
+	# A committed transaction whose clean-up removal happened but whose following sync failed.
+	var victim := DIR.path_join("staging-old")
+	DirAccess.make_dir_absolute(victim)
+	DirAccess.make_dir_absolute(DIR.path_join("moved-from"))
+	var io := UpdaterIO.new()
+	var j := Journal.new(io, JDIR, ROOTS)
+	check_eq(j.begin("test"), OK, "begun")
+	check_eq(j.run("move-dir", {"from": DIR.path_join("moved-from"), "mode": 493, "to": victim.path_join("x")}), OK, "a move into the folder")
+	check_eq(j.commit(PackedStringArray([victim.path_join("x")])), OK, "committed with clean-up")
+	io.fail_always_name = "sync"
+	check(j.finish() != OK, "finishing fails while syncs fail")
+	check(not DirAccess.dir_exists_absolute(victim.path_join("x")), "the removal itself happened")
+	var bad := UpdaterIO.new()
+	bad.fail_always_name = "sync"
+	var r := Journal.recover(bad, JDIR, ROOTS)
+	check(not r.ok and r.code == "recovery_incomplete", "recovery does not discard the journal while syncs fail: %s" % r.code)
+	check(FileAccess.file_exists(JDIR.path_join(Journal.LOG)), "the journal is kept")
+	var good := UpdaterIO.new()
+	check(Journal.recover(good, JDIR, ROOTS).ok, "a later recovery completes")
+	check(good.synced.has(victim), "and it re-synced the clean-up folder's parent although nothing was left to remove")
+	check_eq(DirAccess.get_files_at(JDIR).size(), 0, "journal closed")
+

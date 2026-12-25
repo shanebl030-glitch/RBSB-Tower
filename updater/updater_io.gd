@@ -31,6 +31,8 @@ var fail_op_name := ""
 var fail_error: Error = ERR_FILE_CANT_WRITE
 var kill_op := -1
 var fail_from := -1
+var fail_always_name := ""
+var synced: Array = []
 var killed := false
 var _names := PackedStringArray()
 var _uid := -2
@@ -50,7 +52,8 @@ func _gate(op: String) -> Dictionary:
 	if kill_op > 0 and ops >= kill_op:
 		killed = true
 		return {"err": ERR_UNAVAILABLE, "torn": true}
-	if ops == fail_op or (fail_op_name != "" and op == fail_op_name) or (fail_from > 0 and ops >= fail_from):
+	if ops == fail_op or (fail_op_name != "" and op == fail_op_name) or (fail_from > 0 and ops >= fail_from) \
+			or (fail_always_name != "" and op == fail_always_name):
 		fail_op_name = ""
 		return {"err": fail_error, "torn": true}
 	return {"err": OK, "torn": false}
@@ -82,6 +85,35 @@ func read_all(path: String) -> Dictionary:
 	if b.size() != n or (e != OK and e != ERR_FILE_EOF):
 		return {"err": ERR_FILE_CANT_READ, "bytes": PackedByteArray()}
 	return {"err": OK, "bytes": b}
+
+
+## "file", "dir", "link", "other" or "" (missing), from the raw st_mode bits (`stat %f`, hex), which
+## do not depend on the locale, unlike `%F` (James 8077934920 point 3). A link is not followed.
+func kind_of(path: String) -> String:
+	var out: Array = []
+	if OS.execute("stat", ["-c", "%f", "--", path], out) != 0:
+		return ""
+	return kind_from_hex((out[0] as String).strip_edges())
+
+
+static func kind_from_hex(hex_mode: String) -> String:
+	if not hex_mode.is_valid_hex_number():
+		return ""
+	match hex_mode.hex_to_int() & 0xF000:
+		0x8000:
+			return "file"
+		0x4000:
+			return "dir"
+		0xA000:
+			return "link"
+	return "other"
+
+
+func inode_of(path: String) -> String:
+	var out: Array = []
+	if OS.execute("stat", ["-c", "%d:%i", "--", path], out) != 0:
+		return ""
+	return (out[0] as String).strip_edges()
 
 
 func uid() -> int:
@@ -197,7 +229,10 @@ func sync(paths: Array) -> Error:
 	for p: String in paths:
 		args.append(p)
 	var out: Array = []
-	return OK if OS.execute("sync", args, out, true) == 0 else ERR_FILE_CANT_WRITE
+	if OS.execute("sync", args, out, true) != 0:
+		return ERR_FILE_CANT_WRITE
+	synced.append_array(paths)
+	return OK
 
 
 func chmod(path: String, mode: int) -> Error:
@@ -225,10 +260,17 @@ func rename_noreplace(src: String, dst: String) -> Error:
 	var dev := device_of(src)
 	if dev == "" or dev != device_of(dst.get_base_dir()):
 		return ERR_UNAVAILABLE
+	var before := inode_of(src)
 	var out: Array = []
-	var code := OS.execute("mv", ["-n", "-T", "--", src, dst], out, true)
+	# --no-copy: never fall back to copy-and-delete when rename(2) refuses (EXDEV). Device numbers
+	# alone do not catch two bind mounts of one filesystem: measured, plain `mv -n` silently copied
+	# across them and exited 0 (James 8077934920 point 3). Needs coreutils >= 9.4 (Mint 22 / Ubuntu
+	# 24.04 have 9.4); an mv without the option fails here, closed.
+	var code := OS.execute("mv", ["-n", "-T", "--no-copy", "--", src, dst], out, true)
 	if code != 0 and not exists_any(src) and exists_any(dst):
 		return ERR_FILE_CANT_WRITE # moved, but mv reported a failure: not trusted as a clean rename
+	if code == 0 and exists_any(dst) and (before == "" or inode_of(dst) != before):
+		return ERR_FILE_CANT_WRITE # not the same inode: a copy, never accepted as a rename
 	if exists_any(src) or not exists_any(dst):
 		# A refused rename is "already exists" only if the destination is really there; otherwise
 		# it was refused for another reason (permissions, for example).

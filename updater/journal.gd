@@ -89,6 +89,10 @@ func payload_files(files: Dictionary) -> String:
 
 ## Runs one journaled step (JournalSteps): intent, act, done.
 func run(step: String, args: Dictionary) -> Error:
+	# The same checks recovery applies: exact schema, confined paths, no symlinked folder between a
+	# root and the path. Refused before the intent is written.
+	if _check_args(step, args) != "" or _unsafe(args) != "":
+		return ERR_INVALID_PARAMETER
 	_n += 1
 	var n := _n
 	var e := _record("intent", step, args, n)
@@ -198,6 +202,14 @@ static func recover(io: UpdaterIO, p_dir: String, p_roots: PackedStringArray) ->
 	var problem := j._validate(records)
 	if problem != "":
 		return _corrupt(problem)
+	for r: Dictionary in records:
+		var unsafe := j._unsafe(r.args) if r.state == "intent" else ""
+		if r.state == "commit":
+			for p: String in r.args.cleanup:
+				unsafe = j._unsafe({"path": p}) if unsafe == "" else unsafe
+		if unsafe != "":
+			return UpdaterResult.failure("journal_unsafe_path",
+					"A journaled path now passes through a symlinked folder (%s). Recovery stopped, changed nothing and kept the journal; nothing will be started." % unsafe)
 	if io.remove_file(j.log_path() + ".new") != OK:
 		return _incomplete("could not remove an unfinished log rewrite")
 	if not text.ends_with("\n") and text != "":
@@ -236,6 +248,8 @@ static func recover(io: UpdaterIO, p_dir: String, p_roots: PackedStringArray) ->
 				if JournalSteps.do_step(io, s.step, s.args) != OK:
 					return _incomplete("a clean-up step could not be completed")
 		j._cleanup = PackedStringArray(commit_rec.args.cleanup)
+		if j._run_cleanup(io, j._cleanup) != OK or j._resync(records) != OK:
+			return _incomplete("could not finish the clean-up and flush it to disk")
 		return UpdaterResult.success(null, {"rolled_back": false}) if j.finish() == OK else _incomplete("could not close the journal")
 	order.reverse()
 	for n: int in order:
@@ -246,7 +260,53 @@ static func recover(io: UpdaterIO, p_dir: String, p_roots: PackedStringArray) ->
 			return _incomplete("step '%s' could not be undone" % s.step)
 		if j._record("undone", s.step, s.args, n) != OK:
 			return _incomplete("could not record the undo")
+	if j._resync(records) != OK:
+		return _incomplete("could not flush the restored state to disk")
 	return UpdaterResult.success(null, {"rolled_back": true}) if j.finish() == OK else _incomplete("could not close the journal")
+
+
+## Syncs every existing folder a journaled step touched, and their parents, before the journal
+## is discarded. A remove, rename or chmod may have happened while the sync after it failed, and
+## an undo or redo that finds nothing left to do would not sync on its own (James 8077934920
+## point 2). Any failure keeps the journal.
+func _resync(records: Array[Dictionary]) -> Error:
+	var seen := {}
+	for r: Dictionary in records:
+		var paths: Array = []
+		if r.state == "intent":
+			for k: String in ["path", "parent", "from", "to", "staging", "dest", "aside"]:
+				if r.args.has(k):
+					paths.append(r.args[k])
+		elif r.state == "commit":
+			paths.append_array(r.args.cleanup)
+		for p: String in paths:
+			for c: String in [p, p.get_base_dir()]:
+				if DirAccess.dir_exists_absolute(c) and not UpdaterIO.is_link(c):
+					seen[c] = true
+	if seen.is_empty():
+		return OK
+	return io.sync(seen.keys())
+
+
+## "" if every path argument lies under its root through real folders only; otherwise the first
+## folder that is a link. A root itself must be a real folder; what lies above a root is the
+## caller's choice and is not checked (same-user programs are out of scope, §3).
+func _unsafe(args: Dictionary) -> String:
+	for k: String in ["path", "parent", "from", "to", "staging", "dest", "aside"]:
+		if not args.has(k) or typeof(args[k]) != TYPE_STRING:
+			continue
+		var p: String = args[k]
+		for root: String in roots:
+			if not p.begins_with(root + "/"):
+				continue
+			if UpdaterIO.is_link(root) or not DirAccess.dir_exists_absolute(root):
+				return root
+			var cur := root
+			for part: String in p.substr(root.length() + 1).get_base_dir().split("/", false):
+				cur = cur.path_join(part)
+				if UpdaterIO.is_link(cur):
+					return cur
+	return ""
 
 
 static func _corrupt(why: String) -> UpdaterResult:
@@ -267,7 +327,9 @@ func _validate(records: Array[Dictionary]) -> String:
 	var last_n := 0
 	var committed_seen := false
 	var undoing := false
-	var last_undone := 1 << 62
+	var undone_count := 0
+	var order_n: Array[int] = []
+	var owned := {}
 	var intents: Dictionary = {}
 	for i in records.size():
 		var r := records[i]
@@ -288,17 +350,29 @@ func _validate(records: Array[Dictionary]) -> String:
 				if bad != "":
 					return "step %d: %s" % [r.n, bad]
 				intents[r.n] = r
+				order_n.append(r.n)
+				if not committed_seen:
+					match r.step:
+						"move-dir":
+							owned[r.args.to] = true
+						"stage-verified":
+							owned[(r.args.parent as String).path_join(r.args.name)] = true
+						"stage-copy":
+							owned[r.args.staging] = true
 				open_n = r.n
 				last_n = r.n
 			"done":
-				if undoing or r.n != open_n or not _same(intents[open_n], r):
+				if undoing or open_n == -1 or r.n != open_n or not _same(intents[open_n], r):
 					return "a done record does not match the open step"
 				open_n = -1
 			"undone":
-				if committed_seen or not intents.has(r.n) or not _same(intents[r.n], r) or r.n >= last_undone:
+				# Recovery undoes every started step, newest first: the k-th undone record must
+				# be exactly the k-th newest intent, with no step skipped.
+				var expected: int = order_n[order_n.size() - 1 - undone_count] if undone_count < order_n.size() else -1
+				if committed_seen or r.n != expected or not _same(intents[r.n], r):
 					return "an undone record is out of place"
 				undoing = true
-				last_undone = r.n
+				undone_count += 1
 				open_n = -1
 			"commit":
 				if undoing or committed_seen or open_n != -1 or r.n != 0 or r.step != "commit":
@@ -308,6 +382,8 @@ func _validate(records: Array[Dictionary]) -> String:
 				for p: Variant in r.args.cleanup:
 					if not _inside(p):
 						return "a clean-up folder lies outside the allowed folders"
+					if not owned.has(p):
+						return "a clean-up folder was not created or moved by this transaction"
 				committed_seen = true
 			_:
 				return "record %d has an unknown state" % (i + 1)
