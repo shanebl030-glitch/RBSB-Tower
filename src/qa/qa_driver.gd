@@ -136,6 +136,8 @@ func _run() -> void:
 			await _zoom_compare()
 		"u4-movie":
 			await _u4_movie()
+		"u4d-move":
+			await _u4d_move()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -3238,6 +3240,194 @@ func _u4_movie() -> void:
 			"seconds": seg[4], "zoom": snappedf(float(seg[5]), 0.01), "max_overflow_shown": over_max})
 	_write_json("u4-movie%s.json" % _suffix(), {"segments": log, "first_segment_frame": first_frame,
 		"final_state_sha256": SaveCodec.encode(game.state, 1, game.sim).sha256_text()})
+
+# --- U4d: moving a stair flight ------------------------------------------------------------------
+
+## U4d evidence from the exported game, driven by the real pointer: a shaft wanted at bays 36-38
+## (G-4) is blocked by two staggered flights; flight A (bays 36-37, floors 1-2) is the way up to
+## the floor 2 offices on the left. Stills: the blocked shaft, the flight inspector, a red preview
+## through offices, a red preview that would cut offices off, the refusal while people are on the
+## flight, the green preview, the move, the second flight's move, the shaft built, and people
+## using the moved flight. Created By Shane BlackbuRn
+func _u4d_move() -> void:
+	game.rules.starting_balance = 20_000_000
+	if await _new_game_paused() < 0:
+		return
+	var ok := func(r: ActionResult, what: String) -> void: _expect(r.is_ok(), "%s: %s" % [what, r.message])
+	for b in range(0, 54, 6):
+		ok.call(game.build_at("lobby", b, 0), "lobby %d" % b)
+	for f in [1, 2]:
+		for b in [4, 12, 20, 28, 38, 46]:
+			ok.call(game.build_at("office", b, f), "office %d/%d" % [b, f])
+	for f in [3, 4]:
+		ok.call(game.build_at("office", 40, f), "office 40/%d" % f)
+	ok.call(game.build_at("lift", 9, 0, 2), "lift G-1 at 9")
+	ok.call(game.build_at("lift", 43, 0, 5), "lift G-4 at 43")
+	var fa := game.build_at("stairs", 36, 1)
+	var fb := game.build_at("stairs", 38, 3)
+	ok.call(fa, "flight A")
+	ok.call(fb, "flight B")
+	if not fa.is_ok() or not fb.is_ok():
+		return
+	var a := fa.room
+	var b2 := fb.room
+	game.history.clear()
+	game.sim.stage_full_occupancy()
+	game.run_ticks(game.sim.day_start(1) + 7 * 3600 + 40 * 60 - game.state.clock.seconds)
+	game.view.refresh_lighting()
+	var label := _provisional_label("U4d WIP: move a stair flight · software renderer · synthetic tower")
+	var checks := {}
+	var shots: Array = []
+	var frame := func() -> void:
+		game.hud.toasts.clear()
+		game.camera.set_zoom_level(0.62)
+		game.camera.zoom = Vector2.ONE * 0.62
+		game.camera.centre_on(Vector2(27.0 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 2.6))
+	var shoot := func(name: String) -> void:
+		_place_label(label)
+		await _shot(name)
+		shots.append(name)
+	frame.call()
+	await _frames(8)
+	# 1. The shaft wanted at bays 36-38 is blocked by both flights.
+	game.set_tool("lift")
+	var top := await _u4_lift_drag(_l_cell(37.5, 0), _l_cell(37.5, 4))
+	var blocked := _l_preview()
+	checks["shaft_blocked"] = blocked
+	_expect(not blocked.get("valid", true) and String(blocked["tip"]).contains("Stairs"), "the shaft is refused naming the stairs: %s" % [blocked])
+	await shoot.call("u4d-1-shaft-blocked-by-two-flights")
+	_key(KEY_ESCAPE)
+	_hw_mouse(top, false)
+	await _frames(3)
+	game.set_tool(Hud.TOOL_SELECT)
+	# 2. The flight inspector, by clicking the flight.
+	game.hud.toasts.clear()
+	_click(game.camera.world_to_screen(_l_cell(36.6, 1)))
+	await _frames(4)
+	_expect(game.selected_room_id == a.id, "clicking the flight selects it")
+	var btn := game.find_child("InfoMoveFlightButton", true, false) as Button
+	_expect(btn != null and btn.visible and btn.text.contains("$4,000"), "the inspector offers the move")
+	checks["inspector"] = game.hud.info_text()
+	await shoot.call("u4d-2-flight-inspector")
+	# 3. Press the button for real; red through offices.
+	if btn != null:
+		_click(btn.get_global_rect().get_center())
+	await _frames(3)
+	game.hud.toasts.clear()
+	_expect(game.is_moving_flight(), "move mode")
+	_hw_mouse(game.camera.world_to_screen(_l_cell(21.0, 1)))
+	await _frames(4)
+	checks["preview_offices"] = {"valid": game.view.preview.target_valid(), "tip": game.hud.cursor_tip_text()}
+	_expect(not game.view.preview.target_valid(), "through offices: red")
+	await shoot.call("u4d-3-preview-red-offices-in-the-way")
+	# 4. Red: would cut the floor 2 offices off.
+	_hw_mouse(game.camera.world_to_screen(_l_cell(1.0, 1)))
+	await _frames(4)
+	checks["preview_cut_off"] = {"valid": game.view.preview.target_valid(), "tip": game.hud.cursor_tip_text()}
+	_expect(game.hud.cursor_tip_text().contains("cut off"), "names rooms it would cut off: %s" % game.hud.cursor_tip_text())
+	await shoot.call("u4d-4-preview-red-would-cut-off")
+	# 5. People on the flight: wait (paused between checks) until someone is on it.
+	var waited := 0
+	while game.sim.people_on_flight(a.id) == 0 and waited < 3 * 3600:
+		game.run_ticks(1)
+		waited += 1
+	var busy := game.sim.people_on_flight(a.id)
+	checks["busy_count"] = busy
+	checks["busy_clock"] = game.state.clock.seconds
+	_hw_mouse(game.camera.world_to_screen(_l_cell(3.0, 1)))
+	await _frames(4)
+	checks["preview_busy"] = {"valid": game.view.preview.target_valid(), "tip": game.hud.cursor_tip_text()}
+	if busy > 0:
+		_expect(game.hud.cursor_tip_text().contains("try again when the flight is clear"), "says the flight is in use: %s" % game.hud.cursor_tip_text())
+		await shoot.call("u4d-5-preview-red-flight-in-use")
+		var bal := game.state.balance
+		_click(game.camera.world_to_screen(_l_cell(3.0, 1)))
+		await _frames(3)
+		_expect(game.state.get_room(a.id).bay == 36 and game.state.balance == bal, "a click while in use moves nothing and charges nothing")
+		game.hud.toasts.clear()
+	else:
+		_failures.append("nobody used flight A within 3 hours of the morning")
+	while game.sim.people_on_flight(a.id) > 0 and waited < 4 * 3600:
+		game.run_ticks(1)
+		waited += 1
+	# 6. Green with the fee, then the click.
+	_hw_mouse(game.camera.world_to_screen(_l_cell(3.0, 1)))
+	await _frames(4)
+	checks["preview_ok"] = {"valid": game.view.preview.target_valid(), "tip": game.hud.cursor_tip_text()}
+	_expect(game.view.preview.target_valid() and game.hud.cursor_tip_text().contains("Balance after"), "green with the fee")
+	await shoot.call("u4d-6-preview-green-fee")
+	var balance := game.state.balance
+	_click(game.camera.world_to_screen(_l_cell(3.0, 1)))
+	await _frames(4)
+	checks["moved_a"] = game.state.get_room(a.id).bay
+	checks["fee_a"] = balance - game.state.balance
+	_expect(game.state.get_room(a.id).bay == 2 and balance - game.state.balance == 4000, "flight A moved for $4,000")
+	_move(Vector2(get_viewport().get_visible_rect().size.x - 60.0, get_viewport().get_visible_rect().size.y * 0.5))
+	await _frames(4)
+	await shoot.call("u4d-7-flight-moved")
+	# 7. Flight B to bays 48-49, the same way.
+	game.hud.toasts.clear()
+	_click(game.camera.world_to_screen(_l_cell(38.6, 3)))
+	await _frames(3)
+	btn = game.find_child("InfoMoveFlightButton", true, false) as Button
+	if btn != null:
+		_click(btn.get_global_rect().get_center())
+	await _frames(3)
+	game.hud.toasts.clear()
+	while game.sim.people_on_flight(b2.id) > 0 and waited < 5 * 3600:
+		game.run_ticks(1)
+		waited += 1
+	_hw_mouse(game.camera.world_to_screen(_l_cell(49.0, 3)))
+	await _frames(4)
+	checks["preview_b"] = {"valid": game.view.preview.target_valid(), "tip": game.hud.cursor_tip_text()}
+	_click(game.camera.world_to_screen(_l_cell(49.0, 3)))
+	await _frames(4)
+	_expect(game.state.get_room(b2.id).bay == 48, "flight B moved: %s" % [checks["preview_b"]])
+	# 8. The shaft is built where it was blocked.
+	game.hud.toasts.clear()
+	game.set_tool("lift")
+	top = await _u4_lift_drag(_l_cell(37.5, 0), _l_cell(37.5, 4))
+	checks["shaft_preview_after"] = _l_preview()
+	_hw_mouse(top, false)
+	await _frames(4)
+	var shaft := game.state.shaft_at(37, 2)
+	_expect(shaft != null and shaft.bay == 36 and shaft.height == 5, "the shaft at bays 36-38, G-4 is built")
+	game.set_tool(Hud.TOOL_SELECT)
+	_move(Vector2(get_viewport().get_visible_rect().size.x - 60.0, get_viewport().get_visible_rect().size.y * 0.5))
+	await _frames(4)
+	await shoot.call("u4d-8-shaft-built-in-the-freed-column")
+	# 9. People use the moved flight; every tick verifies; nobody is lost.
+	var people := game.sim.people.size()
+	var abandoned := game.sim.book.abandoned
+	var problems: Array = []
+	var used := 0
+	for i in 1800:
+		game.run_ticks(1)
+		if game.sim.people_on_flight(a.id) > 0:
+			used += 1
+		var pr := game.sim.verify()
+		if not pr.is_empty() and problems.is_empty():
+			problems = Array(pr)
+	checks["after_move"] = {"verify_problems": problems, "people_before": people, "people_after": game.sim.people.size(),
+		"abandoned_delta": game.sim.book.abandoned - abandoned, "ticks_with_someone_on_moved_flight": used}
+	_expect(problems.is_empty(), "verify clean after the moves: %s" % [problems])
+	_expect(game.sim.people.size() == people, "nobody lost")
+	frame.call()
+	game.camera.set_zoom_level(1.2)
+	game.camera.zoom = Vector2.ONE * 1.2
+	game.camera.centre_on(Vector2(14.0 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 1.6))
+	await _frames(6)
+	await shoot.call("u4d-9-people-use-the-moved-flight")
+	# Ten seconds at 1x for the clip (under --write-movie: real game speed, one frame = 1/30 s).
+	game.set_speed(SimClock.Speed.NORMAL)
+	await _frames(300)
+	game.set_speed(SimClock.Speed.PAUSED)
+	var pr2 := game.sim.verify()
+	_expect(pr2.is_empty(), "verify clean after the clip: %s" % [pr2])
+	checks["undo_count"] = game.history.undo_count()
+	_write_json("u4d-move%s.json" % _suffix(), {"checks": checks, "shots": shots,
+		"state_sha256": SaveCodec.encode(game.state, 1, game.sim).sha256_text()})
+
 
 # --- U4c: zoom comparison (James 8055239643) ------------------------------------------------------
 

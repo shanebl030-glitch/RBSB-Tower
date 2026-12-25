@@ -27,6 +27,10 @@ enum Code {
 	LIFT_TOO_CLOSE,
 	## U4: a room would be left with no floor space that no lift shaft covers.
 	NO_FLOOR_SPACE,
+	## U4d: moving a stair flight would leave a room that people can reach now unreachable.
+	CUTS_OFF,
+	## U4d: someone is on (or crossing) the stair flight; it can move once it is clear.
+	FLIGHT_BUSY,
 }
 
 var code: Code = Code.OK

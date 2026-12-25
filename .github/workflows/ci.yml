@@ -105,6 +105,9 @@ jobs:
       - name: Benchmark script regression (mocked game and nvidia-smi, no GPU)
         run: tools/tests/test_bench_script.sh
 
+      - name: Save backup and test-profile copy scripts (throwaway homes, synthetic saves)
+        run: tools/tests/test_save_scripts.sh
+
       - name: Desktop entry installer regression (throwaway home, desktop-file-validate)
         run: |
           sudo apt-get install -y -qq desktop-file-utils > /dev/null
@@ -146,6 +149,13 @@ jobs:
           test -d test-profile/RBSB-Tower/qa_runs
           test ! -e /tmp/profile-home/.local/share/RBSB-Tower
           grep -q "SIL Open Font License" THIRD-PARTY-NOTICES.txt && grep -q "Godot Engine contributors" THIRD-PARTY-NOTICES.txt
+          rm -rf test-profile
+          # Save protection as the owner would use it, on synthetic saves in a throwaway home.
+          mkdir -p /tmp/owner-home/.local/share/RBSB-Tower/saves
+          echo synthetic > /tmp/owner-home/.local/share/RBSB-Tower/saves/slot_1.rbsbsave
+          HOME=/tmp/owner-home ./backup-my-saves.sh
+          HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh
+          cmp /tmp/owner-home/.local/share/RBSB-Tower/saves/slot_1.rbsbsave test-profile/RBSB-Tower/saves/slot_1.rbsbsave
           rm -rf test-profile
           python3 "$GITHUB_WORKSPACE/tools/asset_inventory_check.py" --root "$GITHUB_WORKSPACE" --package .
 

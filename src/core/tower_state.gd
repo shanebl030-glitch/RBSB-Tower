@@ -1204,6 +1204,192 @@ func apply_resize(current: RoomInstance, target: RoomInstance, spent_delta: int,
 	return res
 
 
+# --- U4d: moving a stair flight ---------------------------------------------------------------
+
+## A room in words for messages: "Office Suite (floor 2, bays 4–11)".
+func describe_room(r: RoomInstance) -> String:
+	var t := rules.get_type(r.type_id)
+	var floors := ("floor %s" % Floors.label(r.floor_index)) if r.height == 1 \
+			else ("floors %s–%s" % [Floors.label(r.floor_index), Floors.label(r.top_floor())])
+	return "%s (%s, bays %d–%d)" % [t.display_name if t != null else r.type_id, floors, r.bay, r.end_bay() - 1]
+
+
+func _describe_list(list: Array[RoomInstance], most: int = 3) -> String:
+	var names: Array[String] = []
+	for i in mini(list.size(), most):
+		names.append(describe_room(list[i]))
+	var text := ", ".join(names)
+	if list.size() > most:
+		text += " and %d more" % (list.size() - most)
+	return text
+
+
+## The rooms people go to (everything but lobbies and transport), sorted by id.
+func _destinations() -> Array[RoomInstance]:
+	var out: Array[RoomInstance] = []
+	for r: RoomInstance in rooms():
+		var t := rules.get_type(r.type_id)
+		if t.kind == RoomType.KIND_ROOM and r.type_id != LOBBY_TYPE:
+			out.append(r)
+	out.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool: return a.id < b.id)
+	return out
+
+
+## A copy of the layout only (no money, no clock), for asking "what if" without touching this
+## tower: nothing is emitted and no check runs.
+func layout_copy() -> TowerState:
+	var c := TowerState.new(rules)
+	for r: RoomInstance in _rooms.values():
+		c._insert(r.copy())
+	c._close = _close.duplicate()
+	c._next_id = _next_id
+	return c
+
+
+## Rooms reachable now that would not be after `moving` is replaced by `target` (same id). Rooms
+## already cut off are not counted. Uses the people simulation's own walkable floors, landings
+## and lobby entrances (TransportNetwork), so it agrees with where people can actually go.
+func cut_off_by(moving: RoomInstance, target: RoomInstance) -> Array[RoomInstance]:
+	var now_net := TransportNetwork.new(self)
+	var now_reach := now_net.reachable_segments()
+	var after := layout_copy()
+	after._erase(after._rooms[moving.id])
+	after._insert(target.copy())
+	var after_net := TransportNetwork.new(after)
+	var after_reach := after_net.reachable_segments()
+	var out: Array[RoomInstance] = []
+	for r: RoomInstance in _destinations():
+		var seg := now_net.segment_of(r.floor_index, arrival_point(r))
+		if seg < 0 or not now_reach.has(seg):
+			continue
+		var a: RoomInstance = after._rooms[r.id]
+		var seg_after := after_net.segment_of(a.floor_index, after.arrival_point(a))
+		if seg_after < 0 or not after_reach.has(seg_after):
+			out.append(r)
+	return out
+
+
+## Every conflict of putting flight `current` at `target` (same id, type and storeys), first code
+## first: overlap, support, rooms resting on the old place, rooms cut off. Bounds end the check
+## at once (nothing else is meaningful off the plot). Never mutates state.
+func _stairs_move_conflicts(current: RoomInstance, target: RoomInstance) -> ActionResult:
+	var t := rules.get_type(current.type_id)
+	var geometry := _check_geometry(target.type_id, target.bay, target.floor_index, target.height, current.id)
+	if geometry.code in [ActionResult.Code.OUT_OF_BOUNDS, ActionResult.Code.FLOOR_NOT_ALLOWED, ActionResult.Code.UNKNOWN_TYPE]:
+		return geometry
+	var codes: Array[ActionResult.Code] = []
+	var reasons: Array[String] = []
+	var blockers: Array[RoomInstance] = []
+	var cut: Array[RoomInstance] = []
+	var in_way := _occupants_in_way(target.type_id, target.bay, target.floor_index, target.top_floor(), current.id, true)
+	if not in_way.is_empty():
+		codes.append(ActionResult.Code.OVERLAP)
+		reasons.append("Space is occupied by %s." % _describe_list(in_way))
+		blockers.append_array(in_way)
+	var support := support_floor_for_span(target.floor_index, target.top_floor())
+	if support != NO_SUPPORT_NEEDED:
+		for b in range(target.bay, target.end_bay()):
+			if not _held_by_other(Vector2i(b, support), _only(current.id)):
+				codes.append(ActionResult.Code.UNSUPPORTED)
+				reasons.append(("Unsupported: every bay below the %s must already be built." if target.floor_index > 0
+						else "Unsupported: a basement flight must be dug under built space.") % t.display_name.to_lower())
+				break
+	var released: Array[Vector2i] = []
+	var new_cells := _cells_of(target)
+	for c: Vector2i in _cells_of(current):
+		if not new_cells.has(c):
+			released.append(c)
+	var resting := _dependents_on_cells(_only(current.id), released)
+	if not resting.is_empty():
+		codes.append(ActionResult.Code.SUPPORTS_ROOMS_ABOVE)
+		reasons.append("%s rest%s on the flight where it stands." % [_describe_list(resting), "s" if resting.size() == 1 else ""])
+		blockers.append_array(resting)
+	if in_way.is_empty():
+		cut = cut_off_by(current, target)
+		if not cut.is_empty():
+			codes.append(ActionResult.Code.CUTS_OFF)
+			reasons.append("It would cut off %s that people can reach now." % _describe_list(cut))
+	if codes.is_empty():
+		return ActionResult.success("")
+	var r := ActionResult.failure(codes[0], " ".join(reasons))
+	r.blockers = blockers
+	r.rooms = cut
+	return r
+
+
+## Checks moving stair flight `room_id` to start at `new_bay`, on the same storeys, for
+## rules.stair_move_fee (U4d). Reports every conflict (see _stairs_move_conflicts); `blockers`
+## holds what is in the way or rests on it, `rooms` the rooms it would cut off. Never mutates.
+## Whether anyone is on the flight is for the caller to ask the simulation (ConstructionHistory
+## does, through its flight_guard).
+func check_move_stairs(room_id: int, new_bay: int) -> ActionResult:
+	var room := get_room(room_id)
+	if room == null:
+		return ActionResult.failure(ActionResult.Code.NOT_FOUND, "There is no stair flight there.")
+	var t := rules.get_type(room.type_id)
+	if not t.is_stairs():
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Only a stair flight can be moved.")
+	if new_bay == room.bay:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "The flight is already there.")
+	var target := RoomInstance.new(room.id, room.type_id, new_bay, room.floor_index, room.width, room.height)
+	var conflicts := _stairs_move_conflicts(room, target)
+	if not conflicts.is_ok():
+		return conflicts
+	var fee := rules.stair_move_fee
+	if balance < fee:
+		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS,
+				"Not enough money: moving the flight costs %s, you have %s." % [Money.format(fee), Money.format(balance)])
+	var limit := _account_limit(-fee, fee, 0)
+	if not limit.is_ok():
+		return limit
+	return ActionResult.success("Move %s: %s" % [t.display_name, Money.format(fee)], -fee, target)
+
+
+## Moves the flight (see check_move_stairs). `room` is the flight after the move, `previous`
+## before it, and `spent` the fee booked (for exact undo).
+func move_stairs(room_id: int, new_bay: int) -> ActionResult:
+	var check := check_move_stairs(room_id, new_bay)
+	if not check.is_ok():
+		return check
+	var before := get_room(room_id).copy()
+	var res := apply_stairs_move(before, check.room, rules.stair_move_fee)
+	if res.is_ok():
+		res.message = "Moved %s to bays %d–%d (floors %s–%s) for %s." % [rules.get_type(before.type_id).display_name,
+				new_bay, new_bay + before.width - 1, Floors.label(before.floor_index), Floors.label(before.top_floor()),
+				Money.format(rules.stair_move_fee)]
+	return res
+
+
+## Puts flight `current` at `target` and books `spent_delta` as spending (the fee; negative on
+## undo, which returns it). Revalidated in full; nothing changes on failure.
+func apply_stairs_move(current: RoomInstance, target: RoomInstance, spent_delta: int) -> ActionResult:
+	var existing := get_room(current.id)
+	if existing == null or not existing.equals(current):
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot move the flight: it no longer matches.")
+	if target.id != current.id or target.type_id != current.type_id or target.floor_index != current.floor_index \
+			or target.height != current.height or target.width != current.width:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot move the flight: a flight keeps its storeys.")
+	var conflicts := _stairs_move_conflicts(existing, target)
+	if not conflicts.is_ok():
+		return conflicts
+	if total_spent + spent_delta < 0:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot move the flight: spending record mismatch.")
+	if balance - spent_delta < 0:
+		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS, "Not enough money to move the flight.")
+	var limit := _account_limit(-spent_delta, spent_delta, 0)
+	if not limit.is_ok():
+		return limit
+	_replace(existing, target.copy())
+	balance -= spent_delta
+	total_spent += spent_delta
+	_after_mutation(true)
+	var res := ActionResult.success("%s now stands at bays %d–%d." % [rules.get_type(target.type_id).display_name,
+			target.bay, target.end_bay() - 1], -spent_delta, target.copy())
+	res.previous = current.copy()
+	res.spent = spent_delta
+	return res
+
+
 # --- restoration (used by the save codec) ---------------------------------------------------
 
 ## Adds a room during load. Applies the full geometry rules, but no money changes.

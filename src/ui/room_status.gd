@@ -20,13 +20,8 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 			lines.append("Car %s, %s, %s." % [where, going, doors])
 			lines.append("Aboard: %d of %d · Waiting: %d" % [car.passengers.size(), car.capacity, car.waiting_count()])
 	elif t.is_stairs():
-		var n := 0
-		for p: Person in sim.people.values():
-			if p.state == Person.State.ON_STAIRS:
-				var leg := p.current_leg()
-				if leg != null and leg.link_id == room.id:
-					n += 1
-		lines.append("People on these stairs: %d" % n)
+		# The same count that decides whether the flight may move (U4d).
+		lines.append("On these stairs or crossing them: %d" % sim.people_on_flight(room.id))
 	else:
 		var home := 0
 		var total := 0
@@ -77,7 +72,7 @@ static func live_line_choices(t: RoomType) -> Array[PackedStringArray]:
 				"Car at floor 29, going down, doors closing."]))
 		slots.append(PackedStringArray(["Aboard: 999 of 999 · Waiting: 9999"]))
 	elif t.is_stairs():
-		slots.append(PackedStringArray(["People on these stairs: 9999"]))
+		slots.append(PackedStringArray(["On these stairs or crossing them: 9999"]))
 	elif t.occupants > 0 or t.capacity > 0:
 		if t.capacity > 0 and t.occupants == 0:
 			slots.append(PackedStringArray(["Inside now: 9999 · Closed (interim)", "Inside now: 9999 · Open (interim)"]))

@@ -42,8 +42,10 @@ stage() { # stage <dir-name> <platform-build-dir> <readme-template>
   install -m 0755 tools/package/play-test-profile.sh "$d/play-test-profile.sh"
   install -m 0755 tools/package/bench-this-pc.sh "$d/bench-this-pc.sh"
   install -m 0755 tools/package/install-desktop-entry.sh "$d/install-desktop-entry.sh"
+  install -m 0755 tools/package/backup-my-saves.sh "$d/backup-my-saves.sh"
+  install -m 0755 tools/package/copy-saves-to-test-profile.sh "$d/copy-saves-to-test-profile.sh"
   install -m 0644 packaging/rbsb-tower.svg "$d/rbsb-tower.svg"
-  (cd "$d" && sha256sum RBSB-Tower.* bench-this-pc.sh install-desktop-entry.sh play-test-profile.sh rbsb-tower.svg \
+  (cd "$d" && sha256sum RBSB-Tower.* backup-my-saves.sh bench-this-pc.sh copy-saves-to-test-profile.sh install-desktop-entry.sh play-test-profile.sh rbsb-tower.svg \
     README.txt TEST-NOTES.txt THIRD-PARTY-NOTICES.txt PCK-CONTENTS.txt CHANGELOG.md > SHA256SUMS.txt)
   find "$d" -exec touch -h -d "$STAMP" {} +
 }

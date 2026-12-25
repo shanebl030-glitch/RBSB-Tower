@@ -477,6 +477,26 @@ func _spawn_visitors(t: int) -> void:
 
 # --- keeping up with the tower ----------------------------------------------------------------
 
+## U4d: how many people are on stair flight `room_id` (climbing it) or crossing its bays (walking
+## or standing on either storey it joins) right now. A flight moves only when this is 0, so
+## nobody is ever left on a storey cell that stops existing.
+func people_on_flight(room_id: int) -> int:
+	var r := state.get_room(room_id)
+	if r == null:
+		return 0
+	var n := 0
+	for p: Person in people.values():
+		if p.state == Person.State.ON_STAIRS:
+			var leg := p.current_leg()
+			if leg != null and leg.link_id == room_id:
+				n += 1
+		elif p.state in [Person.State.WALKING, Person.State.WAITING] and r.spans_floor(p.floor):
+			var bay := p.x / TransportNetwork.X_UNITS_PER_BAY
+			if bay >= r.bay and bay < r.end_bay():
+				n += 1
+	return n
+
+
 ## Applies a pending tower change now (the sync the next tick would otherwise run), so a new or
 ## resized lift has its car and a new room its people straight away, even while paused.
 func ensure_synced() -> void:
@@ -514,6 +534,17 @@ func sync() -> void:
 			var leg := p.current_leg()
 			p.floor = leg.floor
 		_replan(p)
+	# Riders keep their ride, but the rest of their route may no longer fit (a floor they would
+	# walk was cut, a flight moved or went): they then re-plan when they get off (found in U4d).
+	var riders: Array[int] = []
+	for p: Person in people.values():
+		if p.state == Person.State.RIDING and p.leg_index + 1 < p.legs.size():
+			riders.append(p.id)
+	riders.sort()
+	for pid: int in riders:
+		var p: Person = people[pid]
+		if SimRestore.route_problem(self, p) != "":
+			p.legs.resize(p.leg_index + 1)
 	_visitor_day = -1 # replanned next tick (cafés may have changed)
 
 
@@ -1054,4 +1085,11 @@ func verify() -> PackedStringArray:
 			out.append("Person %d is counted in their room but stands at (%d, %d)." % [p.id, p.floor, p.x])
 		if p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS] and not network.is_walkable(p.floor, p.x):
 			out.append("Person %d stands on an unbuilt cell (%d, %d)." % [p.id, p.floor, p.x])
+		elif p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS, Person.State.RIDING] \
+				and state.layout_revision == _layout_seen:
+			# Every route must fit the tower as loading would check it (a pending change is
+			# applied, and routes re-planned, by the next tick's sync).
+			var bad := SimRestore.route_problem(self, p)
+			if bad != "":
+				out.append(bad)
 	return out

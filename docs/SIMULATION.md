@@ -72,9 +72,14 @@ Everything S4 draws (cars, doors, queues, walkers) comes from this state; nothin
   20:00. Some stay home that day.
 - **Visitors:** each café gets `guests_per_day` visitors arriving between 10:00 and 20:00.
   Each stays 20 to 40 minutes, then leaves.
-- **When the tower changes:**
+- **When the tower changes:** (`TowerSim.verify()` checks every route the way loading a save does,
+  so a running tower and its save always agree.)
   - people who are walking or waiting re-plan from where they are;
   - riders whose floor is no longer served get off at the next stop and re-plan;
+  - riders whose ride still works, but whose route after it no longer fits the tower (a floor they
+    would walk was cut, or a stair flight moved or went), finish the ride and re-plan when they get
+    off (U4d);
+  - a stair flight moves only while nobody is on it or crossing its bays (U4d);
   - people whose room was demolished leave the simulation;
   - passengers in a demolished shaft are placed on the floor the car was nearest and re-plan.
 

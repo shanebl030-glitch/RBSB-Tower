@@ -19,6 +19,8 @@ signal demolish_selected_pressed
 signal select_room_pressed(room_id: int)
 ## Inspector lift buttons: resize the selected shaft to span new_bottom over new_height storeys.
 signal lift_resize_pressed(room_id: int, new_bottom: int, new_height: int)
+## U4d: the stair-flight inspector's "Move this flight" button.
+signal move_flight_pressed(room_id: int)
 ## A time control was pressed (a SimClock.Speed value).
 signal speed_selected(speed: int)
 
@@ -74,6 +76,8 @@ var _live_sized_for: String = ""
 ## The links currently shown ([text, room id] pairs): an unchanged refresh keeps the buttons.
 var _link_specs: Array[Array] = []
 var _info_demolish: Button
+var _info_move_flight: Button
+var _move_flight_room: int = -1
 var _lift_row: GridContainer
 ## Under the lift buttons: why each refused change is refused, as visible text (U2).
 var _lift_reasons: Label
@@ -436,6 +440,14 @@ func _build_info_panel(parent: Control) -> void:
 	_lift_reasons.add_theme_color_override("font_color", UiTheme.NEGATIVE.lightened(0.2))
 	_lift_reasons.visible = false
 	col.add_child(_lift_reasons)
+	_info_move_flight = UiTheme.button("Move this flight")
+	_info_move_flight.name = "InfoMoveFlightButton"
+	_info_move_flight.focus_mode = Control.FOCUS_NONE
+	_info_move_flight.visible = false
+	_info_move_flight.pressed.connect(func() -> void:
+		if _move_flight_room != -1:
+			move_flight_pressed.emit(_move_flight_room))
+	col.add_child(_info_move_flight)
 	col.add_child(_info_demolish)
 
 
@@ -561,6 +573,8 @@ func show_info(title: String, body: String, demolish_button: bool) -> void:
 	_set_links([])
 	_lift_row.visible = false
 	_lift_reasons.visible = false
+	_info_move_flight.visible = false
+	_move_flight_room = -1
 	_info_live.visible = false
 	_info_live_box.visible = false
 	_live_sized_for = ""
@@ -722,12 +736,18 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 		_info_live.text = live
 	_info_demolish.disabled = not check.is_ok()
 	_info_demolish.text = "Demolish this lobby" if room.type_id == TowerState.LOBBY_TYPE \
-			else ("Demolish this room" if not t.is_transport() else "Demolish this %s" % t.display_name.to_lower())
+			else ("Demolish this room" if not t.is_transport() else ("Demolish these stairs" if t.is_stairs() else "Demolish this %s" % t.display_name.to_lower()))
 	if t.is_lift():
 		_show_lift_buttons(state, room)
 	else:
 		_lift_row.visible = false
 		_lift_reasons.visible = false
+	_move_flight_room = room.id if t.is_stairs() else -1
+	_info_move_flight.visible = t.is_stairs()
+	if t.is_stairs():
+		var label := "Move this flight (%s)" % Money.format(rules.stair_move_fee)
+		if _info_move_flight.text != label:
+			_info_move_flight.text = label
 
 
 ## Lift inspector: each button moves one end by one floor. It is enabled only when that change is

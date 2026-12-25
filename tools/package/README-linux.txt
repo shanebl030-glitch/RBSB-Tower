@@ -11,6 +11,8 @@ What is in this folder
   RBSB-Tower.x86_64   the game (native Linux executable, Godot @ENGINE@)
   RBSB-Tower.pck      the game data; must stay next to the executable
   play-test-profile.sh   start the game with separate test saves/settings (see TEST-NOTES.txt)
+  backup-my-saves.sh     make a verified private backup of your saves first (see TEST-NOTES.txt)
+  copy-saves-to-test-profile.sh   copy (never move) your saves into ./test-profile to try them
   TEST-NOTES.txt      what to test, known limitations, packaged assets
   THIRD-PARTY-NOTICES.txt   engine and font licences (Godot MIT, Open Sans OFL 1.1, ...)
   PCK-CONTENTS.txt    every file inside RBSB-Tower.pck, as listed by the engine
@@ -47,7 +49,7 @@ Application menu entry (optional)
 Saves and settings
   ~/.local/share/RBSB-Tower/   (saves/ holds slot_N.rbsbsave and its .bak backup)
   ./play-test-profile.sh uses ./test-profile/RBSB-Tower/ in this folder instead.
-  Before trying a new build, copy that folder somewhere safe if you want to keep your saves.
+  Before trying a new build, run ./backup-my-saves.sh (a verified copy in ~/RBSB-Tower-backups).
 
 Roll back
   Delete the new folder and run the previous one. If a newer build changed a save you want to

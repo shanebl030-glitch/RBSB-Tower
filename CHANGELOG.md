@@ -31,6 +31,35 @@ released, and these entries describe work in progress.
 - **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
   (U4d).
 
+### U4d: move a stair flight (work in progress)
+- **Move this flight ($4,000):** a new button in the stair-flight inspector. The flight follows the
+  pointer along its own floors. The preview is green with the fee and the balance after, or red
+  with every conflict named and outlined:
+  - rooms, stairs or shafts in the way;
+  - missing support below;
+  - rooms resting on the flight where it stands;
+  - rooms that people can reach now but could not after the move;
+  - people on the flight.
+  A click moves it in one undoable step and charges $4,000 once. A refused click charges nothing
+  and keeps the move open. Esc, a right click or another tool cancels. Undo and redo reverse and
+  re-apply the place and the fee exactly.
+- **Only when the flight is clear:** if anyone is on the flight or crossing its bays, the move (and
+  its undo or redo) is refused with the count and "try again when the flight is clear". Nothing
+  waits to happen later.
+- **Reachability is compared with before:** no room that can be reached now may become
+  unreachable. Rooms already cut off do not block a move. The check uses the simulation's own
+  floors, landings and lobby entrances.
+- **Fixed (found while testing U4d):** someone riding a lift when the tower changed could keep a
+  plan to walk where a floor no longer was. A save made at that moment was refused on load, and the
+  walk crossed a missing cell. Such riders now re-plan when they get off. `verify()` now checks
+  every route as loading does, so the tests catch it.
+- Help: a "Move a stair flight" row. The fee is `economy.stair_move_fee` in the rules (4000).
+- The stair inspector now counts "On these stairs or crossing them", the same people the move
+  rule counts. Its demolish button reads "Demolish these stairs".
+- Known limitation: a fully stacked stair column cannot be moved in either order (the lower
+  flight holds up the upper one). Staggered flights can be moved one at a time.
+- QA scenario `u4d-move`: stills and a clip from the exported game, driven by the real pointer.
+
 ### U4c: acceptance evidence for lifts through rooms (work in progress)
 - **Measurement harness** (`tools/transport_measure.gd`, test tooling, not exported): observes the
   simulation without changing it (tested byte-for-byte) and reports completed and still-pending

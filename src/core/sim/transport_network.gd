@@ -186,6 +186,39 @@ static func walk_ticks(x0: int, x1: int) -> int:
 	return (absi(x1 - x0) + WALK_UNITS_PER_TICK - 1) / WALK_UNITS_PER_TICK
 
 
+## U4d: the floor segments someone can reach from a lobby entrance (walking, climbing and
+## riding; every link here works both ways). A point is reachable exactly when find_route from
+## the lobby points to it would find a route.
+func reachable_segments() -> Dictionary[int, bool]:
+	var reached: Dictionary[int, bool] = {}
+	var seen := PackedByteArray()
+	seen.resize(_stops.size())
+	var queue: Array[int] = []
+	for p: Vector2i in lobby_points:
+		var seg := segment_of(p.x, p.y)
+		if seg < 0 or reached.has(seg):
+			continue
+		reached[seg] = true
+		for idx: int in _stops_in_segment.get(seg, PackedInt32Array()):
+			if seen[idx] == 0:
+				seen[idx] = 1
+				queue.append(idx)
+	var head := 0
+	while head < queue.size():
+		var u := queue[head]
+		head += 1
+		for e: Array in _edges[u]:
+			var v: int = e[0]
+			if seen[v] != 0:
+				continue
+			seen[v] = 1
+			queue.append(v)
+			var seg := segment_of(_stops[v].floor, _stops[v].x)
+			if seg >= 0:
+				reached[seg] = true
+	return reached
+
+
 ## Cheapest route from any of `sources` to any of `targets` (points as Vector2i(floor, x)).
 ## Returns null when no target is reachable. Results are cached until the network is rebuilt.
 func find_route(sources: Array[Vector2i], targets: Array[Vector2i]) -> Route:

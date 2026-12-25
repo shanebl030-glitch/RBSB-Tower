@@ -8,7 +8,8 @@
 	"lift_min_gap_bays": 3,
 	"economy": {
 		"starting_balance": 2000000,
-		"demolition_refund_percent": 50
+		"demolition_refund_percent": 50,
+		"stair_move_fee": 4000
 	},
 	"rooms": [
 		{

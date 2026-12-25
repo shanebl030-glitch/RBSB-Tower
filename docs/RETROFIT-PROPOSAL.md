@@ -620,6 +620,69 @@ engine with `--main-pack`:
 
 **Not yet done:**
 - the owner-hardware zoom run (`tools/zoom_compare.sh`);
-- U4d (moving a stair flight);
 - T1.
+
+## 17. U4d results: moving a stair flight (work in progress; for James's review)
+
+### 17.1 What the player does
+Select a flight, press **Move this flight ($4,000)** in the inspector, then move the pointer
+along the same two floors. The preview is green with the fee and the balance after, or red with
+every conflict at once (overlap with names, unsupported bays, rooms resting on the old place,
+rooms that would be cut off, and the number of people on or crossing the flight). A click on a
+green place moves it; a click on a red place keeps the move open and charges nothing. Esc, a
+right click or choosing another tool cancels ("Nothing was charged."). The Help table has a row.
+
+### 17.2 Rules as built
+- **One charge, on success only.** `stair_move_fee` is in `data/game_rules.json` (4,000).
+  One history entry; undo refunds exactly that amount and puts the flight back; redo charges it
+  again. The flight keeps its id and storeys.
+- **Reachability compared with now.** `TowerState.cut_off_by()` works on a copy of the layout
+  and compares the transport network's reachable segments before and after, using each room's
+  arrival point. Rooms already unreachable never block a move.
+- **The flight must be clear.** Counted by the simulation (`people_on_flight`): people on the
+  stairs leg, plus people walking or waiting on a floor the flight spans inside its bays. While
+  paused nobody moves, so it stays refused. Undo and redo are guarded the same way. There is no
+  deferred move.
+- **Support.** The new place must stand on built bays, and nothing may rest on the old place
+  (a room or another flight above).
+
+### 17.3 Bug found and fixed on the way
+Moving a flight showed that **riders kept their old post-ride route after any layout change**:
+a person already in a lift car still planned to walk over the old stairs after getting out, and
+a save made at that moment failed to load ("route walks where there is no floor"). The same
+stale route can come from any change that removes floor a rider planned to walk on, such as
+demolishing stairs. That is inferred from the code, not separately tested. The simulation now cuts such a
+rider's route at the ride so they re-plan when they get out, and `verify()` checks routes the
+same way loading does. Test: `test_u4d_flight_live::test_a_rider_heading_for_the_moved_flight_replans_and_the_save_loads`
+(red before the fix).
+
+### 17.4 Tests
+- `tests/unit/test_u4d_stair_move.gd`: 15 tests. They cover the fee, refusals that change
+  nothing, cut-off naming, all conflicts together, support, insufficient funds, exact
+  undo/redo, a refused undo, a staggered multi-flight column, and a save round trip.
+- `tests/unit/test_u4d_flight_live.gd`: 6 tests. They cover the people count, busy refusal
+  while running and paused, a move mid-rush with `verify()` every tick for 2,400 ticks
+  (nobody lost, nobody abandoned), guarded undo/redo, determinism, save and load continuation,
+  and the rider fix.
+- `tests/integration/test_u4d_ui.gd`: 6 tests with the real controller and HUD. They cover the
+  inspector button, green and red previews, click, refused click, cancel paths, a flight in use,
+  and Help.
+- Speed: on the 200-room `dense-stairs` fixture one reachability check takes about 15 ms
+  (software, container CPU). The preview caches it per bay and per layout revision.
+
+### 17.5 Evidence
+QA scenario `u4d-move` (exported build, real pointer): a shaft blocked by two staggered flights;
+the inspector; red previews (offices in the way, would cut off four offices, one person on the
+flight); green with the fee; the move; the second flight moved; the shaft built in the freed
+column; people using the moved flight at 1×, with `verify()` clean.
+
+### 17.6 Known limitations
+- **A fully stacked stair column cannot be moved by this tool, in either order.** The lower
+  flight holds up the one above, and moving the upper one first leaves it unsupported. Staggered
+  flights (as in the evidence) can be moved one at a time. Freeing a stacked column still means
+  demolishing and rebuilding.
+- A move is only along the same floors; changing a flight's floors is still demolish and rebuild.
+- Route choice is still load-blind (T1). After a move people re-plan by distance, so a moved
+  flight may get busier or quieter than expected.
+- Evidence uses the software renderer on a synthetic tower; it is not a GPU measurement.
 

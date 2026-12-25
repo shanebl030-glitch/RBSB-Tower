@@ -77,6 +77,10 @@ const NO_DRAG := -(1 << 30)
 var _lift_anchor_floor: int = NO_DRAG
 var _lift_anchor_bay: int = 0
 var _main_menu: Dialogs.MainMenu = null
+## U4d: the stair flight being moved (-1 = none). While set, the pointer previews its new place.
+var moving_flight_id: int = -1
+var _flight_check_key: Array = []
+var _flight_check: ActionResult = null
 
 
 func _ready() -> void:
@@ -205,6 +209,7 @@ func _connect_hud() -> void:
 			demolish_room(selected_room_id))
 	hud.lift_resize_pressed.connect(func(room_id: int, new_bottom: int, new_height: int) -> void:
 		resize_lift(room_id, new_bottom, new_height))
+	hud.move_flight_pressed.connect(begin_flight_move)
 	hud.speed_selected.connect(func(s: int) -> void: set_speed(s as SimClock.Speed))
 
 
@@ -269,6 +274,9 @@ func _bind_state(p_state: TowerState, playing: bool, p_sim: TowerSim = null) -> 
 		sim.day_closed.connect(_on_day_closed)
 		sim.tenants_left.connect(_on_tenants_left)
 	view.bind_sim(sim)
+	# U4d: a flight moves (or a move is undone or redone) only while nobody is on it.
+	history.flight_guard = sim.people_on_flight if sim != null else Callable()
+	moving_flight_id = -1
 	if playing:
 		state.changed.connect(_on_state_changed)
 
@@ -382,6 +390,8 @@ func set_tool(tool_id: String) -> void:
 	view.preview.hide_preview()
 	_lift_anchor_floor = NO_DRAG
 	_cancel_shaft_drag("")
+	if moving_flight_id != -1:
+		cancel_flight_move()
 	if tool_id != Hud.TOOL_SELECT:
 		view.shaft_handles.hide_handles()
 
@@ -406,6 +416,98 @@ func resize_lift(room_id: int, new_bottom: int, new_height: int) -> ActionResult
 	if result.is_ok() and selected_room_id == room_id:
 		_show_selected_info()
 	return result
+
+
+# --- U4d: moving a stair flight ------------------------------------------------------------------
+
+## Starts moving the flight: the pointer previews its new place on the same floors until a click
+## moves it, or Esc, a right click or another tool cancels (nothing is charged until then).
+func begin_flight_move(room_id: int) -> void:
+	var room := state.get_room(room_id) if state != null else null
+	if room == null or not rules.get_type(room.type_id).is_stairs():
+		return
+	if current_tool != Hud.TOOL_SELECT:
+		set_tool(Hud.TOOL_SELECT)
+	moving_flight_id = room_id
+	selected_room_id = room_id
+	_flight_check_key = []
+	view.shaft_handles.hide_handles()
+	hud.toast("Move the flight: click a new place on floors %s–%s (%s). Esc cancels." % [
+			Floors.label(room.floor_index), Floors.label(room.top_floor()), Money.format(rules.stair_move_fee)], ToastStack.Kind.INFO)
+
+
+func cancel_flight_move(message: String = "Moving the flight cancelled. Nothing was charged.") -> void:
+	if moving_flight_id == -1:
+		return
+	moving_flight_id = -1
+	_flight_check_key = []
+	view.preview.hide_preview()
+	hud.hide_cursor_tip()
+	if message != "":
+		hud.toast(message, ToastStack.Kind.INFO)
+
+
+func is_moving_flight() -> bool:
+	return moving_flight_id != -1
+
+
+## The left bay a 2-bay flight would start at under the pointer.
+func flight_bay_at(world_pos: Vector2) -> int:
+	var room := state.get_room(moving_flight_id)
+	return WorldGrid.placement_bay(world_pos, room.width if room != null else 2)
+
+
+## Moves the flight through the history (undoable). A refusal keeps the move open so another
+## place can be tried; success ends it and keeps the flight selected.
+func move_flight(room_id: int, new_bay: int) -> ActionResult:
+	var result := history.move_stairs(state, room_id, new_bay)
+	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
+	if result.is_ok():
+		moving_flight_id = -1
+		_flight_check_key = []
+		view.preview.hide_preview()
+		selected_room_id = room_id
+		_show_selected_info()
+	return result
+
+
+func _preview_flight_move(screen_pos: Vector2, world_pos: Vector2) -> void:
+	var room := state.get_room(moving_flight_id)
+	if room == null:
+		cancel_flight_move("")
+		return
+	var bay := flight_bay_at(world_pos)
+	var key := [moving_flight_id, bay, state.revision]
+	if key != _flight_check_key:
+		_flight_check_key = key
+		_flight_check = state.check_move_stairs(moving_flight_id, bay) if bay != room.bay else null
+	var busy := sim.people_on_flight(moving_flight_id) if sim != null else 0
+	var t := rules.get_type(room.type_id)
+	var fee := rules.stair_move_fee
+	var in_way: Array[Rect2] = []
+	var ok := _flight_check != null and _flight_check.is_ok() and busy == 0
+	var lines: PackedStringArray = []
+	if _flight_check == null:
+		lines.append("The flight stands here now. Move the pointer to a new place on floors %s–%s." % [
+				Floors.label(room.floor_index), Floors.label(room.top_floor())])
+	else:
+		for r: RoomInstance in _flight_check.blockers:
+			in_way.append(WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height))
+		for r: RoomInstance in _flight_check.rooms:
+			in_way.append(WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height))
+		lines.append("Move %s to bays %d–%d (floors %s–%s)  %s" % [t.display_name, bay, bay + room.width - 1,
+				Floors.label(room.floor_index), Floors.label(room.top_floor()), Money.format(-fee)])
+		if not _flight_check.is_ok():
+			lines.append(_flight_check.message)
+		elif busy == 0:
+			lines.append("Balance after: %s" % Money.format(state.balance - fee))
+			lines.append("Everyone who can reach a room now still can; routes re-plan.")
+		else:
+			lines.append("This place is fine, but nothing moves while the flight is in use.")
+	if busy > 0:
+		lines.append("%d %s on or crossing the stairs: try again when the flight is clear." % [busy, "person is" if busy == 1 else "people are"])
+	view.preview.show_build(room.type_id, bay, room.floor_index, room.width, ok, room.height, in_way)
+	hud.show_cursor_tip(screen_pos, "\n".join(lines), ok)
 
 
 ## The lift span chosen by dragging from `anchor_floor` to `current_floor`: Vector2i(bottom, height).
@@ -720,7 +822,9 @@ func _handle_mouse_button(mb: InputEventMouseButton) -> void:
 			_right_press_pos = mb.position
 		else:
 			_right_down = false
-			if not _right_dragged:
+			if not _right_dragged and moving_flight_id != -1:
+				cancel_flight_move()
+			elif not _right_dragged:
 				set_tool(Hud.TOOL_SELECT)
 			_right_dragged = false
 		get_viewport().set_input_as_handled()
@@ -1105,6 +1209,9 @@ func is_dragging_lift() -> bool:
 ## With the lift tool this is a click without a drag: the shortest shaft from that floor up.
 func click_world(world_pos: Vector2) -> void:
 	var cell := WorldGrid.cell_at(world_pos)
+	if moving_flight_id != -1:
+		move_flight(moving_flight_id, flight_bay_at(world_pos))
+		return
 	if rules.has_type(current_tool):
 		var p := _placement_at(rules.get_type(current_tool), world_pos)
 		build_at(current_tool, p.x, p.y, p.z)
@@ -1134,7 +1241,9 @@ func _handle_key(event: InputEvent) -> void:
 	elif event.is_action_pressed("load_game", false, true):
 		open_load_dialog()
 	elif event.is_action_pressed("cancel"):
-		if _lift_anchor_floor != NO_DRAG:
+		if moving_flight_id != -1:
+			cancel_flight_move()
+		elif _lift_anchor_floor != NO_DRAG:
 			_lift_anchor_floor = NO_DRAG
 			hud.toast("Lift shaft placement cancelled.", ToastStack.Kind.INFO)
 		elif current_tool != Hud.TOOL_SELECT or selected_room_id != -1:
@@ -1225,6 +1334,9 @@ func _update_hover(screen_pos: Vector2) -> void:
 	if has_modal() or not vp.has_point(screen_pos) or hud.is_pointer_over_ui(screen_pos) or is_panning() or _space_down:
 		view.preview.hide_preview()
 		hud.hide_cursor_tip()
+		return
+	if moving_flight_id != -1:
+		_preview_flight_move(screen_pos, world_pos)
 		return
 	if rules.has_type(current_tool):
 		var t := rules.get_type(current_tool)

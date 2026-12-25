@@ -391,6 +391,13 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 	return p
 
 
+## The first problem with the person's route in the tower as it stands ("" when it fits): the
+## same test loading applies, so a running tower and its save always agree.
+static func route_problem(sim: TowerSim, p: Person) -> String:
+	var chain: Variant = _check_chain(sim, p)
+	return chain if chain is String else ""
+
+
 ## Follows the route from the person's position: each leg must start where the last ended and
 ## use landings that exist. (A route may end short of the goal; the person then re-plans.)
 static func _check_chain(sim: TowerSim, p: Person) -> Variant:

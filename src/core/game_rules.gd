@@ -27,6 +27,10 @@ var basement_floors: int = 0
 var schema: int = 0
 var starting_balance: int = 0
 var refund_percent: int = 0
+## U4d (decision R9): the fixed fee for moving one stair flight. Optional in the rules file
+## ("economy.stair_move_fee", default 4000), 0..MAX_MONEY.
+var stair_move_fee: int = DEFAULT_STAIR_MOVE_FEE
+const DEFAULT_STAIR_MOVE_FEE := 4000
 var _types: Dictionary[String, RoomType] = {}
 var _type_order: Array[String] = []
 
@@ -75,6 +79,7 @@ func parse_dict(data: Dictionary) -> void:
 	var economy: Dictionary = _read_dict(data, "economy")
 	starting_balance = _read_int(economy, "starting_balance", 0, MAX_MONEY)
 	refund_percent = _read_int(economy, "demolition_refund_percent", 0, 100)
+	stair_move_fee = _read_int(economy, "stair_move_fee", 0, MAX_MONEY) if economy.has("stair_move_fee") else DEFAULT_STAIR_MOVE_FEE
 	if not data.has("rooms") or typeof(data["rooms"]) != TYPE_ARRAY:
 		errors.append("'rooms' must be an array.")
 		return

@@ -331,6 +331,7 @@ class HelpDialog extends ModalDialog:
 				["Drag a lift's end handle", "Select tool: extend or shorten the shaft (preview first; Esc or right click cancels)"],
 				["Lift inside a lobby", "A shaft may stand in a lobby; keep 2 free bays as its entrance. Click the shaft to reach the lobby"],
 				["Lift through rooms", "Shafts may pass through cafés, offices and flats (they stay open), never through stairs; keep 3 clear bays between lifts"],
+				["Move a stair flight", "Select it, press Move this flight ($4,000), click a new place on its floors. Only when clear; nobody cut off"],
 				["X or Delete", "Demolish tool (a connected lobby is removed as a whole)"],
 				["Room lights", "On while someone is in; homes go dark while residents sleep. Cafés: interim hours 10:00–20:00"],
 				["Green glow on stairs", "Emergency exit signs: a separate safety lighting layer, always on"],
