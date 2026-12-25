@@ -60,7 +60,7 @@ Uninstall
   folder. To also remove saves and settings: delete ~/.local/share/RBSB-Tower/
 
 System report (for testing and bug reports)
-  In the game: Menu > About > System report (Copy to clipboard or Save to file). From a terminal:
+  In the game: Menu > About & Credits > System report (Copy to clipboard or Save to file). From a terminal:
     ./RBSB-Tower.x86_64 -- --system-report
   It lists the renderer, GPU and driver the game is using, OS, CPU, memory and display. It contains
   no user name or file paths and nothing is ever sent anywhere.

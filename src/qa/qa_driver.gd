@@ -138,6 +138,8 @@ func _run() -> void:
 			await _u4_movie()
 		"u4d-move":
 			await _u4d_move()
+		"credits":
+			await _credits()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -3240,6 +3242,68 @@ func _u4_movie() -> void:
 			"seconds": seg[4], "zoom": snappedf(float(seg[5]), 0.01), "max_overflow_shown": over_max})
 	_write_json("u4-movie%s.json" % _suffix(), {"segments": log, "first_segment_frame": first_frame,
 		"final_state_sha256": SaveCodec.encode(game.state, 1, game.sim).sha256_text()})
+
+# --- About & Credits (Issue #4) ---------------------------------------------------------------
+
+## Genuine screenshots of the About & Credits screen, opened with real clicks: from the main
+## menu, scrolled to the end when the window is small, the third-party notices, and from the
+## pause menu over a running tower. Run once per window size. Created By Shane BlackbuRn
+func _credits() -> void:
+	var checks := {}
+	var b := game.find_child("AboutButton", true, false) as Button
+	_expect(b != null and b.text == "About & Credits", "the main menu offers About & Credits")
+	if b == null:
+		return
+	_move(b.get_global_rect().get_center())
+	await _frames(4)
+	await _shot("credits-1-main-menu")
+	_click(b.get_global_rect().get_center())
+	await _frames(8)
+	var d := game.modal_host.find_child("AboutDialog", true, false) as ModalDialog
+	_expect(d != null, "About & Credits opens")
+	if d == null:
+		return
+	await _shot("credits-2-about-and-credits")
+	_layout_check("about-credits")
+	var body := d.find_child("CreditsBody", true, false) as ScrollContainer
+	var scrolls := body != null and body.get_v_scroll_bar().max_value > body.size.y + 1.0
+	checks["scrolls"] = scrolls
+	if scrolls:
+		body.ensure_control_visible(d.find_child("CreditLine", true, false) as Control)
+		await _frames(4)
+		await _shot("credits-3-scrolled-to-the-end")
+	var texts := PackedStringArray()
+	for l: Node in d.find_children("*", "Label", true, false):
+		texts.append((l as Label).text)
+	checks["texts"] = texts
+	_click((d.find_child("ThirdpartynoticesButton", true, false) as Button).get_global_rect().get_center())
+	await _frames(8)
+	_expect(game.modal_host.find_child("NoticesDialog", true, false) != null, "the notices open")
+	await _shot("credits-4-third-party-notices")
+	_key(KEY_ESCAPE)
+	await _frames(4)
+	_key(KEY_ESCAPE)
+	await _frames(4)
+	_expect(game.modal_host.find_child("AboutDialog", true, false) == null, "Esc closes both")
+	# From the pause menu over a running tower.
+	if await _new_game_paused() < 0:
+		return
+	game.build_at("lobby", 10, 0)
+	game.build_at("office", 10, 1)
+	game.run_ticks(9 * 3600)
+	var h := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	game.open_pause_menu()
+	await _frames(4)
+	var pb := game.modal_host.find_child("PauseMenu", true, false).find_child("AboutButton", true, false) as Button
+	_click(pb.get_global_rect().get_center())
+	await _frames(8)
+	await _shot("credits-5-from-the-pause-menu")
+	game.close_all_modals()
+	await _frames(4)
+	_expect(SaveCodec.encode(game.state, 1, game.sim).sha256_text() == h, "opening the credits changed nothing in the game")
+	_write_json("credits%s.json" % _suffix(), {"checks": checks,
+		"note": "Real clicks and keys. Software renderer under Xvfb."})
+
 
 # --- U4d: moving a stair flight ------------------------------------------------------------------
 

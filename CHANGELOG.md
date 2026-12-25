@@ -31,6 +31,23 @@ released, and these entries describe work in progress.
 - **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
   (U4d).
 
+### About & Credits (owner-approved, Issue #4; UI only)
+- **About & Credits** replaces About in the main and pause menus: "RBSB — Respect Between Solid
+  Brothers", the motto *Quality. Honesty. Integrity.*, and the credits, with roles exactly as
+  approved:
+  - Shane BlackbuRn: Creator & Creative Director;
+  - Claude (Anthropic): AI Development & Software Engineering;
+  - James (ChatGPT / OpenAI): AI Design, Quality Assurance & Technical Review;
+  - Godot Engine and third-party contributors.
+- It says who is the human author and which helpers are AI, and that naming Anthropic, OpenAI
+  and Godot is an acknowledgement, not an endorsement. "Created By Shane BlackbuRn" stays.
+- **Third-party notices** opens inside the game. The text is the same as the package's
+  THIRD-PARTY-NOTICES.txt; both now come from one place (`ThirdPartyNotices`). The text scrolls
+  on small windows, so Close is always on screen.
+- **Fixed (all dialogs):** Tab and Shift+Tab could move keyboard focus out of a dialog to the
+  menu underneath. Focus now wraps inside the top dialog.
+- Changes no simulation or save code. Tests: `test_credits` (6). QA scenario `credits`.
+
 ### U4d: move a stair flight (work in progress)
 - **Move this flight ($4,000):** a new button in the stair-flight inspector. The flight follows the
   pointer along its own floors. The preview is green with the fee and the balance after, or red

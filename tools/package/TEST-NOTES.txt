@@ -16,6 +16,8 @@ What is new since the P3.1 test build
         the shaft); 3 clear bays between lifts; older close pairs are kept ("grandfathered").
         Queues cap at the narrow gaps with a "+N" count.
   - U4d A stair flight can be moved along its floors for $4,000 (Select it, "Move this flight").
+  - About & Credits (Menu): RBSB - Respect Between Solid Brothers, the motto, and the credits
+        (owner-approved, Issue #4), with the third-party notices inside the game.
 
 BEFORE YOU START: protect the working build and your saves (do every step, in order)
   1. Quit the game.
@@ -67,7 +69,7 @@ Roll back / recover
 Launch details (Linux Mint 22.3 Cinnamon)
   On the RTX 4060 (NVIDIA PRIME offload, this run only):
     __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ./play-test-profile.sh
-  Menu > About > System report shows which GPU and driver the game actually used.
+  Menu > About & Credits > System report shows which GPU and driver the game actually used.
   Renderer: Compatibility (OpenGL 3.3), the game's only supported renderer.
 
 Gameplay checklist (note anything odd, with the in-game time)
@@ -82,6 +84,8 @@ Gameplay checklist (note anything odd, with the in-game time)
   [ ] Day and night: rooms light up with people inside, dark when empty; 02:00 is dark.
   [ ] Save, quit, start again, load: the same tower, people where they were.
   [ ] Zoom in and out, pan, resize the window, fullscreen (F11), UI scale.
+  [ ] Menu > About & Credits: wording, names and roles as you approved; Third-party notices
+      opens; Tab and Shift+Tab stay inside; Esc and Close return; nothing in the game changes.
   [ ] Note FPS (Settings > Show frame rate) zoomed in and out, on Intel Arc and on the RTX 4060.
   Optional short zoom measurement: see docs/HARDWARE-TESTING.md (tools/zoom_compare.sh). It
   records frame times only, on this computer; nothing is uploaded.

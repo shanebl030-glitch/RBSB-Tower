@@ -125,7 +125,7 @@ or the shorter version (20 s per measurement instead of 60 s):
 ## System report (0.2.0 S6)
 A plain-text summary of the renderer, GPU, driver, OS, CPU, memory and display the game is actually
 using. It is offline (never sent), and contains no user name, host name or file paths.
-- In the game: **Menu > About > System report**, then **Copy to clipboard** or **Save to file**
+- In the game: **Menu > About & Credits > System report**, then **Copy to clipboard** or **Save to file**
   (saved as `~/.local/share/RBSB-Tower/system-report.txt`).
 - From a terminal in the game folder: `./RBSB-Tower.x86_64 -- --system-report` prints it and quits.
 - `Hardware acceleration: NO - software rendering on the CPU` means Mesa llvmpipe or another
