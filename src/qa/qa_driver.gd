@@ -347,6 +347,20 @@ func _screenshots() -> void:
 	await _frames(10)
 	await _shot("10-controls")
 	_layout_check("controls")
+	# The last Help row must be reachable: scroll to the end with the mouse wheel over the rows
+	# and check it lies inside the visible scroll area in the rendered frame.
+	var help_rows := game.modal_host.find_child("HelpRows", true, false) as ScrollContainer
+	_expect(help_rows != null, "Help rows sit in a scroll area")
+	if help_rows != null:
+		var help_grid := help_rows.get_child(0) as Control
+		var help_last := help_grid.get_child(help_grid.get_child_count() - 1) as Control
+		for i in 40:
+			_wheel(help_rows.get_global_rect().get_center(), false)
+			await _frames(1)
+		await _frames(5)
+		_expect(help_rows.get_global_rect().grow(0.5).encloses(help_last.get_global_rect()),
+				"Last Help row visible after scrolling to the end (%s in %s, scroll %d)" % [help_last.get_global_rect(), help_rows.get_global_rect(), help_rows.scroll_vertical])
+		await _shot("10b-controls-scrolled-end")
 	game.close_all_modals()
 	await _frames(5)
 	# Hover hint on a tool button (drawn by HoverTip; must stay inside the window).

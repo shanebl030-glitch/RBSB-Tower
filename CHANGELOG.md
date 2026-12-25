@@ -26,7 +26,10 @@ released, and these entries describe work in progress.
   night; flat windows show the night; the street and frame darken and the street lamps come on.
 - **Help** gains rows for room lights and the safety layer, and its rows now scroll when they do
   not fit the window, so Close stays on screen at every size and UI scale (found by CI at
-  2560×1600).
+  2560×1600). After James's QA (8051410943): under Godot 4.8 the last row could not be scrolled
+  into view, because the grid reported its height with each fractional row truncated but laid
+  the rows out rounded up. Help rows now have whole-pixel heights, and the scroll range is grown
+  to the rows' real extent after every layout. Tested on 4.7.2 and 4.8, headless and rendered.
 - No simulation, behaviour or save change (format 8 unchanged; identical transfer hash, snapshot
   and save with or without lighting). Provisional artwork.
 

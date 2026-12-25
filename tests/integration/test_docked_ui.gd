@@ -579,6 +579,12 @@ func test_help_fits_the_window_at_every_size_and_scale() -> void:
 			check(rows != null, "%s: the rows sit in a scroll area" % label)
 			if rows != null:
 				var grid := rows.get_child(0) as Control
+				# The scroll range must cover where the rows really end, not only the grid's
+				# reported minimum (Godot 4.8 rounds row heights up when laying out, 4.7.2 down).
+				var extent := 0.0
+				for c: Control in grid.get_children():
+					extent = maxf(extent, c.position.y + c.size.y)
+				check(extent <= grid.size.y + 0.5, "%s: every row lies inside the scrolled content (%.2f in %.2f)" % [label, extent, grid.size.y])
 				var last := grid.get_child(grid.get_child_count() - 1) as Control
 				rows.ensure_control_visible(last)
 				await wait_frames(2)

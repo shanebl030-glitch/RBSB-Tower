@@ -346,6 +346,7 @@ class HelpDialog extends ModalDialog:
 			grid.add_child(UiTheme.label(pair[1], "DimLabel"))
 		add_button("Close", close, "PrimaryButton")
 		resized.connect(_fit_rows)
+		_grid.sort_children.connect(_cover_rows)
 		_fit_rows.call_deferred()
 
 	## Gives the rows their full height when it fits, else what the window leaves after the
@@ -353,9 +354,27 @@ class HelpDialog extends ModalDialog:
 	func _fit_rows() -> void:
 		if not is_inside_tree():
 			return
+		# Whole-pixel row heights: label heights are fractional (e.g. 20.875 px), and Godot's
+		# GridContainer sums them for its minimum size differently from how it lays them out
+		# (4.8 rounds each row up, 4.7.2 down), so the last row could end past the scroll range.
+		for c: Node in _grid.get_children():
+			var l := c as Control
+			l.custom_minimum_size.y = 0.0
+			l.custom_minimum_size.y = ceilf(l.get_minimum_size().y)
 		var want := _grid.get_combined_minimum_size()
 		var others := content.get_combined_minimum_size().y - _rows.get_combined_minimum_size().y
 		var pad := panel.get_theme_stylebox("panel").get_minimum_size().y
 		var avail := size.y - others - pad - 32.0
 		var bar := _rows.get_v_scroll_bar().get_combined_minimum_size().x
 		_rows.custom_minimum_size = Vector2(want.x + bar + 4.0, clampf(want.y, 80.0, maxf(80.0, avail)))
+
+	## After each layout pass: if the rows really end below the grid's size, grow the grid to that
+	## extent so the scroll range covers every row (a safety net for engine rounding).
+	func _cover_rows() -> void:
+		var extent := 0.0
+		for c: Node in _grid.get_children():
+			var ctl := c as Control
+			extent = maxf(extent, ctl.position.y + ctl.size.y)
+		if extent > _grid.size.y + 0.5:
+			_grid.custom_minimum_size.y = ceilf(extent)
+			_fit_rows.call_deferred()
