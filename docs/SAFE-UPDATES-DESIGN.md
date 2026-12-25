@@ -768,6 +768,17 @@ The bootstrap must not silently fall back to an older tower:
 Revision 3 restates every decision for his real setup. "Recommended" is Claude's recommendation;
 Shano decides. No decision here installs, moves, signs or publishes anything by itself.
 
+**Decided (26 Dec 2026): Shano accepted all nine recommendations** ("Accept all D1 to D9", in
+conversation, after James's review 8074288188). James's refinements are part of the decisions:
+- **D1 (B):** a prominent warning, and a separate verified backup kept **outside** `managed/` and
+  outside Downloads before anything is adopted.
+- **D4:** repointing happens only after Shano consents to the actual, verified switch.
+- **D5:** storage warnings are shown when backups grow large.
+- **D9:** valid only while the primitives it relies on are demonstrated (§14.3).
+
+The decisions approve the design direction. They do not authorise any key generation, signing,
+install, migration, shortcut change, online update, tag, merge or release.
+
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
 | D1 | Where the managed game lives | A: `~/.local/share/rbsb-tower-app/` with data in `~/.local/share/RBSB-Tower/`. B: `~/Downloads/RBSB-Tower/managed/` (app and data side by side, in the folder he already uses). | **B, as Shano prefers**, created fresh, refused if not empty, nothing existing moved, a do-not-delete note. A if he would rather keep Downloads free to tidy. |
@@ -813,6 +824,88 @@ synthetic fixtures, plus the existing rendering benchmark in software (clearly l
 evidence). No game change, no plot change. The results feed T1 and the large-tower stage A
 proposal (LARGE-TOWER-REQUIREMENTS.md).
 
+### 14.3 SU1 specifics (James 8074288188 (a)–(d))
+
+**(a) No circular first trust; key custody.**
+- Before Shano generates a real key, the exact signing tool (`rbsb-sign`) is verified
+  independently:
+  - James rebuilds it reproducibly from the reviewed commit and posts its SHA-256;
+  - Shano checks the downloaded tool against James's value, as in §5.5 step 2;
+  - only then does he run it.
+- Until that owner bootstrap, every key is a per-run CI or test key, created in a throwaway
+  folder and deleted at the end.
+- **Custody:**
+  - The private key is generated on Shano's machine into a folder only he can read (mode 0700,
+    key file 0600). It is never typed, pasted, uploaded or put in CI.
+  - `rbsb-sign` writes it **encrypted with a passphrase** that Shano chooses. Godot `Crypto`
+    has no passphrase-encrypted PEM writer, so the encryption method is an SU1 finding to settle
+    before the bootstrap; no unencrypted key is ever written to his disk without his choice.
+  - He keeps an encrypted offline backup on a USB stick, plus a written recovery note.
+  - Losing the key is handled by §5.6 (manual trust re-establishment), not by any online
+    service.
+
+**(b) Replay floor, staging and activation.** One persisted record per accepted release in
+`trust.json`: `{sequence, manifest_sha256, archive_sha256, key_id, state}` with `state` one of
+`staged`, `active`, `retired`, `cancelled`.
+- **Accepting a manifest for staging** raises the floor to its sequence and records it as
+  `staged`, in one journaled `trust-write`.
+- **Activation** accepts exactly that record: same sequence and **same digests**. Any other
+  manifest with an equal or lower sequence is refused, including one signed after a key
+  rotation.
+- **Cancelled or failed activation** marks the record `cancelled`. The floor never drops. The
+  same exact release (same digests) can be activated again; a different digest at that sequence
+  never can.
+- **Crash or retry:** recovery (§8.2) finds either the old trust state or the new one, never a
+  mixture. A `staged` record whose staging folder is gone is shown as "download again". The
+  same digests verify again.
+- Rotation records the new key with the sequence at which it starts. A manifest older than that
+  sequence must be signed by the key valid at its sequence.
+- Tests T6 and T7 cover each row.
+
+**(c) Path components and byte counts.**
+- Every path component, `top_dir` included, must match the name rule **and** must not be `.` or
+  `..`; an empty component (`//`) is refused. The rule is enforced on the manifest **and** on
+  every archive header, independently.
+- Byte counts are kept separate:
+  - `archive_bytes`: the `.tar.gz` file;
+  - `tar_bytes`: the exact decompressed tar stream, including headers, padding and the two
+    end blocks. This is the decompression bound;
+  - `payload_bytes`: the sum of the file sizes.
+
+  Each is checked exactly. Tests T2 and T3 include `.`, `..` and `a//b` in both places, and a
+  tar whose payload fits while its stream is larger.
+
+**(d) Vetted primitives, demonstrated.** `tools/su1/primitives_check.sh` (run in CI) shows the
+facts at the system-call level, on the CI runner and on Ubuntu 24.04 (the base of Mint 22, with
+the same coreutils 9.4 and util-linux 2.39.3 packages; **a real Mint 22 image has not been
+checked yet**):
+
+| Need | How | Shown |
+|---|---|---|
+| RSA-SHA256 verify and sign, SHA-256 | Godot `Crypto` / `HashingContext` (mbedTLS, bundled with the engine) | Cross-checked both ways with OpenSSL test vectors. A flipped bit and a changed message are rejected. |
+| Bounded gunzip | `PackedByteArray.decompress_dynamic(cap, GZIP)` | A 2 MB bomb over a 64 KiB cap gives nothing; under the cap, exactly 2 MB. |
+| Durability | coreutils `sync FILE DIR` | It issues `fsync` on the file and the folder. **Godot itself never calls fsync.** |
+| No-replace rename | coreutils `mv -n -T` | It uses `renameat2(RENAME_NOREPLACE)` and exits 1 on a collision, with no nesting for folders. **Godot's `DirAccess.rename` silently replaces.** |
+| Exclusive creation | `mkdir` (and `DirAccess.make_dir`, which fails if the folder exists) | `EEXIST` on an existing folder. |
+| Session lock | util-linux `flock -n` on an inherited fd | A second holder is refused. |
+| No-follow open | Not available in Godot | Mitigation: staging is a fresh 0700 folder; every entry is created by the updater's own reader (which never creates links); `find -type l` refuses links before reading. Same-user malware is outside the threat model (§3). |
+
+The updater therefore calls `sync` and `mv -n -T` and checks their exit status. These come with
+stock Mint, so no new runtime dependency is added. OpenSSL and strace are used **only** by this
+test in CI.
+
+### 14.4 Later clarifications (SU3–SU4), recorded now
+- **§4.1 against §9.1:** the game only writes a request and exits. The updater alone verifies,
+  stages and activates. The game's "Install from file" passes a path; it never stages anything
+  itself.
+- **Legacy health:** 6526a9b cannot write a health token. For the legacy build the health check
+  is "the process stays up for the timeout, or exits normally after the user quits". It is
+  marked as a weaker check in the UI, and data is verified afterwards as usual (§8.5).
+- **Ready versus accepted:** the token means the main menu is up and settings and the save folder
+  were read. It does **not** prove that a save loads. Save acceptance is checked separately,
+  before activation (§6.3, `--check-save` / `--save-info`), and Shano's own load is the final
+  acceptance.
+
 Nothing in this document authorises implementation, release, tag, merge, installation or an actual
 update.
 
@@ -839,3 +932,13 @@ update.
 | Launcher reporting must not trust an env `XDG_DATA_HOME` before `play-test-profile.sh`; explicit source and slot confirmation authoritative | §8.6, T18 |
 | Stage and checksum the replacement before setting aside; interruption and recovery; unique set-aside names; no reliance on a last path check | §8.6, T18 |
 | Concrete next gate and D1–D9 summary | §13, §14.1; scaling probes §14.2 |
+
+## 17. Revision 4 changes (Shano's decisions; James 8074288188)
+| Change | Where |
+|---|---|
+| D1–D9 recorded as decided, together with James's refinements; no action is authorised by the decisions alone | §13 |
+| First trust without circularity; key custody and recovery | §14.3 (a) |
+| Staged and active release records, with replay and retry rules | §14.3 (b) |
+| `.`, `..` and empty path components refused; tar stream bytes and payload bytes kept separate | §14.3 (c) |
+| Primitives demonstrated by `tools/su1/primitives_check.sh`, run in CI. Two findings: Godot never calls fsync, and `DirAccess.rename` replaces existing files | §14.3 (d) |
+| Request versus verify; legacy health check; ready versus accepted | §14.4 |

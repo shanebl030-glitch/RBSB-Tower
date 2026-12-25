@@ -31,6 +31,18 @@ released, and these entries describe work in progress.
 - **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
   (U4d).
 
+### Safe updates: decisions recorded; SU1 primitives check (tooling only)
+- Shano accepted D1–D9. `docs/SAFE-UPDATES-DESIGN.md` revision 4 answers James's SU1 points
+  (a)–(d).
+- New `tools/su1/primitives_check.sh` (run in CI) shows at the system-call level:
+  - no-replace rename, exclusive creation, fsync and locking work with stock coreutils and
+    util-linux;
+  - Godot `Crypto` verifies and makes RSA-SHA256 signatures, cross-checked with OpenSSL;
+  - bounded gunzip refuses a decompression bomb.
+- Two findings shape the updater: Godot never calls fsync, and `DirAccess.rename` silently
+  replaces existing files.
+- Test keys only. No game change, no real key, no install.
+
 ### About & Credits: motto line removed (owner request 8064023051)
 - The line "Quality. Honesty. Integrity." is no longer shown on the About & Credits screen, at
   Shano's request. "RBSB — Respect Between Solid Brothers", every name and role, the

@@ -174,6 +174,13 @@ jobs:
           rm -rf test-profile
           python3 "$GITHUB_WORKSPACE/tools/asset_inventory_check.py" --root "$GITHUB_WORKSPACE" --package .
 
+      - name: SU1 primitives check (coreutils, util-linux, Godot crypto; test keys only)
+        run: |
+          sudo apt-get install -y -qq strace > /dev/null
+          tools/su1/primitives_check.sh "$GITHUB_WORKSPACE/test-output/su1-primitives.txt"; code=$?
+          cat "$GITHUB_WORKSPACE/test-output/su1-primitives.txt"
+          exit $code
+
       - name: Packaged benchmark script against the real game (software rendering must be reported as FAIL)
         run: |
           sudo apt-get install -y -qq openbox > /dev/null
