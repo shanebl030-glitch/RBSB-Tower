@@ -13,6 +13,14 @@
 ##   idempotent, checks the hashes it expects, and is recorded as `undone`, so a kill during
 ##   recovery is recovered again.
 ## - **Commit present:** unfinished post-commit steps are redone.
+## - **Commit with clean-up:** the commit record lists the folders to remove after it, so a
+##   crash right after the commit still has its clean-up redone (James 8077064547 point 1).
+## - **Validated first:** before recovery acts at all, the whole log is read with every error
+##   checked, and the whole record sequence is validated. That covers the states, the order, the
+##   numbers, intent/done pairs with identical arguments, the step names, the exact argument
+##   schemas, and every path confined under the caller's roots (payloads under the journal
+##   folder). Anything unexpected stops recovery, changes nothing and keeps the evidence
+##   (`journal_corrupt`, `journal_unreadable`).
 ## - **Torn last line:** a crash in mid-append leaves a partial final line, which is ignored. Its
 ##   step had not started, because steps act only after their intent is synced.
 ## - **Damaged earlier line:** recovery stops, changes nothing, and keeps the log for inspection.
@@ -23,15 +31,22 @@ extends RefCounted
 const LOG := "journal.log"
 const MAX_RECORD := 65536
 
+const STEPS := ["trust-write", "stage-verified", "place-version", "move-dir", "remove-tree", "stage-copy",
+		"set-aside", "place"]
+
 var io: UpdaterIO
 var dir := ""
+var roots := PackedStringArray()
 var committed := false
 var _n := 0
+var _cleanup := PackedStringArray()
 
 
-func _init(p_io: UpdaterIO, p_dir: String) -> void:
+## `p_roots`: the folders every journaled path must lie strictly inside.
+func _init(p_io: UpdaterIO, p_dir: String, p_roots: PackedStringArray) -> void:
 	io = p_io
 	dir = p_dir
+	roots = p_roots
 
 
 func log_path() -> String:
@@ -97,8 +112,10 @@ func trust_write(path: String, bytes: PackedByteArray) -> Error:
 ## `committed` turns true as soon as the commit line is in the log: if only the sync after it
 ## fails, recovery will still find it and complete the transaction, so the caller must report it as
 ## committed.
-func commit() -> Error:
-	var line: String = CanonicalJson.encode({"args": {}, "n": 0, "state": "commit", "step": "commit"}).value
+## `cleanup`: folders to remove once committed (also redone by recovery after a crash).
+func commit(cleanup: PackedStringArray = PackedStringArray()) -> Error:
+	_cleanup = cleanup
+	var line: String = CanonicalJson.encode({"args": {"cleanup": Array(cleanup)}, "n": 0, "state": "commit", "step": "commit"}).value
 	var e := io.append(log_path(), line + "\n")
 	if e != OK:
 		return e
@@ -106,14 +123,28 @@ func commit() -> Error:
 	return io.sync([log_path(), dir])
 
 
-## Ends the transaction: payloads, then the log, are removed, and the folder is synced.
+## Ends the transaction: the commit's clean-up, payloads, then the log are removed, and the folder
+## is synced.
 func finish() -> Error:
-	var e := _clear_payloads()
+	var e := _run_cleanup(io, _cleanup)
+	if e == OK:
+		e = _clear_payloads()
 	if e == OK:
 		e = io.remove_file(log_path())
 	if e == OK:
 		e = io.sync([dir])
 	return e
+
+
+static func _run_cleanup(p_io: UpdaterIO, paths: PackedStringArray) -> Error:
+	for p: String in paths:
+		if UpdaterIO.exists_any(p):
+			var e := p_io.remove_tree(p)
+			if e == OK:
+				e = p_io.sync([p.get_base_dir()])
+			if e != OK:
+				return e
+	return OK
 
 
 func _clear_payloads() -> Error:
@@ -141,27 +172,34 @@ func _record(state: String, step: String, args: Dictionary, n: int = 0) -> Error
 
 
 ## Brings the journal folder to a consistent state. See the class comment.
-static func recover(io: UpdaterIO, p_dir: String) -> UpdaterResult:
-	var j := Journal.new(io, p_dir)
-	if io.remove_file(j.log_path() + ".new") != OK:
-		return _incomplete("could not remove an unfinished log rewrite")
+static func recover(io: UpdaterIO, p_dir: String, p_roots: PackedStringArray) -> UpdaterResult:
+	var j := Journal.new(io, p_dir, p_roots)
 	if not UpdaterIO.exists_any(j.log_path()):
+		if io.remove_file(j.log_path() + ".new") != OK:
+			return _incomplete("could not remove an unfinished log rewrite")
 		var c := j._clear_payloads()
 		return UpdaterResult.success(null, {"rolled_back": false}) if c == OK else _incomplete("could not clear old payloads")
-	if UpdaterIO.is_link(j.log_path()):
-		return UpdaterResult.failure("journal_corrupt", "The journal is a link; recovery stopped and changed nothing.")
-	var text := FileAccess.get_file_as_string(j.log_path())
+	var read := io.read_all(j.log_path())
+	if read.err != OK:
+		return UpdaterResult.failure("journal_unreadable",
+				"The update journal could not be read (%s). Recovery stopped, changed nothing and kept it; nothing will be started." % error_string(read.err))
+	var bytes: PackedByteArray = read.bytes
+	var text := bytes.get_string_from_ascii()
+	if text.to_ascii_buffer() != bytes:
+		return _corrupt("it is not plain text")
 	var lines := text.split("\n")
 	lines.remove_at(lines.size() - 1) # the part after the last newline: empty, or a torn record
 	var records: Array[Dictionary] = []
 	for line: String in lines:
 		var p := CanonicalJson.parse_strict(line.to_ascii_buffer(), MAX_RECORD)
-		var ok := p.ok and typeof(p.value) == TYPE_DICTIONARY and (p.value as Dictionary).size() == 4
-		for k: String in ["args", "n", "state", "step"]:
-			ok = ok and (p.value as Dictionary).has(k)
-		if not ok:
-			return UpdaterResult.failure("journal_corrupt", "The update journal is damaged; recovery stopped and changed nothing. It was kept for inspection.")
+		if not p.ok or typeof(p.value) != TYPE_DICTIONARY:
+			return _corrupt("a record is not canonical JSON")
 		records.append(p.value)
+	var problem := j._validate(records)
+	if problem != "":
+		return _corrupt(problem)
+	if io.remove_file(j.log_path() + ".new") != OK:
+		return _incomplete("could not remove an unfinished log rewrite")
 	if not text.ends_with("\n") and text != "":
 		# A torn last line (a crash in mid-append) must go before recovery appends anything:
 		# otherwise the next record would be glued onto it and look like a damaged middle record.
@@ -177,29 +215,27 @@ static func recover(io: UpdaterIO, p_dir: String) -> UpdaterResult:
 			e = io.sync([p_dir])
 		if e != OK:
 			return _incomplete("could not remove a torn journal record")
-	var commit_at := -1
-	var steps: Dictionary = {} # n -> {step, args, done, undone}
+	var commit_rec: Dictionary = {}
+	var steps: Dictionary = {} # n -> {step, args, done, undone, after_commit}
 	var order: Array[int] = []
-	for i in records.size():
-		var r := records[i]
+	for r: Dictionary in records:
 		match r.state:
 			"commit":
-				commit_at = i
+				commit_rec = r
 			"intent":
-				steps[r.n] = {"step": r.step, "args": r.args, "done": false, "undone": false, "after_commit": commit_at >= 0}
+				steps[r.n] = {"step": r.step, "args": r.args, "done": false, "undone": false, "after_commit": not commit_rec.is_empty()}
 				order.append(r.n)
 			"done":
-				if steps.has(r.n):
-					steps[r.n].done = true
+				steps[r.n].done = true
 			"undone":
-				if steps.has(r.n):
-					steps[r.n].undone = true
-	if commit_at >= 0:
+				steps[r.n].undone = true
+	if not commit_rec.is_empty():
 		for n: int in order:
 			var s: Dictionary = steps[n]
 			if s.after_commit and not s.done:
 				if JournalSteps.do_step(io, s.step, s.args) != OK:
 					return _incomplete("a clean-up step could not be completed")
+		j._cleanup = PackedStringArray(commit_rec.args.cleanup)
 		return UpdaterResult.success(null, {"rolled_back": false}) if j.finish() == OK else _incomplete("could not close the journal")
 	order.reverse()
 	for n: int in order:
@@ -211,6 +247,152 @@ static func recover(io: UpdaterIO, p_dir: String) -> UpdaterResult:
 		if j._record("undone", s.step, s.args, n) != OK:
 			return _incomplete("could not record the undo")
 	return UpdaterResult.success(null, {"rolled_back": true}) if j.finish() == OK else _incomplete("could not close the journal")
+
+
+static func _corrupt(why: String) -> UpdaterResult:
+	return UpdaterResult.failure("journal_corrupt",
+			"The update journal is damaged (%s). Recovery stopped, changed nothing and kept it for inspection; nothing will be started." % why)
+
+
+# --- validation ---------------------------------------------------------------------------
+
+## The whole record sequence, before recovery acts. Returns "" or what is wrong.
+func _validate(records: Array[Dictionary]) -> String:
+	if roots.is_empty():
+		return "no allowed folders were given"
+	for root: String in roots:
+		if not _clean_abs(root):
+			return "an allowed folder is not a clean absolute path"
+	var open_n := -1
+	var last_n := 0
+	var committed_seen := false
+	var undoing := false
+	var last_undone := 1 << 62
+	var intents: Dictionary = {}
+	for i in records.size():
+		var r := records[i]
+		if r.size() != 4 or not (r.has("args") and r.has("n") and r.has("state") and r.has("step")):
+			return "record %d does not have exactly args, n, state and step" % (i + 1)
+		if typeof(r.args) != TYPE_DICTIONARY or typeof(r.n) != TYPE_INT or typeof(r.state) != TYPE_STRING or typeof(r.step) != TYPE_STRING:
+			return "record %d has a field of the wrong type" % (i + 1)
+		if (i == 0) != (r.state == "begin"):
+			return "the journal must start with exactly one begin record"
+		match r.state:
+			"begin":
+				if r.n != 0 or not r.args.is_empty() or not _matches(r.step, "^[a-z-]{1,32}$"):
+					return "the begin record is malformed"
+			"intent":
+				if undoing or open_n != -1 or r.n <= last_n:
+					return "step %d starts out of order" % r.n
+				var bad := _check_args(r.step, r.args)
+				if bad != "":
+					return "step %d: %s" % [r.n, bad]
+				intents[r.n] = r
+				open_n = r.n
+				last_n = r.n
+			"done":
+				if undoing or r.n != open_n or not _same(intents[open_n], r):
+					return "a done record does not match the open step"
+				open_n = -1
+			"undone":
+				if committed_seen or not intents.has(r.n) or not _same(intents[r.n], r) or r.n >= last_undone:
+					return "an undone record is out of place"
+				undoing = true
+				last_undone = r.n
+				open_n = -1
+			"commit":
+				if undoing or committed_seen or open_n != -1 or r.n != 0 or r.step != "commit":
+					return "the commit record is out of place"
+				if r.args.size() != 1 or not r.args.has("cleanup") or typeof(r.args.cleanup) != TYPE_ARRAY:
+					return "the commit record's clean-up list is malformed"
+				for p: Variant in r.args.cleanup:
+					if not _inside(p):
+						return "a clean-up folder lies outside the allowed folders"
+				committed_seen = true
+			_:
+				return "record %d has an unknown state" % (i + 1)
+	return ""
+
+
+static func _same(a: Dictionary, b: Dictionary) -> bool:
+	return a.n == b.n and a.step == b.step and CanonicalJson.encode(a.args).value == CanonicalJson.encode(b.args).value
+
+
+static func _matches(v: Variant, pattern: String) -> bool:
+	return typeof(v) == TYPE_STRING and RegEx.create_from_string(pattern).search(v) != null
+
+
+static func _clean_abs(v: Variant) -> bool:
+	return typeof(v) == TYPE_STRING and (v as String).begins_with("/") and (v as String).length() <= 4096 \
+			and (v as String).simplify_path() == v and not (v as String).contains("/..") and not (v as String).contains("/./") \
+			and not (v as String).ends_with("/.") and (v as String) != "/"
+
+
+## Strictly inside one of the roots.
+func _inside(v: Variant) -> bool:
+	if not _clean_abs(v):
+		return false
+	for root: String in roots:
+		if (v as String).begins_with(root + "/"):
+			return true
+	return false
+
+
+func _payload(v: Variant, folder: bool) -> bool:
+	return _clean_abs(v) and (v as String).get_base_dir() == dir \
+			and _matches((v as String).get_file(), "^payload-[0-9]{1,9}$" if folder else "^payload-[0-9]{1,9}\\.bin$")
+
+
+static func _sha(v: Variant, allow_empty := false) -> bool:
+	return (allow_empty and typeof(v) == TYPE_STRING and v == "") or _matches(v, "^[0-9a-f]{64}$")
+
+
+static func _mode(v: Variant) -> bool:
+	return typeof(v) == TYPE_INT and v >= 0 and v <= 511
+
+
+## The exact argument schema of each step.
+func _check_args(step: String, a: Dictionary) -> String:
+	var keys := {
+		"trust-write": ["new_sha", "old_sha", "path", "payload"],
+		"stage-verified": ["archive", "manifest", "name", "parent"],
+		"place-version": ["from", "manifest", "to"],
+		"move-dir": ["from", "mode", "to"],
+		"remove-tree": ["path"],
+		"stage-copy": ["files", "payload", "staging"],
+		"set-aside": ["aside", "dest", "mode"],
+		"place": ["dest", "files", "staging"],
+	}
+	if not keys.has(step):
+		return "unknown step"
+	var want: Array = keys[step]
+	var have := a.keys()
+	have.sort()
+	if have != want:
+		return "unexpected or missing arguments"
+	var ok := true
+	match step:
+		"trust-write":
+			ok = _sha(a.new_sha) and _sha(a.old_sha, true) and _inside(a.path) and _payload(a.payload, false)
+		"stage-verified":
+			ok = _clean_abs(a.archive) and _payload(a.manifest, false) and _matches(a.name, "^staging-[0-9a-f]{16}$") and _inside(a.parent)
+		"place-version":
+			ok = _inside(a.from) and _payload(a.manifest, false) and _inside(a.to)
+		"move-dir":
+			ok = _inside(a.from) and _inside(a.to) and _mode(a.mode)
+		"remove-tree":
+			ok = _inside(a.path)
+		"stage-copy", "place":
+			ok = typeof(a.files) == TYPE_DICTIONARY and _inside(a.get("staging"))
+			if step == "stage-copy":
+				ok = ok and _payload(a.payload, true)
+			else:
+				ok = ok and _inside(a.dest)
+			for n: Variant in (a.files as Dictionary).keys() if typeof(a.files) == TYPE_DICTIONARY else []:
+				ok = ok and UpdateManifest.is_name(n, 96) and _sha(a.files[n])
+		"set-aside":
+			ok = _inside(a.aside) and _inside(a.dest) and _mode(a.mode)
+	return "" if ok else "an argument is malformed or lies outside the allowed folders"
 
 
 static func _incomplete(why: String) -> UpdaterResult:

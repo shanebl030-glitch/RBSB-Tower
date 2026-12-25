@@ -21,14 +21,14 @@ static func do_step(io: UpdaterIO, step: String, a: Dictionary) -> Error:
 		"place-version":
 			return _place_version(io, a)
 		"move-dir":
-			return _move_dir(io, a.from, a.to)
+			return _move_dir(io, a.from, a.to, a.mode)
 		"remove-tree":
 			var e := io.remove_tree(a.path)
 			return e if e != OK else io.sync([(a.path as String).get_base_dir()])
 		"stage-copy":
 			return _stage_copy(io, a)
 		"set-aside":
-			var e := _move_dir(io, a.dest, a.aside)
+			var e := _move_dir(io, a.dest, a.aside, a.mode)
 			if e == ERR_ALREADY_EXISTS:
 				_fail("set_aside_exists", "The set-aside name is already taken; nothing was overwritten.")
 			return e
@@ -45,18 +45,18 @@ static func undo_step(io: UpdaterIO, step: String, a: Dictionary) -> Error:
 			var e := io.remove_tree(a.parent.path_join(a.name))
 			return e if e != OK else io.sync([a.parent])
 		"place-version":
-			return _unmove_dir(io, a.from, a.to, func() -> bool: return UstarReader.verify_staged(a.to, _manifest(a.manifest)).ok)
+			return _unmove_dir(io, a.from, a.to, func() -> bool: return UstarReader.verify_staged(a.to, _manifest(a.manifest), false).ok, 320)
 		"move-dir":
-			return _unmove_dir(io, a.from, a.to, func() -> bool: return true)
+			return _unmove_dir(io, a.from, a.to, func() -> bool: return true, a.mode)
 		"remove-tree":
 			return OK # only ever run after commit
 		"stage-copy":
 			var e := io.remove_tree(a.staging)
 			return e if e != OK else io.sync([(a.staging as String).get_base_dir()])
 		"set-aside":
-			return _unmove_dir(io, a.dest, a.aside, func() -> bool: return true)
+			return _unmove_dir(io, a.dest, a.aside, func() -> bool: return true, a.mode)
 		"place":
-			return _unmove_dir(io, a.staging, a.dest, func() -> bool: return matches(a.dest, a.files))
+			return _unmove_dir(io, a.staging, a.dest, func() -> bool: return matches(a.dest, a.files), 448)
 	return ERR_INVALID_PARAMETER
 
 
@@ -157,15 +157,15 @@ static func _stage_verified(io: UpdaterIO, a: Dictionary) -> Error:
 static func _place_version(io: UpdaterIO, a: Dictionary) -> Error:
 	var m := _manifest(a.manifest)
 	if UpdaterIO.exists_any(a.to):
-		if UstarReader.verify_staged(a.to, m).ok:
+		if UstarReader.verify_staged(a.to, m, false).ok:
 			return _seal(io, a.to)
 		return _fail("staged_files_changed", "A version folder of that name exists and does not verify.")
-	if not UstarReader.verify_staged(a.from, m).ok:
+	if not UstarReader.verify_staged(a.from, m, false).ok:
 		return _fail("staged_files_changed", "The staged files changed before they were placed.")
-	var e := _move_dir(io, a.from, a.to)
+	var e := _move_dir(io, a.from, a.to, 320)
 	if e != OK:
 		return e
-	if not UstarReader.verify_staged(a.to, m).ok:
+	if not UstarReader.verify_staged(a.to, m, false).ok:
 		return _fail("staged_files_changed", "The placed version did not verify.")
 	return _seal(io, a.to)
 
@@ -180,30 +180,45 @@ static func _seal(io: UpdaterIO, folder: String) -> Error:
 
 
 ## Moves a folder with a no-replace rename and syncs both parents. Already moved = OK.
+## Moves a folder with a no-replace rename and syncs both parents, keeping its mode exactly.
 ## A folder moved to a different parent must be writable by its owner, because rename(2) updates
-## its `..` entry. Root skips that check, but a normal user does not. A read-only (0500) folder is
-## therefore made 0700 first, and the caller restores the read-only mode where it is placed.
-static func _move_dir(io: UpdaterIO, from: String, to: String) -> Error:
+## its `..` entry; root skips that check, but a normal user does not. A folder whose owner lacks
+## write (a 0500 version folder) is made 0700 for the move, and `mode` (recorded in the journal
+## before the step) is restored afterwards. User data with any other mode (0750, for example) is
+## moved without being touched (James 8077064547 point 3). Already moved: only the mode is made
+## right.
+static func _move_dir(io: UpdaterIO, from: String, to: String, mode: int) -> Error:
 	if not UpdaterIO.exists_any(from) and UpdaterIO.exists_any(to):
-		return OK
-	if DirAccess.dir_exists_absolute(from) and not UpdaterIO.is_link(from) and FileAccess.get_unix_permissions(from) != 448:
+		return _restore_mode(io, to, mode)
+	if DirAccess.dir_exists_absolute(from) and not UpdaterIO.is_link(from) and (FileAccess.get_unix_permissions(from) & 128) == 0:
 		var c := io.chmod(from, 448)
 		if c != OK:
 			return c
 	var e := io.rename_noreplace(from, to)
 	if e != OK:
 		return e
-	return io.sync([from.get_base_dir(), to.get_base_dir()])
+	e = io.sync([from.get_base_dir(), to.get_base_dir()])
+	if e != OK:
+		return e
+	return _restore_mode(io, to, mode)
+
+
+static func _restore_mode(io: UpdaterIO, folder: String, mode: int) -> Error:
+	if UpdaterIO.is_link(folder) or not DirAccess.dir_exists_absolute(folder) or FileAccess.get_unix_permissions(folder) == mode:
+		return OK
+	var e := io.chmod(folder, mode)
+	return e if e != OK else io.sync([folder, folder.get_base_dir()])
 
 
 ## Undoes a move from `from` to `to`: moves it back only when it is at `to`, `from` is free and
-## `ours` confirms the content; otherwise there is nothing of ours to move.
-static func _unmove_dir(io: UpdaterIO, from: String, to: String, ours: Callable) -> Error:
+## `ours` confirms the content; otherwise there is nothing of ours to move. Either way the folder
+## at `from` ends with its recorded mode (a kill may have come between a chmod and the rename).
+static func _unmove_dir(io: UpdaterIO, from: String, to: String, ours: Callable, mode: int) -> Error:
 	if UpdaterIO.exists_any(to) and not UpdaterIO.exists_any(from):
 		if not ours.call():
 			return _fail("unexpected_state", "A folder changed outside the updater; recovery stopped.")
-		return _move_dir(io, to, from)
-	return OK
+		return _move_dir(io, to, from, mode)
+	return _restore_mode(io, from, mode)
 
 
 # --- §8.6 replace: stage, set aside, place ---------------------------------------------------
@@ -255,7 +270,7 @@ static func _place(io: UpdaterIO, a: Dictionary) -> Error:
 		return OK
 	if not matches(a.staging, a.files):
 		return _fail("unexpected_state", "The staged copy changed before it was placed.")
-	var e := _move_dir(io, a.staging, a.dest)
+	var e := _move_dir(io, a.staging, a.dest, 448)
 	if e != OK:
 		return e
 	return OK if matches(a.dest, a.files) else _fail("unexpected_state", "The placed files did not verify.")

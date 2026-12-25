@@ -27,7 +27,7 @@ static func create_root(root: String, trust_bytes: PackedByteArray) -> UpdaterRe
 
 
 static func recover(io: UpdaterIO, root: String) -> UpdaterResult:
-	return Journal.recover(io, root.path_join(JOURNAL))
+	return Journal.recover(io, root.path_join(JOURNAL), PackedStringArray([root]))
 
 
 static func version_dir(root: String, sequence: int, manifest_sha256: String) -> String:
@@ -66,7 +66,7 @@ static func stage_release(io: UpdaterIO, root: String, manifest_bytes: PackedByt
 			return UpdaterResult.success(vdir, acc.info)
 		return UpdaterResult.failure("staged_files_changed",
 				"The staged copy of this release no longer matches its signed description. Cancel it and stage it again.")
-	var j := Journal.new(io, root.path_join(JOURNAL))
+	var j := Journal.new(io, root.path_join(JOURNAL), PackedStringArray([root]))
 	var name := "staging-" + Crypto.new().generate_random_bytes(8).hex_encode()
 	var e := j.begin("stage")
 	var mp := j.payload(manifest_bytes) if e == OK else ""
@@ -103,16 +103,16 @@ static func cancel_release(io: UpdaterIO, root: String, sequence: int, manifest_
 		return c
 	var vdir := version_dir(root, sequence, manifest_sha256)
 	var gone := root.path_join(STAGING).path_join("cancelled-" + Crypto.new().generate_random_bytes(8).hex_encode())
-	var j := Journal.new(io, root.path_join(JOURNAL))
+	var j := Journal.new(io, root.path_join(JOURNAL), PackedStringArray([root]))
 	var e := j.begin("cancel")
 	if e == OK:
 		e = j.trust_write(root.path_join(TRUST), next.to_bytes())
 	if e == OK and UpdaterIO.exists_any(vdir):
-		e = j.run("move-dir", {"from": vdir, "to": gone})
+		e = j.run("move-dir", {"from": vdir, "mode": FileAccess.get_unix_permissions(vdir), "to": gone})
+	# The clean-up is part of the commit record, so recovery removes the folder even after a crash
+	# right after the commit (James 8077064547 point 1).
 	if e == OK:
-		e = j.commit()
-	if e == OK and UpdaterIO.exists_any(gone):
-		e = j.run("remove-tree", {"path": gone})
+		e = j.commit(PackedStringArray([gone]))
 	if e == OK:
 		e = j.finish()
 	if e != OK:
@@ -127,13 +127,19 @@ static func cancel_release(io: UpdaterIO, root: String, sequence: int, manifest_
 ## Journaled in `journal_dir`.
 static func replace_folder(io: UpdaterIO, journal_dir: String, dest: String, files: Dictionary, aside_parent: String,
 		aside_name: String = "") -> UpdaterResult:
-	var rec := Journal.recover(io, journal_dir)
+	var roots := PackedStringArray([dest.get_base_dir(), aside_parent])
+	var rec := Journal.recover(io, journal_dir, roots)
 	if not rec.ok:
 		return rec
 	if UpdaterIO.is_link(dest) or FileAccess.file_exists(dest):
 		return UpdaterResult.failure("bad_destination", "The destination is a file or a link, not a folder; nothing was changed.")
 	if UpdaterIO.is_link(aside_parent) or not DirAccess.dir_exists_absolute(aside_parent):
 		return UpdaterResult.failure("bad_destination", "The set-aside folder is missing or a link.")
+	# Set-aside and placing are renames, so the destination's folder and the set-aside folder must
+	# be on one filesystem: never a copy-and-delete (James 8077064547 point 3).
+	if io.device_of(dest.get_base_dir()) == "" or io.device_of(dest.get_base_dir()) != io.device_of(aside_parent):
+		return UpdaterResult.failure("different_filesystem",
+				"The set-aside folder is on a different filesystem from the destination; nothing was changed.")
 	var shas := {}
 	for n: String in files:
 		if not UpdateManifest.is_name(n, 96):
@@ -144,7 +150,7 @@ static func replace_folder(io: UpdaterIO, journal_dir: String, dest: String, fil
 	if UpdaterIO.exists_any(aside):
 		return UpdaterResult.failure("set_aside_exists", "The set-aside name is already taken; nothing was changed.")
 	var staging := dest.get_base_dir().path_join("rbsb-staging-" + Crypto.new().generate_random_bytes(8).hex_encode())
-	var j := Journal.new(io, journal_dir)
+	var j := Journal.new(io, journal_dir, roots)
 	var e := j.begin("replace")
 	var payload := j.payload_files(files) if e == OK else ""
 	if e == OK and payload == "":
@@ -152,7 +158,7 @@ static func replace_folder(io: UpdaterIO, journal_dir: String, dest: String, fil
 	if e == OK:
 		e = j.run("stage-copy", {"files": shas, "payload": payload, "staging": staging})
 	if e == OK and UpdaterIO.exists_any(dest):
-		e = j.run("set-aside", {"aside": aside, "dest": dest})
+		e = j.run("set-aside", {"aside": aside, "dest": dest, "mode": FileAccess.get_unix_permissions(dest)})
 	if e == OK:
 		e = j.run("place", {"dest": dest, "files": shas, "staging": staging})
 	if e == OK:
@@ -160,9 +166,27 @@ static func replace_folder(io: UpdaterIO, journal_dir: String, dest: String, fil
 	if e == OK:
 		e = j.finish()
 	if e != OK:
-		var r := _failed_dir(io, journal_dir, j, e, "The folder could not be replaced")
+		var r := _failed_dir(io, journal_dir, roots, j, e, "The folder could not be replaced")
 		return r
 	return UpdaterResult.success(aside if UpdaterIO.exists_any(aside) else "")
+
+
+## One journaled replacement of a trust file (used by the tests to drive the failure reporting).
+static func journaled_trust_write(io: UpdaterIO, jdir: String, roots: PackedStringArray, path: String, bytes: PackedByteArray) -> UpdaterResult:
+	var rec := Journal.recover(io, jdir, roots)
+	if not rec.ok:
+		return rec
+	var j := Journal.new(io, jdir, roots)
+	var e := j.begin("trust")
+	if e == OK:
+		e = j.trust_write(path, bytes)
+	if e == OK:
+		e = j.commit()
+	if e == OK:
+		e = j.finish()
+	if e != OK:
+		return _failed_dir(io, jdir, roots, j, e, "The trust file could not be written")
+	return UpdaterResult.success()
 
 
 static func _aside_name(parent: String) -> String:
@@ -172,17 +196,31 @@ static func _aside_name(parent: String) -> String:
 
 
 static func _failed(io: UpdaterIO, root: String, j: Journal, e: Error, what: String) -> UpdaterResult:
-	return _failed_dir(io, root.path_join(JOURNAL), j, e, what)
+	return _failed_dir(io, root.path_join(JOURNAL), PackedStringArray([root]), j, e, what)
 
 
-static func _failed_dir(io: UpdaterIO, journal_dir: String, j: Journal, e: Error, what: String) -> UpdaterResult:
+## Reports a failed transaction accurately (James 8077064547 point 2):
+## - recovery succeeded before commit: nothing was changed;
+## - recovery completed a committed change: say so;
+## - recovery could not run or did not finish: the state is unknown until it does, recovery runs
+##   again before anything else, and nothing is started (`info.recovery_pending`).
+static func _failed_dir(io: UpdaterIO, journal_dir: String, roots: PackedStringArray, j: Journal, e: Error, what: String) -> UpdaterResult:
 	var code := JournalSteps.last_code if JournalSteps.last_code != "" else "io_failed"
 	var why := JournalSteps.last_error if JournalSteps.last_error != "" else "%s (%s)." % [what, error_string(e)]
-	var committed := j.committed
+	var pending := io.killed
+	var rec_error := ""
 	if not io.killed:
-		var r := Journal.recover(io, journal_dir)
-		if not r.ok:
-			why += " " + r.error
-	var out := UpdaterResult.failure(code, why if committed else why + " Nothing was changed.")
-	out.info = {"committed": committed}
+		var r := Journal.recover(io, journal_dir, roots)
+		pending = not r.ok
+		rec_error = r.error
+	var committed := j.committed
+	if pending:
+		why += " The update journal could not be recovered yet%s; recovery runs again before anything else, and nothing will be started until it completes." \
+				% (" (" + rec_error + ")" if rec_error != "" else "")
+	elif committed:
+		why += " The change had been committed and recovery completed it."
+	else:
+		why += " Nothing was changed."
+	var out := UpdaterResult.failure(code, why)
+	out.info = {"committed": committed, "recovery_pending": pending}
 	return out

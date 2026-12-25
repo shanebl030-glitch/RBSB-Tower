@@ -20,6 +20,13 @@ released, and these entries describe work in progress.
   trust reset.
 - **Fixed:** read-only folders are moved correctly for a normal user. This was found by running the
   tests as an unprivileged user.
+- **Hardening after James's review (8077064547):**
+  - a cancelled release's folder is always removed, even after a crash just after the commit;
+  - folders keep their exact permissions when set aside or rolled back (a 0750 folder had become
+    0700);
+  - a damaged or unreadable journal is refused before anything is touched;
+  - a failure whose recovery is still pending no longer claims "nothing was changed";
+  - renames across filesystems are refused instead of becoming a copy.
 - **Not yet:** test keys and throwaway folders only. Nothing installs, migrates or touches real
   saves.
 

@@ -9,6 +9,7 @@ var DIR := ProjectSettings.globalize_path(TestCase.scratch("su2_replace"))
 var DEST := DIR.path_join("data/saves")
 var ASIDE := DIR.path_join("data/set-aside")
 var JDIR := DIR.path_join("journal")
+var ROOTS := PackedStringArray([DIR])
 const OLD := {"slot_1.rbsbsave": "old one", "slot_2.rbsbsave": "old two"}
 const NEW := {"slot_1.rbsbsave": "new one", "slot_3.rbsbsave": "new three"}
 
@@ -54,7 +55,7 @@ func _replace(io: UpdaterIO, aside_name := "") -> UpdaterResult:
 
 
 func _state(why: String) -> String:
-	check(Journal.recover(UpdaterIO.new(), JDIR).ok, "%s: recovery" % why)
+	check(Journal.recover(UpdaterIO.new(), JDIR, ROOTS).ok, "%s: recovery" % why)
 	var dest := _read(DEST)
 	var asides := DirAccess.get_directories_at(ASIDE)
 	var extra := DirAccess.get_directories_at(DEST.get_base_dir())
@@ -135,3 +136,47 @@ func test_unusual_destinations() -> void:
 	OS.execute("ln", ["-s", ASIDE, DEST])
 	var r2 := _replace(UpdaterIO.new())
 	check(not r2.ok and r2.code == "bad_destination", "a symlinked destination is refused: %s" % r2.error)
+
+
+# --- SU2a hardening (James 8077064547 point 3) ------------------------------------------------
+
+func _modes(dir: String) -> String:
+	var out := "%o" % FileAccess.get_unix_permissions(dir)
+	for n: String in DirAccess.get_files_at(dir):
+		out += " %s=%o" % [n, FileAccess.get_unix_permissions(dir.path_join(n))]
+	return out
+
+
+func test_set_aside_user_data_keeps_its_original_permissions_through_crashes() -> void:
+	var clean := UpdaterIO.new()
+	_replace(clean)
+	for k in range(0, clean.ops + 1):
+		before_each()
+		FileAccess.set_unix_permissions(DEST.path_join("slot_1.rbsbsave"), 416) # 0640
+		FileAccess.set_unix_permissions(DEST, 488) # 0750
+		var want := _modes(DEST)
+		var io := UpdaterIO.new()
+		io.kill_op = k if k > 0 else -1
+		_replace(io)
+		var s := _state("modes, kill at op %d" % k)
+		if s == "old":
+			check_eq(_modes(DEST), want, "kill at op %d: the old folder keeps its modes" % k)
+		else:
+			check_eq(_modes(ASIDE.path_join(DirAccess.get_directories_at(ASIDE)[0])), want, "kill at op %d: the set-aside copy keeps its modes" % k)
+
+
+func test_a_rename_across_filesystems_is_refused_never_copied() -> void:
+	var io := UpdaterIO.new()
+	var other := "/dev/shm/rbsb-su2-%d" % randi()
+	DirAccess.make_dir_absolute(other)
+	check(DirAccess.dir_exists_absolute(other), "a second filesystem is available (/dev/shm)")
+	check(io.device_of(other) != io.device_of(DIR) and io.device_of(DIR) != "", "and it really is a different device (%s vs %s)" % [io.device_of(other), io.device_of(DIR)])
+	var e := io.rename_noreplace(DEST, other.path_join("saves"))
+	check_eq(e, ERR_UNAVAILABLE, "refused as cross-device")
+	check_eq(_read(DEST), OLD, "the source is untouched")
+	check(not UpdaterIO.exists_any(other.path_join("saves")), "nothing was copied")
+	var r := UpdateTransactions.replace_folder(UpdaterIO.new(), JDIR, DEST, _bytes(NEW), other)
+	check(not r.ok and r.code == "different_filesystem", "a set-aside folder on another filesystem is refused up front: %s" % r.code)
+	check_eq(_read(DEST), OLD, "nothing changed")
+	OS.execute("rm", ["-rf", other])
+

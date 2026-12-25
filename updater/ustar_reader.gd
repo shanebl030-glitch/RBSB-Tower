@@ -73,18 +73,20 @@ static func extract(archive_path: String, manifest: Dictionary, staging_parent: 
 
 
 ## Checks a staged or installed version folder against its verified manifest:
-## - a real folder (not a link), owned by this user;
-## - exactly the manifest's files, with no extra entries, no links and no sub-folders;
-## - each file has its signed size, mode and SHA-256.
-## A 0500 folder does not stop its owner from rewriting a 0644 file inside it, so this runs again
-## before every activation and on every retry. Any difference fails closed.
-static func verify_staged(folder: String, manifest: Dictionary) -> UpdaterResult:
+## - a real folder (not a link);
+## - exactly the manifest's files, with no extra entries, links or sub-folders;
+## - every entry owned by this user (one `stat` call, never following links);
+## - each file a regular file with its signed mode, size and SHA-256;
+## - the folder's own mode: 0500 when `sealed` (accepted, placed or activated); 0500 or 0700 when
+##   transitional, the brief window inside a journaled move (James 8077064547 point 1).
+## A 0500 folder does not stop its owner from rewriting a 0644 file inside it, so this runs on every
+## retry and must run before activation (SU3). Any difference fails closed.
+static func verify_staged(folder: String, manifest: Dictionary, sealed := true, io: UpdaterIO = null) -> UpdaterResult:
 	var bad := func(why: String) -> UpdaterResult: return UpdaterResult.failure("staged_files_changed", why)
+	if io == null:
+		io = UpdaterIO.new()
 	if manifest.is_empty() or _is_link(folder) or not DirAccess.dir_exists_absolute(folder):
 		return bad.call("The version folder is missing or is a link.")
-	var io := UpdaterIO.new()
-	if not io.owner_and_mode(folder).begins_with("%d " % io.uid()):
-		return bad.call("The version folder is not owned by this user.")
 	var d := DirAccess.open(folder)
 	if d == null:
 		return bad.call("The version folder cannot be read.")
@@ -92,12 +94,29 @@ static func verify_staged(folder: String, manifest: Dictionary) -> UpdaterResult
 	var files: Array = manifest.files
 	if not d.get_directories().is_empty() or d.get_files().size() != files.size():
 		return bad.call("The version folder holds files the signed description does not list.")
+	var args := PackedStringArray(["-c", "%u %a %F", "--", folder])
 	for e: Dictionary in files:
+		args.append(folder.path_join(e.path))
+	var out: Array = []
+	if OS.execute("stat", args, out) != 0:
+		return bad.call("A file listed in the signed description is missing.")
+	var rows := (out[0] as String).strip_edges().split("\n")
+	if rows.size() != files.size() + 1:
+		return bad.call("The version folder could not be checked.")
+	var me := str(io.uid())
+	var top := rows[0].split(" ", true, 2)
+	if top.size() != 3 or top[0] != me or top[2] != "directory":
+		return bad.call("The version folder is not a folder owned by this user.")
+	if not (top[1] == "500" or (not sealed and top[1] == "700")):
+		return bad.call("The version folder has mode %s, not the read-only 500." % top[1])
+	for i in files.size():
+		var e: Dictionary = files[i]
+		var row := rows[i + 1].split(" ", true, 2)
+		if row.size() != 3 or row[0] != me or not (row[2] in ["regular file", "regular empty file"]):
+			return bad.call("%s is not a regular file owned by this user." % e.path)
+		if row[1] != ("755" if e.mode == "0755" else "644"):
+			return bad.call("%s has mode %s, not %s." % [e.path, row[1], (e.mode as String).substr(1)])
 		var p := folder.path_join(e.path)
-		if _is_link(p) or not FileAccess.file_exists(p):
-			return bad.call("%s is missing or is a link." % e.path)
-		if FileAccess.get_unix_permissions(p) != (493 if e.mode == "0755" else 420):
-			return bad.call("%s has the wrong mode." % e.path)
 		if FileAccess.get_size(p) != e.bytes or UpdaterIO.sha256_file(p) != e.sha256:
 			return bad.call("%s does not match its signed SHA-256." % e.path)
 	return UpdaterResult.success(folder)

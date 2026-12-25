@@ -1050,6 +1050,61 @@ James's SU1 review (8076232906) asked for it next. It is therefore split:
 | `test_su2_stage` (7) | Staging through the real verifier and journal boundary; a kill at every operation recovers to "not staged" (floor rolled back) or "staged", then a retry completes; an injected failure at every operation; a rotation applied exactly once through crashes, retries, cancellation and restaging; different and lower manifests refused with the trust unchanged; in-band revocation refused; tampering with a staged file detected; a revoked signer needs a fresh signature; injected chmod, sync and write failures cleaned up |
 | `test_su2_replace` (5) | §8.6 / T18: a kill or failure at every operation leaves the old folder, or the new folder with the old one intact under a unique `<UTC>-<seq>-<random>` name; a set-aside collision overwrites nothing; missing, empty, file and symlink destinations |
 
+#### 14.6.1 SU2a hardening (James's review 8077064547)
+**1. Cancellation commit gap: reproduced by a new crash matrix, then fixed.** A kill at operations
+25 or 26 of a cancellation left a `cancelled-…` folder behind for good.
+- The commit record now lists its clean-up folders, and recovery after a commit removes them.
+- Moves keep the folder's exact mode: the mode is recorded in the journal before the step, and
+  both the move and its undo restore it. A cancellation rolled back at any point leaves the version
+  folder sealed at 0500.
+- `verify_staged(folder, manifest, sealed := true)`:
+  - `sealed` (accepted, placed, retried) requires a 0500 folder;
+  - transitional (inside a journaled move) accepts 0500 or 0700;
+  - one `stat` call checks the owner and type of the folder and of every file (no links), then
+    the modes, sizes and SHA-256.
+- Tests:
+  - a kill **and** an injected failure at every cancel operation, then recovery **twice**, gives
+    "staged" (a sealed, verified folder) or "cancelled" (no folder anywhere);
+  - the exact release then stages again;
+  - missing folder, 0700 when sealed, 0755, foreign owner, changed file mode and changed content
+    are each refused.
+
+**2. Journal read and structure: validated before anything is done.**
+- The log is read with the open, the length and the read all checked. A failed read, or a log that
+  is a folder, is `journal_unreadable` and is kept, never taken as empty or torn.
+- The whole record sequence is validated first:
+  - exact record shape and types;
+  - begin exactly once and first;
+  - strictly increasing step numbers, with at most one open step;
+  - `done` identical (step and arguments) to its open intent;
+  - `undone` only before commit, once each, in reverse order;
+  - commit at most once, never with an open step;
+  - known steps with exact argument schemas;
+  - every path clean, absolute and strictly inside the caller's roots, payloads directly inside
+    the journal folder, and the commit's clean-up confined the same way.
+- Tested with 23 structurally invalid logs, each refused with the trust file, the journal and the
+  payloads untouched.
+- **Failure reports:** a failure whose recovery could not run or finish now says recovery is
+  pending and that nothing will start (`info.recovery_pending`). It never says "Nothing was
+  changed". A recovery that completed a committed change says so.
+
+**3. Filesystem boundary.**
+- `rename_noreplace` refuses when the source and the destination's folder are on different devices
+  (`stat %d`), because `mv` would silently copy and delete. A non-zero `mv` exit is an error even
+  if the names look moved.
+- `replace_folder` refuses a set-aside folder on another filesystem up front
+  (`different_filesystem`).
+- Tested against `/dev/shm`: refused, the source untouched, nothing copied.
+- **Permissions of user data set aside are kept exactly.** A 0750 folder holding a 0640 file
+  stays 0750/0640, whether it ends up set aside or rolled back in place, at every kill point.
+  Before the fix it became 0700. A folder that is placed new is private (0700).
+
+**Untested, and limits that still apply:**
+- `mv` exiting non-zero after an apparent move has no test (I could not provoke it without a fake
+  `mv`).
+- Injected faults are not real power loss.
+- The SU3 session lock and pre-launch verification remain mandatory.
+
 ## 15. Revision 2 changes (James's review 8052513162)
 
 | Review point | Where addressed |
@@ -1100,6 +1155,7 @@ James's SU1 review (8076232906) asked for it next. It is therefore split:
 | Retry and resume rule; rotation applied once; when a fresh signature is needed | §14.6 |
 | In-band rotation may only retire its signer (`revoked` refused) | §14.6, §5.6 |
 | Private staging folder proven before writing; mode durability; 0500 moves; 0500 is not immutability | §14.6 |
+| Hardening: commit carries clean-up; modes kept through moves; sealed vs transitional checks; journal read and sequence validation; recovery-pending reports; same-filesystem renames | §14.6.1 |
 
 Created By Shane BlackbuRn
 

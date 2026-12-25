@@ -228,3 +228,84 @@ func test_staging_hardening_failures_are_refused_and_cleaned_up() -> void:
 		check(not res.ok, "an injected %s failure is refused (%s)" % [op, res.error])
 		UpdateTransactions.recover(UpdaterIO.new(), ROOT)
 		check_eq(_consistent(5, "%s failure" % op), "old", "%s failure: nothing staged" % op)
+
+
+# --- SU2a hardening (James 8077064547 point 1) ------------------------------------------------
+
+func _cancel(io: UpdaterIO, r: Array) -> UpdaterResult:
+	return UpdateTransactions.cancel_release(io, ROOT, 5, F.sha256(r[0]), (r[3] as Dictionary).archive.sha256)
+
+
+## After recovery: "staged" (sealed, verified folder) or "cancelled" (no folder anywhere).
+func _cancel_state(r: Array, why: String) -> String:
+	var t := _trust()
+	check_eq(_staging_left(), PackedStringArray(), "%s: no orphan folder in staging" % why)
+	check_eq(_journal_left(), PackedStringArray(), "%s: no journal left" % why)
+	var st: String = t.record(5).state
+	if st == "staged":
+		check_eq(_version_dirs().size(), 1, "%s: staged keeps its folder" % why)
+		var folder := ROOT.path_join("versions").path_join(_version_dirs()[0]) if _version_dirs().size() == 1 else ""
+		check(UstarReader.verify_staged(folder, r[3]).ok, "%s: and it verifies sealed (0500) after rollback" % why)
+		return "staged"
+	check_eq(st, "cancelled", "%s: otherwise cancelled" % why)
+	check_eq(_version_dirs().size(), 0, "%s: cancelled leaves no version folder" % why)
+	return "cancelled"
+
+
+func test_a_kill_or_failure_at_every_cancel_operation_recovers_and_the_exact_release_restages() -> void:
+	var r := _release(5, F.key(0))
+	check(_stage(UpdaterIO.new(), r).ok, "staged")
+	var clean := UpdaterIO.new()
+	check(_cancel(clean, r).ok, "a clean cancel works")
+	var seen := {}
+	for mode: String in ["kill", "fail"]:
+		for k in range(1, clean.ops + 1):
+			_reset_root()
+			check(_stage(UpdaterIO.new(), r).ok, "%s %d: staged" % [mode, k])
+			var io := UpdaterIO.new()
+			if mode == "kill":
+				io.kill_op = k
+			else:
+				io.fail_op = k
+			_cancel(io, r)
+			var why := "cancel %s at op %d" % [mode, k]
+			check(UpdateTransactions.recover(UpdaterIO.new(), ROOT).ok, "%s: recovery" % why)
+			check(UpdateTransactions.recover(UpdaterIO.new(), ROOT).ok, "%s: a second recovery is a no-op" % why)
+			var state := _cancel_state(r, why)
+			seen[state] = true
+			var again := _stage(UpdaterIO.new(), r)
+			check(again.ok, "%s: the exact release then stages again (%s)" % [why, again.error])
+			check_eq(_cancel_state(r, why + " then restage"), "staged", "%s: restaged" % why)
+	check(seen.has("staged") and seen.has("cancelled"), "both outcomes occur across %d cancel operations" % clean.ops)
+
+
+func test_verify_staged_distinguishes_sealed_from_transitional_and_checks_owners() -> void:
+	var r := _release(5, F.key(0))
+	check(_stage(UpdaterIO.new(), r).ok, "staged")
+	var m: Dictionary = r[3]
+	var folder := ROOT.path_join("versions").path_join(_version_dirs()[0])
+	check(UstarReader.verify_staged(folder, m).ok, "sealed 0500 folder verifies")
+	FileAccess.set_unix_permissions(folder, 448)
+	check(not UstarReader.verify_staged(folder, m).ok, "a 0700 folder is not accepted as sealed")
+	check(UstarReader.verify_staged(folder, m, false).ok, "but is accepted as transitional (mid-move)")
+	FileAccess.set_unix_permissions(folder, 493)
+	check(not UstarReader.verify_staged(folder, m, false).ok, "0755 is neither")
+	FileAccess.set_unix_permissions(folder, 320)
+	var stranger := UpdaterIO.new()
+	stranger._uid = 4242
+	check(not UstarReader.verify_staged(folder, m, true, stranger).ok, "a folder and files owned by another user are refused")
+	var f := folder.path_join("CHANGELOG.md")
+	FileAccess.set_unix_permissions(folder, 448)
+	FileAccess.set_unix_permissions(f, 384)
+	FileAccess.set_unix_permissions(folder, 320)
+	check(not UstarReader.verify_staged(folder, m).ok, "a changed file mode is refused")
+	FileAccess.set_unix_permissions(folder, 448)
+	FileAccess.set_unix_permissions(f, 420)
+	var w := FileAccess.open(f, FileAccess.READ_WRITE)
+	w.store_8(0x5a)
+	w.close()
+	FileAccess.set_unix_permissions(folder, 320)
+	check(not UstarReader.verify_staged(folder, m).ok, "a changed file is refused")
+	check(not UstarReader.verify_staged(folder + "-missing", m).ok, "a missing folder is refused")
+	check(not UstarReader.verify_staged(folder, m, false).ok, "a changed file is refused when transitional too")
+

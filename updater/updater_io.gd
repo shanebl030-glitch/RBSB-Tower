@@ -13,6 +13,8 @@
 ## Fault injection, for the tests (T4, T18):
 ## - fail_op = N, or fail_op_name = "sync": that operation fails and does nothing. A failed write
 ##   is a short write of half the bytes; a failed append writes half the line.
+## - fail_from = N: every operation from N on fails (a disk that stopped accepting writes), so
+##   recovery fails too.
 ## - kill_op = N: the process "dies" at operation N. That operation does only its torn part, and
 ##   no later operation does anything.
 ##
@@ -28,6 +30,7 @@ var fail_op := -1
 var fail_op_name := ""
 var fail_error: Error = ERR_FILE_CANT_WRITE
 var kill_op := -1
+var fail_from := -1
 var killed := false
 var _names := PackedStringArray()
 var _uid := -2
@@ -47,10 +50,38 @@ func _gate(op: String) -> Dictionary:
 	if kill_op > 0 and ops >= kill_op:
 		killed = true
 		return {"err": ERR_UNAVAILABLE, "torn": true}
-	if ops == fail_op or (fail_op_name != "" and op == fail_op_name):
+	if ops == fail_op or (fail_op_name != "" and op == fail_op_name) or (fail_from > 0 and ops >= fail_from):
 		fail_op_name = ""
 		return {"err": fail_error, "torn": true}
 	return {"err": OK, "torn": false}
+
+
+## The filesystem (device number) a path is on, not following a final link; "" if unknown.
+func device_of(path: String) -> String:
+	var out: Array = []
+	if OS.execute("stat", ["-c", "%d", path], out) != 0:
+		return ""
+	return (out[0] as String).strip_edges()
+
+
+## Reads a whole regular file, checking the open, the length and the read. Returns
+## {err, bytes}. A folder, a link or a short read is an error, never "empty".
+func read_all(path: String) -> Dictionary:
+	var g := _gate("read")
+	if g.err != OK:
+		return {"err": g.err, "bytes": PackedByteArray()}
+	if is_link(path) or DirAccess.dir_exists_absolute(path) or not FileAccess.file_exists(path):
+		return {"err": ERR_FILE_CANT_READ, "bytes": PackedByteArray()}
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {"err": ERR_FILE_CANT_OPEN, "bytes": PackedByteArray()}
+	var n := f.get_length()
+	var b := f.get_buffer(n)
+	var e := f.get_error()
+	f.close()
+	if b.size() != n or (e != OK and e != ERR_FILE_EOF):
+		return {"err": ERR_FILE_CANT_READ, "bytes": PackedByteArray()}
+	return {"err": OK, "bytes": b}
 
 
 func uid() -> int:
@@ -181,6 +212,9 @@ func chmod(path: String, mode: int) -> Error:
 
 
 ## Rename that never replaces or nests (renameat2 RENAME_NOREPLACE through `mv -n -T`).
+## Only within one filesystem: `mv` would fall back to copy-and-delete across filesystems, which is
+## neither atomic nor a rename, so a different device is refused before anything happens
+## (ERR_UNAVAILABLE). A non-zero exit is an error even if the names look moved.
 func rename_noreplace(src: String, dst: String) -> Error:
 	if exists_any(dst):
 		_gate("rename_noreplace")
@@ -188,8 +222,13 @@ func rename_noreplace(src: String, dst: String) -> Error:
 	var g := _gate("rename_noreplace")
 	if g.err != OK:
 		return g.err
+	var dev := device_of(src)
+	if dev == "" or dev != device_of(dst.get_base_dir()):
+		return ERR_UNAVAILABLE
 	var out: Array = []
 	var code := OS.execute("mv", ["-n", "-T", "--", src, dst], out, true)
+	if code != 0 and not exists_any(src) and exists_any(dst):
+		return ERR_FILE_CANT_WRITE # moved, but mv reported a failure: not trusted as a clean rename
 	if exists_any(src) or not exists_any(dst):
 		# A refused rename is "already exists" only if the destination is really there; otherwise
 		# it was refused for another reason (permissions, for example).
