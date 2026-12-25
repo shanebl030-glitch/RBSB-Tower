@@ -44,8 +44,10 @@ if [[ -d "$DST" ]] && [[ -n "$(find "$DST" -type f -print -quit 2>/dev/null)" ]]
 fi
 mkdir -p "$(dirname "$DST")"
 TMP="$(mktemp -d "$HERE/test-profile/.copy-XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
-cp -a "$SRC/." "$TMP/"
+trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP" 2>/dev/null || true' EXIT
+cp -R --preserve=timestamps "$SRC/." "$TMP/"
+# The game must be able to save over these copies, even if the originals are read-only.
+chmod -R u+w "$TMP"
 list() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum); }
 if ! diff -q <(list "$SRC") <(list "$TMP") >/dev/null; then
   echo "error: the copy did not match (was the game running and saving?). Nothing was copied." >&2

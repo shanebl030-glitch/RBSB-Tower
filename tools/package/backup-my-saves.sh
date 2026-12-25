@@ -36,7 +36,9 @@ if [[ -e "$ARCH" ]]; then
   exit 1
 fi
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+# Files unpacked for the check keep the saves' permissions (read-only saves stay read-only), so
+# make them deletable before cleaning up; a failed clean-up never changes the result.
+trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP" 2>/dev/null || true' EXIT
 # Archive into a temporary file first, so a half-written archive never sits in the backups folder.
 tar -C "$DATA" -czf "$TMP/$NAME.tar.gz" RBSB-Tower
 mkdir "$TMP/check"

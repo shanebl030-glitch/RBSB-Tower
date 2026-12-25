@@ -70,9 +70,18 @@ out="$(cd "$P" && HOME="$E" XDG_DATA_HOME= ./backup-my-saves.sh 2>&1)"; code=$?
 [[ $code == 1 ]] && echo "$out" | grep -q "No RBSB-Tower saves" && ok "no saves: refuses with a reason" || bad "empty case ($code): $out"
 [[ ! -e "$E/RBSB-Tower-backups" ]] && ok "and creates nothing" || bad "created a backup folder for nothing"
 # Never writes inside the save folder even if it is read-only.
+# (Run as an ordinary user: root ignores the read-only bits, so CI is the real check.)
 RO="$WORK/ro home"; mkdir -p "$RO"; make_saves "$RO/.local/share"; chmod -R a-w "$RO/.local/share/RBSB-Tower"
-out="$(cd "$P" && HOME="$RO" XDG_DATA_HOME= ./backup-my-saves.sh 2>&1)"; code=$?
+T1="$WORK/tmp-backup"; mkdir -p "$T1"
+out="$(cd "$P" && HOME="$RO" XDG_DATA_HOME= TMPDIR="$T1" ./backup-my-saves.sh 2>&1)"; code=$?
 [[ $code == 0 ]] && ok "works on a read-only save folder (reads only)" || bad "read-only source ($code): $out"
+[[ -z "$(ls -A "$T1")" ]] && ok "leaves no temporary files behind" || bad "temporary files left: $(ls -A "$T1")"
+P3="$WORK/pkg three"; pkg "$P3"
+out="$(cd "$P3" && HOME="$RO" XDG_DATA_HOME= TMPDIR="$T1" ./copy-saves-to-test-profile.sh 2>&1)"; code=$?
+[[ $code == 0 ]] && ok "copies from a read-only save folder" || bad "read-only copy ($code): $out"
+unwritable="$(find "$P3/test-profile/RBSB-Tower/saves" ! -perm -u+w 2>/dev/null | head -1)"
+[[ -z "$unwritable" ]] && ok "the test-profile copies are writable, so the game can save there" || bad "read-only copy in the test profile: $unwritable"
+[[ -z "$(find "$P3/test-profile" -maxdepth 1 -name '.copy-*')" ]] && ok "no half-finished copy folder is left" || bad "a .copy- folder was left"
 chmod -R u+w "$RO/.local/share/RBSB-Tower"
 
 echo "copy-saves-to-test-profile.sh"
