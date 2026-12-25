@@ -616,11 +616,67 @@ func _links_for(state: TowerState, room: RoomInstance) -> Array[Array]:
 			var typed: Array[RoomInstance] = []
 			typed.assign(group)
 			links.append(["Select %s" % state.lobby_title(typed), typed[0].id])
+		# U4: grandfathered close neighbours, then the rooms it passes through.
+		for pair: Array in state.close_pairs():
+			var other_id: int = pair[1] if pair[0] == room.id else (pair[0] if pair[1] == room.id else -1)
+			var other := state.get_room(other_id)
+			if other != null:
+				links.append(["Select %s" % _shaft_title(other), other.id])
+		var crossed := LiftPlanner.crossed_rooms(state, room.bay, room.floor_index, room.width, room.height)
+		for r: RoomInstance in crossed.slice(0, MAX_ROOM_LINKS):
+			links.append(["Select %s, %s, bays %d–%d" % [rules.get_type(r.type_id).display_name, _floors_text(r.floor_index, r.floor_index),
+					r.bay, r.end_bay() - 1], r.id])
 	elif room.type_id == TowerState.LOBBY_TYPE:
 		for shaft: RoomInstance in state.shafts_in_group(state.lobby_group(room.id)):
-			links.append(["Select %s, floors %s–%s, bays %d–%d" % [rules.get_type(shaft.type_id).display_name,
-					Floors.label(shaft.floor_index), Floors.label(shaft.top_floor()), shaft.bay, shaft.end_bay() - 1], shaft.id])
+			links.append(["Select %s" % _shaft_title(shaft), shaft.id])
+	else:
+		for shaft: RoomInstance in LiftPlanner.shafts_crossing(state, room):
+			links.append(["Select %s" % _shaft_title(shaft), shaft.id])
 	return links
+
+
+## Room links listed under a shaft (the rest are named in its text).
+const MAX_ROOM_LINKS := 6
+
+
+## "Lift Shaft, floors G–4, bays 10–12".
+func _shaft_title(shaft: RoomInstance) -> String:
+	return "%s, floors %s–%s, bays %d–%d" % [rules.get_type(shaft.type_id).display_name,
+			Floors.label(shaft.floor_index), Floors.label(shaft.top_floor()), shaft.bay, shaft.end_bay() - 1]
+
+
+func _floors_text(lo: int, hi: int) -> String:
+	return "floor %s" % Floors.label(lo) if lo == hi else "floors %s–%s" % [Floors.label(lo), Floors.label(hi)]
+
+
+## U4 inspector lines: a room crossed by shafts says so; a shaft lists the rooms it passes through
+## and any grandfathered close neighbour.
+func _crossing_lines(state: TowerState, room: RoomInstance) -> String:
+	var lines: PackedStringArray = []
+	var t := rules.get_type(room.type_id)
+	if t.is_lift():
+		var crossed := LiftPlanner.crossed_rooms(state, room.bay, room.floor_index, room.width, room.height)
+		var passes := LiftPlanner.passes_text(state, crossed)
+		if passes != "":
+			lines.append(passes)
+		if crossed.size() > MAX_ROOM_LINKS:
+			lines.append("Links below: the first %d, going up." % MAX_ROOM_LINKS)
+		for pair: Array in state.close_pairs():
+			var other_id: int = pair[1] if pair[0] == room.id else (pair[0] if pair[1] == room.id else -1)
+			var other := state.get_room(other_id)
+			if other != null:
+				lines.append("Closer than the %d-bay spacing to %s (bays %d–%d) on %s; built before the rule." % [
+						rules.lift_min_gap_bays, rules.get_type(other.type_id).display_name, other.bay, other.end_bay() - 1,
+						_floors_text(pair[2], pair[3])])
+	elif room.type_id != TowerState.LOBBY_TYPE:
+		var spans: PackedStringArray = []
+		for shaft: RoomInstance in LiftPlanner.shafts_crossing(state, room):
+			spans.append("%d–%d" % [shaft.bay, shaft.end_bay() - 1])
+		if spans.size() == 1:
+			lines.append("A lift passes through (bays %s). The room stays open." % spans[0])
+		elif spans.size() > 1:
+			lines.append("Lifts pass through (bays %s). The room stays open." % ", ".join(spans))
+	return "\n".join(lines)
 
 
 func show_room_info(state: TowerState, room: RoomInstance, live: String = "") -> void:
@@ -656,6 +712,9 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 		money.append("Upkeep %s a day" % Money.format(t.upkeep_for(room.height)))
 	if not money.is_empty():
 		body += "\n" + " · ".join(money)
+	var crossing := _crossing_lines(state, room)
+	if crossing != "":
+		body += "\n\n" + crossing
 	_set_info_text(t.display_name, body, true)
 	_set_links(_links_for(state, room))
 	_size_live_block(t)

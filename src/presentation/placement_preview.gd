@@ -15,18 +15,27 @@ var _pulse: float = 0.0
 ## Structures in the way, outlined: what blocks the targeted demolition (a connected lobby's
 ## blockers), or what stops the previewed placement (§12.4).
 var _blockers: Array[Rect2] = []
+## U4b: rooms a previewed lift passes through (thin outline: they stay open), and the nearest
+## columns where the dragged span fits (dashed green markers).
+var _passes: Array[Rect2] = []
+var _columns: Array[Rect2] = []
 
 
 func hide_preview() -> void:
 	_mode = 0
 	_blockers.clear()
+	_passes.clear()
+	_columns.clear()
 	if _ghost != null:
 		_ghost.visible = false
 	queue_redraw()
 
 
-func show_build(type_id: String, bay: int, floor_index: int, width: int, valid: bool, height: int = 1, blockers: Array[Rect2] = []) -> void:
+func show_build(type_id: String, bay: int, floor_index: int, width: int, valid: bool, height: int = 1, blockers: Array[Rect2] = [],
+		passes: Array[Rect2] = [], columns: Array[Rect2] = []) -> void:
 	_blockers = blockers.duplicate()
+	_passes = passes.duplicate()
+	_columns = columns.duplicate()
 	if _ghost == null or _ghost_type != type_id or _ghost.size.y != height * WorldGrid.FLOOR_H:
 		if _ghost != null:
 			_ghost.queue_free()
@@ -49,6 +58,8 @@ func show_target(rect: Rect2, valid: bool, demolish: bool, blockers: Array[Rect2
 	if _ghost != null:
 		_ghost.visible = false
 	_blockers = blockers.duplicate()
+	_passes.clear()
+	_columns.clear()
 	_rect = rect
 	_valid = valid
 	_mode = 2 if demolish else 3
@@ -66,6 +77,14 @@ func target_valid() -> bool:
 
 func blocker_rects() -> Array[Rect2]:
 	return _blockers.duplicate() if _mode == 1 or _mode == 2 else ([] as Array[Rect2])
+
+
+func passes_rects() -> Array[Rect2]:
+	return _passes.duplicate() if _mode == 1 else ([] as Array[Rect2])
+
+
+func column_rects() -> Array[Rect2]:
+	return _columns.duplicate() if _mode == 1 else ([] as Array[Rect2])
 
 
 func _process(delta: float) -> void:
@@ -91,6 +110,10 @@ func _draw() -> void:
 					x += 14.0
 			draw_rect(_rect.grow(1.0), Color(c, a), false, 2.5)
 			_corner_ticks(_rect.grow(4.0), Color(c, a))
+			for p: Rect2 in _passes:
+				draw_rect(p.grow(-1.0), Color(0.55, 0.8, 1.0, 0.75), false, 1.5)
+			for col: Rect2 in _columns:
+				_column_marker(col, a)
 			for b: Rect2 in _blockers:
 				_blocker_outline(b, a)
 		2:
@@ -127,6 +150,18 @@ func _blocker_outline(r: Rect2, a: float) -> void:
 	draw_circle(m, 12.0, Color(c, 1.0))
 	draw_rect(Rect2(m.x - 2.0, m.y - 8.0, 4.0, 10.0), Color("2a1a08"))
 	draw_rect(Rect2(m.x - 2.0, m.y + 4.0, 4.0, 4.0), Color("2a1a08"))
+
+
+## A column where the dragged span fits: a dashed green outline with a down arrow at its top.
+func _column_marker(r: Rect2, a: float) -> void:
+	var c := Color(OK_COLOR, 0.85 * a)
+	draw_rect(r, Color(OK_COLOR, 0.08))
+	var edges := [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.end.x, r.position.y), r.end],
+			[r.end, Vector2(r.position.x, r.end.y)], [Vector2(r.position.x, r.end.y), r.position]]
+	for e: Array in edges:
+		draw_dashed_line(e[0], e[1], c, 2.5, 10.0)
+	var top := Vector2(r.get_center().x, r.position.y - 6.0)
+	Paint.colored_polygon(self, PackedVector2Array([top + Vector2(-9, -12), top + Vector2(9, -12), top]), c)
 
 
 func _corner_ticks(r: Rect2, c: Color) -> void:

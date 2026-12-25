@@ -895,6 +895,46 @@ func _shared_space_hint(t: RoomType, bay: int, floor_index: int, height: int) ->
 	return ""
 
 
+var _lift_facts_key: Array = []
+var _lift_facts_value: Dictionary = {}
+
+
+## U4 §4.3/§7, for the lift preview at `p` (bay, bottom, height): the rooms it passes through
+## (outlined; they stay open), how far it can reach from the start floor and, when refused, the
+## nearest columns where the span fits. Cached until the tower, the money or the rules change.
+func _lift_facts(t: RoomType, p: Vector3i, check: ActionResult) -> Dictionary:
+	var start := p.y if _lift_anchor_floor == NO_DRAG else _lift_anchor_floor
+	var key := [p, start, state.revision, state.balance, rules.lift_min_gap_bays]
+	if key == _lift_facts_key:
+		return _lift_facts_value
+	var passes: Array[Rect2] = []
+	var crossed := LiftPlanner.crossed_rooms(state, p.x, p.y, t.width_bays, p.z)
+	for r: RoomInstance in crossed:
+		passes.append(WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height))
+	var ok_lines: Array[String] = []
+	var refused_lines: Array[String] = []
+	var columns: Array[Rect2] = []
+	var passes_line := LiftPlanner.passes_text(state, crossed)
+	var reach := LiftPlanner.reach(state, p.x, start)
+	var reach_line := "Can reach floors %s–%s from here" % [Floors.label(reach.x), Floors.label(reach.y)] if reach.x != -1 or reach.y != -1 else ""
+	if check.is_ok():
+		if passes_line != "":
+			ok_lines.append(passes_line)
+		if reach_line != "":
+			ok_lines.append(reach_line)
+	else:
+		if reach_line != "":
+			refused_lines.append(reach_line)
+		var near := LiftPlanner.nearest_columns(state, p.x, p.y, p.z)
+		refused_lines.append(LiftPlanner.columns_text(near, p.y, p.z))
+		for b: int in [near.x, near.y]:
+			if b >= 0:
+				columns.append(WorldGrid.room_rect(b, p.y, t.width_bays, p.z))
+	_lift_facts_key = key
+	_lift_facts_value = {"passes": passes, "columns": columns, "ok_lines": ok_lines, "refused_lines": refused_lines}
+	return _lift_facts_value
+
+
 ## §12.5: "Lift Shaft, floors G–6 (inside Lobby, bays 0–17)" for a lift standing in lobbies
 ## (each named, left first); "" for anything else.
 func _inside_lobbies_tip(room: RoomInstance) -> String:
@@ -946,7 +986,11 @@ func _update_shaft_plan(screen_pos: Vector2) -> void:
 	var x0 := camera.world_to_screen(Vector2(room.bay * WorldGrid.BAY_W, 0)).x
 	var x1 := camera.world_to_screen(Vector2(room.end_bay() * WorldGrid.BAY_W, 0)).x
 	var column := Rect2(x0 - 6.0, 0.0, x1 - x0 + 12.0, get_viewport().get_visible_rect().size.y)
-	hud.show_cursor_tip(screen_pos, plan.summary(rules.get_type(room.type_id).display_name), plan.changed, column)
+	var tip := plan.summary(rules.get_type(room.type_id).display_name)
+	var passes := LiftPlanner.passes_text(state, LiftPlanner.crossed_rooms(state, room.bay, plan.bottom, room.width, plan.height))
+	if passes != "":
+		tip += "\n" + passes
+	hud.show_cursor_tip(screen_pos, tip, plan.changed, column)
 
 
 func _finish_shaft_drag(screen_pos: Vector2) -> void:
@@ -1189,7 +1233,9 @@ func _update_hover(screen_pos: Vector2) -> void:
 		var in_way: Array[Rect2] = []
 		for r: RoomInstance in check.blockers:
 			in_way.append(WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height))
-		view.preview.show_build(current_tool, p.x, p.y, t.width_bays, check.is_ok(), p.z, in_way)
+		var lift_facts := _lift_facts(t, p, check) if t.is_lift() else {}
+		view.preview.show_build(current_tool, p.x, p.y, t.width_bays, check.is_ok(), p.z, in_way,
+				lift_facts.get("passes", [] as Array[Rect2]), lift_facts.get("columns", [] as Array[Rect2]))
 		var cost := t.cost_for(p.z)
 		var title := t.display_name
 		if t.is_transport():
@@ -1201,6 +1247,8 @@ func _update_hover(screen_pos: Vector2) -> void:
 		var shared := _shared_space_hint(t, p.x, p.y, p.z)
 		if shared != "":
 			tip += "\n" + shared
+		for line: String in lift_facts.get("ok_lines", []):
+			tip += "\n" + line
 		if t.is_lift() and _lift_anchor_floor == NO_DRAG:
 			tip += "\nPress and drag up or down to choose the floors."
 		if check.is_ok():
@@ -1216,6 +1264,8 @@ func _update_hover(screen_pos: Vector2) -> void:
 				refusal += "\nIn the way: " + ", ".join(named)
 				if check.blockers.size() > 3:
 					refusal += " and %d more" % (check.blockers.size() - 3)
+			for line: String in lift_facts.get("refused_lines", []):
+				refusal += "\n" + line
 			hud.show_cursor_tip(screen_pos, refusal, false)
 		return
 	var room := state.room_at(cell.x, cell.y)

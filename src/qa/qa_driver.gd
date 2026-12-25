@@ -120,6 +120,8 @@ func _run() -> void:
 			await _p32_lights()
 		"p32-movie":
 			await _p32_movie()
+		"u4-wip":
+			await _u4_wip()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -2955,3 +2957,191 @@ func _p32_movie() -> void:
 	label.queue_free()
 	_expect(game.sim.verify().is_empty(), "Simulation consistent after the capture")
 	_write_json("p32-movie%s.json" % _suffix(), {"build_state_sha256": tower["build_hash"], "segments": segs})
+
+
+# --- U4b WIP stills (docs/RETROFIT-PROPOSAL.md §7) ----------------------------------------------
+
+## U4b work-in-progress stills from the real game: lifts passing through offices, flats and cafés
+## (re-laid rooms, passage plates), a grandfathered close pair, the documented compact layout, a
+## rush with capped "+N" queues, night lighting that never dims a shaft, the lift preview (legal
+## and refused, with column markers) and the inspector links. Checks are recorded in
+## u4-wip.json. Created By Shane BlackbuRn
+func _u4_wip() -> void:
+	game.rules.starting_balance = 20_000_000
+	if await _new_game_paused() < 0:
+		return
+	var label := _provisional_label("U4b WIP: lifts through rooms · software renderer, not a GPU measurement")
+	var ok := func(r: ActionResult, what: String) -> void: _expect(r.is_ok(), "%s: %s" % [what, r.message])
+	for b in range(0, 60, 6):
+		ok.call(game.build_at("lobby", b, 0), "lobby %d" % b)
+	for f in range(1, 7):
+		for spec: Array in [["cafe", 0], ["office", 6], ["office", 14], ["apartment", 22], ["office", 34], ["cafe", 42]]:
+			ok.call(game.build_at(spec[0], spec[1], f), "%s %d/%d" % [spec[0], spec[1], f])
+	for spec: Array in [["office", 52, 1], ["cafe", 54, 2]]:
+		ok.call(game.build_at(spec[0], spec[1], spec[2]), "%s %d/%d" % spec)
+	ok.call(game.build_at("lift", 9, 0, 7), "lift A through the offices at 6-13")
+	ok.call(game.build_at("lift", 26, 0, 7), "lift B through the flats")
+	ok.call(game.build_at("lift", 43, 0, 7), "lift C through the cafés (1 + 2 bays left)")
+	# Older layouts: a lift 2 bays from A, and two touching lifts through an office (gap 0 then).
+	game.rules.lift_min_gap_bays = 0
+	ok.call(game.build_at("lift", 14, 0, 7), "lift D, 2 bays from A (legacy)")
+	ok.call(game.build_at("lift", 52, 0, 3), "lift E (legacy)")
+	ok.call(game.build_at("lift", 55, 0, 3), "lift F touching E (legacy)")
+	game.rules.lift_min_gap_bays = 3
+	game.state.grandfather_close_pairs()
+	_expect(game.state.verify_integrity().is_empty(), "the tower is consistent: %s" % [game.state.verify_integrity()])
+	game.close_all_modals()
+	game.history.clear()
+	var checks := {}
+	var relaid := 0
+	var compact := 0
+	for r: RoomInstance in game.state.rooms():
+		var v := game.view.visual(r.id)
+		if v != null and v.room_layout != null:
+			relaid += 1
+			if v.room_layout.compact:
+				compact += 1
+	checks["relaid_rooms"] = relaid
+	checks["compact_rooms"] = compact
+	_expect(relaid == 6 * 4 + 2, "every crossed room is re-laid: %d" % relaid)
+	_expect(compact == 2, "the office and café between the touching lifts use the compact layout: %d" % compact)
+	checks["close_pairs"] = game.state.close_pairs()
+	var area := game.hud.world_rect()
+	var frame := func(bay: float, floor_y: float, zoom: float) -> void:
+		game.hud.toasts.clear()
+		_move(Vector2(get_viewport().get_visible_rect().size.x - 60.0, get_viewport().get_visible_rect().size.y * 0.5)) # off the tower
+		game.camera.set_zoom_level(zoom)
+		game.camera.zoom = Vector2.ONE * zoom
+		game.camera.centre_on(Vector2(bay * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * floor_y))
+	var shots: Array = []
+	# Day 2, mid-morning and noon: everyone at work or out.
+	game.run_ticks(game.sim.day_start(2) + 10 * 3600 - game.state.clock.seconds)
+	game.view.refresh_lighting()
+	frame.call(30.0, 3.6, clampf(area.size.x / (WorldGrid.BAY_W * 64.0), 0.3, 1.0))
+	await _frames(8)
+	_place_label(label)
+	await _shot("u4-wip-1-overview-1000")
+	shots.append("u4-wip-1-overview-1000")
+	frame.call(13.0, 2.5, 1.5)
+	await _frames(6)
+	await _shot("u4-wip-2-offices-and-close-pair-1000")
+	shots.append("u4-wip-2-offices-and-close-pair-1000")
+	frame.call(36.0, 4.5, 1.3)
+	await _frames(6)
+	await _shot("u4-wip-3-flat-and-narrow-cafe-1000")
+	shots.append("u4-wip-3-flat-and-narrow-cafe-1000")
+	frame.call(56.0, 1.6, 1.6)
+	await _frames(6)
+	await _shot("u4-wip-4-compact-layouts-1000")
+	shots.append("u4-wip-4-compact-layouts-1000")
+	# A rush: queues capped between the close lifts, "+N" counts. Search the morning of day 3,
+	# then frame the busiest capped queue.
+	game.run_ticks(game.sim.day_start(3) + 7 * 3600 - game.state.clock.seconds)
+	var best := 0
+	var best_key := Vector3i(-1, 0, 0)
+	for i in 3 * 3600:
+		game.run_ticks(1)
+		var over := game.view.sim_layer.queue_overflow()
+		for k: Vector3i in over:
+			if int(over[k]) > best:
+				best = int(over[k])
+				best_key = k
+		if best >= 1:
+			break # shoot while the "+N" is on screen
+	checks["queue_overflow_seen"] = best
+	checks["queue_overflow_clock"] = game.state.clock.seconds
+	checks["queue_overflow_at"] = [best_key.x, best_key.y, best_key.z, Floors.label(best_key.y)]
+	game.view.refresh_lighting()
+	var lr := game.state.get_room(best_key.x)
+	frame.call((lr.bay + 1.5) if lr != null else 15.0, best_key.y + 0.6, 1.4)
+	await _frames(6)
+	await _shot("u4-wip-5-rush-capped-queues")
+	shots.append("u4-wip-5-rush-capped-queues")
+	_expect(best > 0, "the rush shows a capped queue with a +N count (%d)" % best)
+	# Night: dark offices, lit shafts in front of them.
+	game.run_ticks(game.sim.day_start(4) + 2 * 3600 - game.state.clock.seconds)
+	game.view.refresh_lighting()
+	var shaft_dimmed := 0
+	for d: Rect2 in game.view.lighting.dark_rects():
+		for r: RoomInstance in game.state.rooms():
+			if game.rules.get_type(r.type_id).is_lift():
+				var sr := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+				if minf(d.end.x, sr.end.x) - maxf(d.position.x, sr.position.x) > 0.01 and d.intersects(sr):
+					shaft_dimmed += 1
+	checks["dark_rects_over_shafts_at_0200"] = shaft_dimmed
+	_expect(shaft_dimmed == 0, "no shaft is dimmed with the dark rooms at 02:00 (%d)" % shaft_dimmed)
+	frame.call(30.0, 3.6, clampf(area.size.x / (WorldGrid.BAY_W * 64.0), 0.3, 1.0))
+	await _frames(8)
+	await _shot("u4-wip-6-night-0200")
+	shots.append("u4-wip-6-night-0200")
+	# Back to day for the preview and inspector.
+	game.run_ticks(game.sim.day_start(4) + 11 * 3600 - game.state.clock.seconds)
+	game.view.refresh_lighting()
+	frame.call(34.0, 3.5, 0.9)
+	await _frames(6)
+	game.hud.toasts.clear()
+	game.set_tool("lift")
+	var top := await _u4_lift_drag(_l_cell(36.5, 0), _l_cell(36.5, 4))
+	var pv_ok := _l_preview()
+	pv_ok["passes"] = game.view.preview.passes_rects().size()
+	await _shot("u4-wip-7-preview-passes-through")
+	shots.append("u4-wip-7-preview-passes-through")
+	_expect(pv_ok.get("valid", false) and String(pv_ok["tip"]).contains("Passes through"), "legal drag names the rooms: %s" % [pv_ok])
+	_key(KEY_ESCAPE)
+	_hw_mouse(top, false)
+	await _frames(4)
+	game.hud.toasts.clear()
+	game.set_tool("lift")
+	var top2 := await _u4_lift_drag(_l_cell(31.5, 0), _l_cell(31.5, 4))
+	var pv_bad := _l_preview()
+	pv_bad["columns"] = game.view.preview.column_rects().size()
+	await _shot("u4-wip-8-preview-too-close-columns")
+	shots.append("u4-wip-8-preview-too-close-columns")
+	_expect(not pv_bad.get("valid", true) and String(pv_bad["tip"]).contains("Too close to") and String(pv_bad["tip"]).contains("Nearest columns"),
+			"refused drag names the blocker and the nearest columns: %s" % [pv_bad])
+	var h := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+	_key(KEY_ESCAPE)
+	_hw_mouse(top2, false)
+	await _frames(4)
+	_expect(SaveCodec.encode(game.state, 1, game.sim).sha256_text() == h, "the refused drag built nothing")
+	# Inspectors.
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = game.state.base_at(6, 3).id
+	game._show_selected_info()
+	frame.call(13.0, 3.5, 1.2)
+	await _frames(6)
+	var room_text := game.hud.info_text()
+	await _shot("u4-wip-9-office-inspector")
+	shots.append("u4-wip-9-office-inspector")
+	game.selected_room_id = game.state.shaft_at(14, 1).id
+	game._show_selected_info()
+	await _frames(6)
+	var shaft_text := game.hud.info_text()
+	var links: Array = []
+	for b: Button in game.hud.inspector_link_buttons():
+		links.append(b.text)
+	await _shot("u4-wip-10-shaft-inspector-close-neighbour")
+	shots.append("u4-wip-10-shaft-inspector-close-neighbour")
+	_expect(room_text.contains("A lift passes through (bays 9–11)"), "office inspector: %s" % room_text)
+	_expect(shaft_text.contains("Closer than the 3-bay spacing"), "shaft inspector notes the close neighbour: %s" % shaft_text)
+	_write_json("u4-wip%s.json" % _suffix(), {"checks": checks, "preview_ok": pv_ok, "preview_refused": pv_bad,
+		"office_inspector": room_text, "shaft_inspector": shaft_text, "shaft_links": links, "shots": shots,
+		"build_state_sha256": SaveCodec.encode(game.state, 1, game.sim).sha256_text()})
+
+
+## Presses the lift tool at `from_world` and drags, a step a frame like a player, to `to_world`
+## without releasing; returns the pointer's screen position.
+func _u4_lift_drag(from_world: Vector2, to_world: Vector2) -> Vector2:
+	var from := game.camera.world_to_screen(from_world)
+	_hw_mouse(from)
+	await _frames(2)
+	_hw_mouse(from, true)
+	await _frames(2)
+	var to := game.camera.world_to_screen(to_world)
+	var at := from
+	for i in 16:
+		at = from.lerp(to, float(i + 1) / 16.0)
+		_hw_mouse(at)
+		await _frames(1)
+	await _frames(6)
+	return at

@@ -28,9 +28,29 @@ released, and these entries describe work in progress.
 - Tests changed with the rule: the U3 test that a café or office blocks a shaft now checks the U4
   matrix; "unit in the way" tests use stairs; U3 tests that need shafts closer than 3 bays use a
   0-bay gap to stand in for older layouts.
-- **Not yet in this slice:** drawing interiors around the shaft, the passage in front of the core,
-  queue caps, preview and inspector wording (U4b); acceptance measurements and footage (U4c);
-  moving a stair flight (U4d).
+- **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
+  (U4d).
+
+### U4b: drawing, queues, preview and inspector for lifts through rooms (work in progress)
+- **Crossed rooms are re-laid, not cut.** Desks, tables, stools, sofas, kitchens and beds are
+  laid out again in the uncovered stretches, shared in proportion and scaled no smaller than
+  70%; if they cannot fit, a documented compact layout is used (bench row, standing ledge,
+  studio sofa). A plant fills a short niche and the entrance sign sits where people arrive.
+  People use the re-laid places; night lighting dims only the uncovered room, never a shaft;
+  flat windows and café steam follow the new layout.
+- **Passage plate** across the shaft at each landing it serves, so the lift reads as a core.
+- **Capped queues:** a queue stops halfway to the next lift on the same side, or at the built
+  edge; the rest are counted with a "+N" badge. Nobody is lost or drawn twice.
+- **Preview:** a legal drag lists what it passes through ("Passes through: Office Suite ×4
+  (floors 1–4). They stay open.") and how far the shaft can reach, and outlines those rooms. A
+  refused drag names the near shaft, outlines it, and marks the nearest columns that fit with
+  dashed green outlines ("Nearest columns that fit G–4: bays 20 and 32"). Handle drags name the
+  rooms too.
+- **Inspector:** a crossed room says "A lift passes through (bays a–b). The room stays open." and
+  links to the shaft; a shaft lists the rooms it passes through (with links) and any older,
+  closer neighbour ("Closer than the 3-bay spacing … built before the rule.").
+- **Help:** a new "Lift through rooms" row.
+- QA scenario `u4-wip` (exported build) records genuine WIP stills and checks.
 
 ### P3.2: room state follows occupancy, day and night (P3 proposal §4/§6/§9.4; awaiting James's review)
 - **Lights follow real presence at the actual time.** An office is lit while anyone is in it, and
