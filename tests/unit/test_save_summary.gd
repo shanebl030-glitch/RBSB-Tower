@@ -70,3 +70,29 @@ func test_an_older_format_save_is_described_without_being_upgraded_on_disk() -> 
 	var line := SaveSummary.describe(copy, rules)
 	check(line.begins_with("slot_3.rbsbsave: OK") and line.contains("format 1"), "a v0.1.0 save is read as format 1: %s" % line)
 	check_eq(FileAccess.get_sha256(copy), before, "the file is never rewritten")
+
+
+# --- SU2b-2: `--check-save=FILE`, the updater's machine-readable reader (SAFE-UPDATES-DESIGN §6.3)
+
+func test_check_save_gives_one_machine_line_from_the_real_loader() -> void:
+	var rules := shipped_rules()
+	var t := _tower(rules)
+	var state: TowerState = t[0]
+	var path := _write("slot_1.rbsbsave", SaveCodec.encode(state, 1766600000, t[1]))
+	var before := FileAccess.get_sha256(path)
+	var line := SaveSummary.check_line(path, rules)
+	check_eq(line, "RBSB-CHECK-SAVE ok format=%d day=%d time=%02d:%02d" % [SaveCodec.version_for(state), state.clock.day(),
+			state.clock.hour(), state.clock.minute()], "an openable save")
+	check_eq(FileAccess.get_sha256(path), before, "never changes the file")
+	var bad := _write("slot_2.rbsbsave", SaveCodec.encode(state, 1766600000, t[1]).replace("\"balance\"", "\"balanse\""))
+	check(SaveSummary.check_line(bad, rules).begins_with("RBSB-CHECK-SAVE refused "), "a damaged save is refused with its reason")
+	check(SaveSummary.check_line(DIR.path_join("none.rbsbsave"), rules).begins_with("RBSB-CHECK-SAVE refused "), "a missing file is refused")
+	check(SaveSummary.check_line(_write("e.rbsbsave", ""), rules).begins_with("RBSB-CHECK-SAVE refused "), "an empty file is refused")
+	var big := FileAccess.open(DIR.path_join("big.rbsbsave"), FileAccess.WRITE)
+	big.store_buffer(PackedByteArray([123]))
+	big.seek(SaveCodec.MAX_FILE_BYTES + 10)
+	big.store_8(125)
+	big.close()
+	check(SaveSummary.check_line(DIR.path_join("big.rbsbsave"), rules).begins_with("RBSB-CHECK-SAVE refused "), "an oversized file is refused without being read")
+	for l: String in [line, SaveSummary.check_line(bad, rules)]:
+		check(not l.contains("\n") and l.to_ascii_buffer().get_string_from_ascii() == l, "one plain ASCII line: %s" % l)

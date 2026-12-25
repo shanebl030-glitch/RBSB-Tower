@@ -25,3 +25,31 @@ static func describe(path: String, rules: GameRules) -> String:
 		when = Time.get_datetime_string_from_unix_time(res.saved_at_unix + offset, true).left(16)
 	return "%s: OK - %s, %s, %d rooms, %d people, format %d, saved %s" % [name, res.state.clock.label(),
 			Money.format(res.state.balance), res.state.room_count(), people, res.schema_version, when]
+
+
+## SU2b-2 (SAFE-UPDATES-DESIGN §6.3): the updater's machine-readable verdict, from the same loader
+## as Load, and never written. One plain ASCII line:
+##   RBSB-CHECK-SAVE ok format=9 day=3 time=09:30
+##   RBSB-CHECK-SAVE refused <reason>
+## A file larger than the save limit is refused without being read. The updater runs this on a
+## copy, with a throwaway data folder (`-- --check-save=FILE`).
+static func check_line(path: String, rules: GameRules) -> String:
+	if not FileAccess.file_exists(path):
+		return "RBSB-CHECK-SAVE refused no such file"
+	var size := FileAccess.get_size(path)
+	if size == 0:
+		return "RBSB-CHECK-SAVE refused the file is empty"
+	if size > SaveCodec.MAX_FILE_BYTES:
+		return "RBSB-CHECK-SAVE refused the file is larger than any save can be"
+	var res := SaveCodec.decode(FileAccess.get_file_as_string(path), rules)
+	if not res.ok:
+		return "RBSB-CHECK-SAVE refused " + _plain(res.error)
+	var c := res.state.clock
+	return "RBSB-CHECK-SAVE ok format=%d day=%d time=%02d:%02d" % [res.schema_version, c.day(), c.hour(), c.minute()]
+
+
+static func _plain(text: String) -> String:
+	var out := ""
+	for ch in text.replace("\n", " "):
+		out += ch if ch.unicode_at(0) >= 0x20 and ch.unicode_at(0) < 0x7f else "?"
+	return out

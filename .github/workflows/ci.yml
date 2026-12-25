@@ -138,6 +138,9 @@ jobs:
       - name: SU2b snapshot on a nearly full disk (real tmpfs ENOSPC)
         run: tools/tests/test_snapshot_low_space.sh
 
+      - name: SU2b save readers agree with the real Load result (6526a9b --save-info, this build --check-save)
+        run: tools/tests/test_save_reader_agreement.sh
+
       - name: Package test candidates and checksums
         run: tools/package.sh
 

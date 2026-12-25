@@ -94,9 +94,23 @@ func _ready() -> void:
 	# `-- --save-info=FILE [--save-info=FILE ...]`: describe save files (read only) and quit. Used
 	# by the package's save scripts, which run it with a throwaway data folder.
 	var infos: PackedStringArray = []
+	var checks: PackedStringArray = []
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--save-info="):
 			infos.append(a.trim_prefix("--save-info="))
+		elif a.begins_with("--check-save="):
+			checks.append(a.trim_prefix("--check-save="))
+	# `-- --check-save=FILE`: the updater's one-line verdict from the real loader (read only;
+	# SAFE-UPDATES-DESIGN §6.3). Exit status 0 when every file is openable, 1 otherwise.
+	if not checks.is_empty():
+		var check_rules := GameRules.load_default()
+		var all_ok := true
+		for f: String in checks:
+			var line := SaveSummary.check_line(f, check_rules)
+			all_ok = all_ok and line.begins_with("RBSB-CHECK-SAVE ok ")
+			print(line)
+		get_tree().quit.call_deferred(0 if all_ok else 1)
+		return
 	if not infos.is_empty():
 		var info_rules := GameRules.load_default()
 		for f: String in infos:
