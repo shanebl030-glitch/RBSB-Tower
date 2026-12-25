@@ -2864,7 +2864,7 @@ func _p32_lights() -> void:
 		return
 	var label := _provisional_label("P3.2 lighting review capture · cafés on interim hours until P3.4")
 	var shots: Array = []
-	var whole := func() -> void: _frame_world(31.0, 4.6, minf(0.42, 0.9 * game.hud.world_rect().size.y / (12.5 * WorldGrid.FLOOR_H)))
+	var whole := func() -> void: _frame_world(31.0, 4.6, minf(0.42, minf(0.9 * game.hud.world_rect().size.y / (12.5 * WorldGrid.FLOOR_H), 0.95 * game.hud.world_rect().size.x / (64.0 * WorldGrid.BAY_W))))
 	# The whole tower through a day (day 2, everyone moved in on their own).
 	for t: Array in [["p32-tower-0300-night", 3 * 3600], ["p32-tower-0630-dawn", 6 * 3600 + 1800],
 			["p32-tower-0900-morning", 9 * 3600], ["p32-tower-1200-day", 12 * 3600], ["p32-tower-1730-leaving", 17 * 3600 + 1800],
@@ -2917,7 +2917,7 @@ func _p32_movie() -> void:
 	var label := _provisional_label("P3.2 lighting clip · paused, 1×, 3×, 10× · cafés on interim hours")
 	var segs: Array = []
 	_p32_to(2, 17 * 3600 + 40 * 60)
-	_frame_world(31.0, 4.6, minf(0.42, 0.9 * game.hud.world_rect().size.y / (12.5 * WorldGrid.FLOOR_H)))
+	_frame_world(31.0, 4.6, minf(0.42, minf(0.9 * game.hud.world_rect().size.y / (12.5 * WorldGrid.FLOOR_H), 0.95 * game.hud.world_rect().size.x / (64.0 * WorldGrid.BAY_W))))
 	for seg: Array in [[SimClock.Speed.PAUSED, 60, "paused 17:40"], [SimClock.Speed.NORMAL, 150, "1x"],
 			[SimClock.Speed.FAST, 150, "3x"], [SimClock.Speed.FASTEST, 1050, "10x through dusk"]]:
 		var f0 := Engine.get_frames_drawn()

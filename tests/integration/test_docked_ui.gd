@@ -556,3 +556,32 @@ func test_james_reproduction_wheel_then_drag_after_80_ms() -> void:
 	await wait_frames(60)
 	check(game.camera.screen_to_world(c).distance_to(w) > 30.0, "the drag is not erased when the zoom settles")
 	_check_grab_kept("James's reproduction", grabbed, c + Vector2(100, 80))
+
+
+## Help grows with the game (P3.2 added lighting rows): at every size and UI scale its Close
+## button stays on screen and every row can be reached (the rows scroll when they do not fit).
+func test_help_fits_the_window_at_every_size_and_scale() -> void:
+	await _start()
+	for size: Vector2i in SIZES:
+		for ui_scale: float in SettingsStore.UI_SCALES:
+			await _set_window(size, ui_scale)
+			game.open_help()
+			await wait_frames(4)
+			var label := "%s at UI scale %.1f" % [size, ui_scale]
+			var vp := tree.root.get_visible_rect()
+			var dialog := game.modal_host.find_child("HelpDialog", true, false) as Control
+			check(dialog != null, "%s: Help opens" % label)
+			if dialog == null:
+				continue
+			var close := dialog.find_child("CloseButton", true, false) as Button
+			check(close != null and vp.grow(0.5).encloses(close.get_global_rect()), "%s: Close on screen (%s in %s)" % [label, close.get_global_rect() if close else Rect2(), vp])
+			var rows := dialog.find_child("HelpRows", true, false) as ScrollContainer
+			check(rows != null, "%s: the rows sit in a scroll area" % label)
+			if rows != null:
+				var grid := rows.get_child(0) as Control
+				var last := grid.get_child(grid.get_child_count() - 1) as Control
+				rows.ensure_control_visible(last)
+				await wait_frames(2)
+				check(rows.get_global_rect().grow(0.5).encloses(last.get_global_rect()), "%s: the last row can be scrolled into view" % label)
+			game.close_all_modals()
+			await wait_frames(2)

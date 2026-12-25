@@ -24,6 +24,9 @@ released, and these entries describe work in progress.
 - **Day and night:** a gradual sky (night, dawn, day, dusk) with the sun's and moon's arcs, stars
   and skyline windows lit after dusk; unlit rooms are only slightly dimmer by day and dark at
   night; flat windows show the night; the street and frame darken and the street lamps come on.
+- **Help** gains rows for room lights and the safety layer, and its rows now scroll when they do
+  not fit the window, so Close stays on screen at every size and UI scale (found by CI at
+  2560×1600).
 - No simulation, behaviour or save change (format 8 unchanged; identical transfer hash, snapshot
   and save with or without lighting). Provisional artwork.
 

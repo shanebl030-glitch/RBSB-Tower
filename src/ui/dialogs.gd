@@ -297,6 +297,11 @@ class SystemReportDialog extends ModalDialog:
 
 
 class HelpDialog extends ModalDialog:
+	## The rows scroll when they do not fit the window (any size or UI scale), so Close stays on
+	## screen however long the list grows.
+	var _rows: ScrollContainer
+	var _grid: GridContainer
+
 	func _init() -> void:
 		super()
 		name = "HelpDialog"
@@ -305,7 +310,12 @@ class HelpDialog extends ModalDialog:
 		grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 28)
 		grid.add_theme_constant_override("v_separation", 5)
-		content.add_child(grid)
+		_grid = grid
+		_rows = ScrollContainer.new()
+		_rows.name = "HelpRows"
+		_rows.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_rows.add_child(grid)
+		content.add_child(_rows)
 		for pair: Array in [
 				["Left click", "Build / select / demolish (depending on tool)"],
 				["Right click or Esc", "Cancel the current tool"],
@@ -321,7 +331,7 @@ class HelpDialog extends ModalDialog:
 				["Drag a lift's end handle", "Select tool: extend or shorten the shaft (preview first; Esc or right click cancels)"],
 				["Lift inside a lobby", "A shaft may stand in a lobby; keep 2 free bays as its entrance. Click the shaft to reach the lobby"],
 				["X or Delete", "Demolish tool (a connected lobby is removed as a whole)"],
-				["Room lights", "On while someone is in; homes go dark while residents sleep. Cafés: provisional hours 10:00–20:00"],
+				["Room lights", "On while someone is in; homes go dark while residents sleep. Cafés: interim hours 10:00–20:00"],
 				["Green glow on stairs", "Emergency exit signs: a separate safety lighting layer, always on"],
 				["Space (tap)", "Pause / resume time"],
 				["[ and ]  (or , and .)", "Slower / faster (1×, 3×, 10×)"],
@@ -335,3 +345,17 @@ class HelpDialog extends ModalDialog:
 			grid.add_child(UiTheme.label(pair[0]))
 			grid.add_child(UiTheme.label(pair[1], "DimLabel"))
 		add_button("Close", close, "PrimaryButton")
+		resized.connect(_fit_rows)
+		_fit_rows.call_deferred()
+
+	## Gives the rows their full height when it fits, else what the window leaves after the
+	## title, the Close button, the panel's padding and a margin.
+	func _fit_rows() -> void:
+		if not is_inside_tree():
+			return
+		var want := _grid.get_combined_minimum_size()
+		var others := content.get_combined_minimum_size().y - _rows.get_combined_minimum_size().y
+		var pad := panel.get_theme_stylebox("panel").get_minimum_size().y
+		var avail := size.y - others - pad - 32.0
+		var bar := _rows.get_v_scroll_bar().get_combined_minimum_size().x
+		_rows.custom_minimum_size = Vector2(want.x + bar + 4.0, clampf(want.y, 80.0, maxf(80.0, avail)))
