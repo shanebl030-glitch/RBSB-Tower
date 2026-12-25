@@ -2,14 +2,18 @@
 
 Created By Shane BlackbuRn
 
-**Status:** design only, revision 2. It is for Shano's review and explicit approval before any
+**Status:** design only, revision 3. It is for Shano's review and explicit approval before any
 implementation. Nothing here has been built, published, installed or run as an update, and no code
-exists for it.
+exists for it. Revision 3 brings the design up to Shano's real setup after U4, adds the two
+transaction requirements from James's tooling reviews, and restates D1–D9 (§13) with the next gate
+(§14). Changes are listed in §16.
 
 **Sources:**
 - owner requirement 8027620091;
 - James's P3.2 sign-off 8052315933;
 - James's design review of revision 1, 8052513162 (seven required revisions; see §15);
+- James's U4 tooling reviews 8062585603 and 8063651966, and Shano's roadmap approval 8063774538
+  (revision 3; see §16);
 - BETA2-ROADMAP.md stage 6.
 
 Decisions that need Shano are marked **[Dn]** and collected in §13, each with a recommendation.
@@ -50,12 +54,13 @@ Wording used throughout:
 | Area | Today |
 |---|---|
 | Distribution | `tools/package.sh` makes a **reproducible** `RBSB-Tower-<ver>-<candidate>-<commit>-linux-x86_64.tar.gz` (fixed order, owners and times) and `SHA256SUMS.txt`. Anyone can rebuild an archive from its commit and get the same bytes, which §5.5 uses for independent verification. |
-| Install | No installer: extract and run `RBSB-Tower.x86_64` plus `RBSB-Tower.pck`. Shano plays the `eaaffed7d29f` P3.1 test candidate from Downloads, through a desktop shortcut. |
+| Install | No installer: extract and run `RBSB-Tower.x86_64` plus `RBSB-Tower.pck`. **Shano's active build is the U4 candidate `6526a9b8ce24`** (8063111851), extracted into its own folder; he keeps his RBSB-Tower files organised under `~/Downloads/RBSB-Tower`. He starts it with `play-test-profile.sh` from **his own desktop launcher**, which has a **custom icon** and the **NVIDIA PRIME offload** prefix (`env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia …`). Earlier builds (`b393040`, `eaaffed7d29f`) are still on his disk. |
 | Menu entry | `install-desktop-entry.sh` writes `~/.local/share/applications/rbsb-tower.desktop` for **that** folder (marked `X-RBSB-Tower-Entry=1`). |
-| Game data | `$XDG_DATA_HOME/RBSB-Tower/` (default `~/.local/share/RBSB-Tower/`). It holds `saves/slot_N.rbsbsave`, `.bak`, `.tmp` (an interrupted save, ignored), `slot_N.v7-K.rbsbsave` (verified pre-format-8 copies, never deleted) and `settings.cfg`. |
-| Save safety | Atomic write with read-back. Full validation before restoring. Older schemas are upgraded in memory and written only when the player saves. A newer schema is refused ("made by a newer version") and the file left untouched. Formats in use: **7** (eaaffed and current) and **8** (current, only while a lift stands in a lobby). |
+| Game data | `$XDG_DATA_HOME/RBSB-Tower/` (default `~/.local/share/RBSB-Tower/`). It holds `saves/slot_N.rbsbsave`, `.bak`, `.tmp` (an interrupted save, ignored), `slot_N.v7-K.rbsbsave` and `slot_N.pre-9-K.rbsbsave` (verified pre-upgrade copies, never deleted) and `settings.cfg`. **Shano's current tower is not there:** `play-test-profile.sh` sets `XDG_DATA_HOME` to the build's own `test-profile/`, so it lives in `<6526a9b folder>/test-profile/RBSB-Tower/`. An older tower may still be in the normal location. |
+| Save safety | Atomic write with read-back. Full validation before restoring. Older schemas are upgraded in memory and written only when the player saves. A newer schema is refused ("made by a newer version") and the file left untouched. Formats in use: **7**, **8** (a lift standing in a lobby, from U3) and **9** (a lift through a café, office or flat, from U4). 6526a9b reads 1–9; b393040 reads up to 8; eaaffed reads up to 7. |
 | Settings | `settings.cfg` key/values. Bad values fall back to defaults, and unknown keys are **dropped** when a version saves settings. |
-| Old-build checks | U3c drove the real eaaffed executable to load format-7 saves and to refuse format 8 cleanly. §6.3 builds on this. |
+| Old-build checks | U3c drove the real eaaffed executable to load format-7 saves and refuse format 8. The U4 rehearsals drove the real b393040 executable to load its own tower and refuse format 9 without changing the file. **6526a9b has a read-only reader**, `-- --save-info=FILE`, using the game's own loader (§6.3). |
+| Upgrade tools in the package | `find-my-saves.sh`, `backup-my-saves.sh --from`, `copy-saves-to-test-profile.sh --from` and `install-desktop-entry.sh --test-profile --nvidia-offload` (U4, reviewed in 8062585603 and 8063651966). They are manual helpers, not the updater; §8.6 lists what the updater must do better. |
 | Network | None. |
 
 ## 3. Threat, failure and environment model
@@ -78,8 +83,9 @@ Wording used throughout:
 - Malware already running as Shano's user. It can change anything in his home folder.
 - A signing key that is stolen and used before Shano notices. Detection and recovery are in §5.6;
   prevention is key custody (D2).
-- The legacy eaaffed binary run **directly** from Downloads. It knows nothing of this design, so
-  it cannot take part in locking (§9.2).
+- Legacy builds (6526a9b and earlier) run **directly** from their folders, or through their own
+  `play-test-profile.sh`. They know nothing of this design, so they cannot take part in locking
+  (§9.2).
 
 **Environment assumptions** (checked where possible, otherwise documented)
 - Local POSIX filesystem: ext4, btrfs or xfs.
@@ -100,7 +106,7 @@ Wording used throughout:
 | Part | Role | Replaced how |
 |---|---|---|
 | **Launcher shim** `launcher/rbsb-tower` (≈40 lines of bash) | The stable path that the menu entry and shortcut run. It takes the session lock (§9.1), then `exec`s the current updater. Contains no trust logic. | Only by the bootstrap installer, or by a signed updater release (§4.3). |
-| **Updater** `trust/updater/<id>/` (an exported Godot 4.7.2 headless build containing **only** updater code: no game code, no saves logic beyond the read-only classifier, §6.3) | The **trust anchor**, independent of the active game version. It verifies signatures and manifests, extracts archives with its own strict reader, runs the transaction journal, snapshots and restores, launches the game and performs health checks. It still works when no game version starts and after rolling back to eaaffed. | Only through a signed manifest that names a new updater. Activated by the same journaled transaction, with the previous updater kept (§4.3). |
+| **Updater** `trust/updater/<id>/` (an exported Godot 4.7.2 headless build containing **only** updater code: no game code, no saves logic beyond the read-only classifier, §6.3) | The **trust anchor**, independent of the active game version. It verifies signatures and manifests, extracts archives with its own strict reader, runs the transaction journal, snapshots and restores, launches the game and performs health checks. It still works when no game version starts and after rolling back to the legacy build. | Only through a signed manifest that names a new updater. Activated by the same journaled transaction, with the previous updater kept (§4.3). |
 | **Game versions** `versions/<id>/` | Immutable, read-only, verified folders. A game version never verifies, activates or rolls back anything; it only asks the updater (§9.1). | Never modified; new versions are added beside them. |
 
 Why a separate Godot updater rather than a script calling `openssl`:
@@ -112,14 +118,15 @@ Why a separate Godot updater rather than a script calling `openssl`:
 ### 4.2 Layout
 
 ```
-<install root> = ~/.local/share/rbsb-tower-app/             (D1)
+<install root> = (D1) option A ~/.local/share/rbsb-tower-app/
+                       option B ~/Downloads/RBSB-Tower/managed/app/
   launcher/rbsb-tower                 stable shim (menu entry and shortcut target)
   launcher/rbsb-tower.svg             stable icon path
   trust/trust.json                    trust state (§5.3): keys, highest sequence, verified releases
   trust/trust.json.prev               previous trust state (for journal recovery only)
   trust/updater/<id>/                 updater builds; trust/updater/current -> <id>, previous -> <id>
   versions/<id>/                      verified game versions (read-only)
-  versions/legacy-eaaffed7d29f/       imported, verified copy of Shano's current build (§10)
+  versions/legacy-6526a9b8ce24/       imported, verified copy of Shano's active build (§10)
   current -> versions/<id>            active game version
   previous -> versions/<id>           last known-good before current
   state/lock                          session lock (§9.1)
@@ -127,11 +134,25 @@ Why a separate Godot updater rather than a script calling `openssl`:
   state/consent/<id>.json             approvals bound to digests (§7.2)
   state/staging/<random>/             exclusive staging (0700), one per operation
   state/health/                       per-attempt health tokens (§9.3)
-<data root> = $XDG_DATA_HOME/RBSB-Tower/ (resolved exactly as Godot resolves it)
-  saves/  settings.cfg                as today, unchanged location
+<data root> = (D1) option A $XDG_DATA_HOME/RBSB-Tower/ (resolved exactly as Godot resolves it)
+                    option B ~/Downloads/RBSB-Tower/managed/data/RBSB-Tower/ (the shim sets
+                             XDG_DATA_HOME, as play-test-profile.sh does today)
+  saves/  settings.cfg                as the game writes them
   backups/<UTC>-<seq>-<reason>/       verified snapshots (§6.1), read-only, never auto-deleted
   set-aside/<UTC>-<seq>-<from-version>/   preserved timelines (§6.5), never auto-deleted
 ```
+
+**D1 options (Shano chooses; nothing existing is moved either way):**
+- **Option A, standard:** the Linux convention. Hidden from casual browsing, unaffected by tidying
+  Downloads.
+- **Option B, Shano's preference (8063651966):** everything in one visible place he already uses.
+  The installer creates `~/Downloads/RBSB-Tower/managed/` and **refuses if that folder already
+  exists and is not empty**. Nothing else under `~/Downloads/RBSB-Tower` (his existing builds,
+  their test profiles, his icon) is touched, moved or adopted without a per-item choice (§10).
+  Risks, stated plainly: Downloads is a folder people clean out, and a file manager or a cleanup
+  tool can delete it. The installer adds a `README-DO-NOT-DELETE.txt` and the updater refuses to
+  run, rather than reinstalling, if `managed/` is partly missing (§8.2 validation).
+- Both options pass the same filesystem checks (§3) and tests (T5, T13).
 
 - Staging lives under the install root, so staging-to-`versions/` renames stay on one filesystem.
 - Snapshots and set-aside live under the data root, so slot restores are same-filesystem renames.
@@ -251,13 +272,19 @@ anything is extracted or run:
 3. **Installer integrity after extraction.**
    - The installer re-checks every extracted file against a signed bootstrap manifest. That
      manifest is signed by Shano's key and its fingerprint matches step 1.
-   - It also contains `legacy_builds`: the SHA-256 of every file of the eaaffed7d29f candidate.
-     These values must also equal the ones posted on PR #2 / PR #3 when that candidate was
-     delivered; James cross-checks them during review.
+   - It also contains `legacy_builds`: the SHA-256 of every file of the **6526a9b8ce24** candidate
+     (pck `a323a505…`, executable `d9f79ab8…`, scripts and notes). These must equal the values
+     posted on PR #3 and printed by CI runs 51762365751 (6526a9b) and 51769022353 (60dde78, same
+     game files). James cross-checks them during review. Older builds (b393040, eaaffed) are added
+     only if Shano wants them as rollback targets (D6).
 4. **Legacy import (D6).**
-   - The eaaffed folder is **copied**, never moved. Each copied file is verified against
-     `legacy_builds` **before** the copy is made executable, and before the copy is ever run.
-   - The original in Downloads is not touched. A mismatch refuses the import, says which file
+   - Shano names the 6526a9b folder (the installer lists candidates with the same discovery as
+     `find-my-saves.sh`, but never picks one itself). The folder is **copied**, never moved. Each
+     copied file is verified against `legacy_builds` **before** the copy is made executable, and
+     before the copy is ever run.
+   - Its `test-profile/` is **data, not part of the build**: it is snapshotted and adopted per
+     slot (§10), never copied into `versions/`.
+   - The original folder is not touched. A mismatch refuses the import, says which file
      differs, and continues the install without a legacy rollback target, after Shano confirms.
    - The imported legacy build never verifies anything; the updater does that for every version.
 
@@ -332,13 +359,24 @@ the file. For each candidate target version, every slot file is classified:
   - The updater runs it on a **copy** of the file, in a throwaway `XDG_DATA_HOME` and working
     folder, so the real data cannot be written.
   - It runs with a time limit, and the process is killed if it hangs.
-- **The legacy eaaffed build** has no such mode. For it the updater uses a **frozen classifier**:
-  a copy of eaaffed's own save validation code (`SaveCodec` at `eaaffed7d29f`), built into the
+- **The active legacy build 6526a9b already has a real reader:** `-- --save-info=FILE` runs the
+  game's own loader and prints `slot_N.rbsbsave: OK - Day …, $…, … rooms, … people, format F` or
+  `NOT READABLE - <reason>`. The updater uses it like `--check-save`: on a **copy**, with a
+  throwaway `XDG_DATA_HOME` and `HOME`, under a time limit.
+  - Measured on the real 6526a9b binary (25 Dec): the save file is never changed, **but the
+    engine writes `RBSB-Tower/logs/godot.log` into whatever data folder it is given**. Running it
+    without a throwaway `XDG_DATA_HOME` would write into the real data root. The throwaway folder
+    is therefore a must, and T8 checks it with inotify and hashes.
+  - The corpus-agreement test (below) is run against `--save-info` too: its verdict must equal
+    the real game's Load result for every fixture.
+- **Older legacy builds (b393040, eaaffed)** have no such mode. If Shano wants either as a
+  rollback target (D6), the updater uses a **frozen classifier**:
+  a copy of that build's own save validation code (`SaveCodec` at its commit), built into the
   updater, read-only.
   - It is accepted only if a **corpus-agreement test** shows it gives exactly the same
-    ok/refused verdict as the real eaaffed executable. The executable is driven as in U3c, with
-    every fixture in the corpus: formats 1–8, tampered, truncated, overlap, mid-journey and
-    oversized.
+    ok/refused verdict as that real executable. The executable is driven as in U3c and the U4
+    rehearsals, with every fixture in the corpus: formats 1–9, tampered, truncated, overlap,
+    mid-journey and oversized.
   - Any disagreement fails the build.
 - The result per file is **openable**, **refused (reason)** or **unreadable**. Nothing is written
   during classification.
@@ -560,6 +598,37 @@ which it keeps.
   (§6.5) is applied for the fallback version. The message lists exactly what was set aside and
   restored.
 
+### 8.6 Replacing files and choosing sources (James 8062585603, 8063651966)
+The U4 helper scripts showed two weaknesses that the updater must not repeat.
+
+**Replacing existing files (slots, settings, a destination folder):**
+1. **Stage first:** copy the replacement into a new, exclusive staging folder on the same
+   filesystem (`mkdir` with a random name, mode 0700; fail if it exists), `fsync` it, and compare
+   every file with its source by SHA-256 and size. Nothing existing has been touched yet.
+2. **Then set aside:** move the current files to a **unique** set-aside name
+   (`<UTC>-<seq>-<random>`), created with a no-replace rename (`renameat2` `RENAME_NOREPLACE`, or
+   an exclusive `mkdir` followed by per-file renames into it). A name collision is an error,
+   never an overwrite or a nesting.
+3. **Then place:** rename the staged copy into place with a no-replace rename, `fsync` the
+   parent, and verify the hashes at the final path.
+4. Each of steps 1–3 is a journaled step with an undo (§8.1). A kill or a write failure at any
+   point leaves either the old files in place or the new files in place, with the set-aside
+   copy intact, and recovery says which.
+5. **Concurrency** is handled by the session lock and the `/proc` process scan (§9.1, §9.2), not
+   by checking whether a path exists just before a rename. A path check is only a sanity check.
+
+**Choosing the source (discovery is an aid, not authority):**
+- Discovery lists every data root it can find, with each slot's tower day and time, balance,
+  format and save time (read with §6.3). It also reports what each RBSB-Tower launcher starts.
+- The launcher report must model what the launcher really does. In particular,
+  `play-test-profile.sh` **exports its own** `XDG_DATA_HOME`, so an `XDG_DATA_HOME=` in the
+  shortcut's `env` prefix does not decide where that launcher's saves are. The U4 helper
+  `find-my-saves.sh` currently reports such an env value as the destination; the updater must not.
+  It must also handle `env` prefixes, quoting and escapes as the Desktop Entry Specification
+  defines them.
+- **Shano's explicit choice of source folder and his confirmation of each slot's day and balance
+  are authoritative.** With more than one candidate and no choice, nothing proceeds.
+
 ## 9. Locking, processes and health
 
 ### 9.1 One lock owner for the whole session
@@ -592,6 +661,12 @@ which it keeps.
   build is then outside the update and lock protection.
 - The Downloads folder and the original shortcut file are never changed without consent. A backup
   of the original shortcut is kept.
+- **Repointing keeps Shano's own choices (D4):** his custom icon (its `Icon=` value, and a
+  verified copy of the icon file in `launcher/` if it is a file path) and his **NVIDIA PRIME
+  offload** prefix (`env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia`). The new
+  `Exec` is that same prefix followed by the shim. The shim passes the environment on to the
+  updater and the game unchanged. The installer shows the old and new `Exec` and `Icon` lines
+  before asking.
 
 ### 9.3 Health handshake
 - For each start attempt, the updater:
@@ -631,24 +706,25 @@ which it keeps.
    - with consent, repoints the menu entry and Shano's desktop shortcut (backups kept).
 5. It starts the new version through the shim, with the health check.
 
-His format-7 saves are opened by the new version (which reads formats ≤ 8). Rolling back to the
-legacy build uses the frozen classifier and the plan in §6.5.
+His saves (formats 7–9 today) are opened by the new version. Rolling back to the 6526a9b legacy
+build classifies each slot with its own `--save-info` (§6.3) and applies the plan in §6.5.
 
-**Adopting the test-profile save (James 8052927803).** Since 25 December Shano has also played a
-copy of his tower in `b39304010d76`, in an isolated test profile (its own `XDG_DATA_HOME`). The
-bootstrap must not silently fall back to his older tower:
-- It detects candidate data roots: the normal one and any test profiles he points it at. It shows
-  each slot's tower day and time, the game version that saved it and its format.
-- Shano chooses **per slot** which tower to adopt into the managed data root. The default is the
-  newest tower day where both copies are the same tower; otherwise nothing is chosen until he
-  picks.
-- **Both** roots are snapshotted (verified, read-only) before anything is copied. The slots not
+**Adopting the tower from the candidate's test profile (James 8052927803, 8063651966).** Shano's
+current tower lives in `<6526a9b folder>/test-profile/RBSB-Tower/`, not in the normal data root.
+The bootstrap must not silently fall back to an older tower:
+- It lists candidate data roots with §8.6 discovery: the normal one, the test profile of every
+  build folder it finds (including under `~/Downloads/RBSB-Tower`), and any folder Shano names.
+  Each slot shows its tower day and time, balance, format and the build that wrote it.
+- Shano chooses the source folder and confirms **per slot** which tower to adopt into the managed
+  data root. There is no default when towers differ; nothing proceeds until he picks.
+- **Every source root is snapshotted** (verified, read-only) before anything is copied. Slots not
   adopted are kept in `set-aside/`, so either timeline can be restored later through §6.5.
-- The adopted test-profile slots are format 7 or 8, both readable by the new version. Rolling back
-  to `eaaffed` restores the format-7 snapshot for any format-8 slot, as in §6.5.
-- Neither source folder is changed: test profiles and the normal data root stay as they were.
-- Tests: T13 adds adopting a newer test-profile copy over an older normal root, a mixed per-slot
-  choice, and refusing to proceed without a choice when the towers differ.
+- The adopted slots are copied with §8.6 (stage, verify, place), never moved.
+- Neither source folder is changed: the test profile, the 6526a9b folder, the normal data root,
+  his desktop launcher (unless he consents, §9.2) and his icon stay as they were.
+- Tests: T13 adds adopting a test-profile tower over an older normal root, a mixed per-slot
+  choice, refusing to proceed without a choice, an env-prefixed launcher with a custom icon, and
+  option B with an existing non-empty `managed/` (refused).
 
 ## 11. Tools and dependencies
 - **`rbsb-sign`** (the updater build in a signing mode, run only on Shano's machine): it generates
@@ -675,42 +751,67 @@ bootstrap must not silently fall back to his older tower:
 | T5 | Free space | Separate install and data filesystems (`XDG_DATA_HOME` on another mount): each short in turn; the shared-filesystem sum; an unsupported filesystem type refused. |
 | T6 | Anti-replay | Equal or lower sequence refused; rollback then replay of the newer release with a **different** digest refused; exact reactivation of a removed release (same digests) accepted; floor unchanged after rollback, journal recovery and updater reinstall. |
 | T7 | Consent binding | Approve, then change the staged file, the manifest or the slot contents (play and save): activation refuses and asks again; a forged request file without a consent record is refused. |
-| T8 | Saves, real reader | Frozen-classifier **corpus agreement with the real eaaffed executable** (formats 1–8, tampered, truncated, overlap, mid-journey); `--check-save` on copies never writes (watched with inotify and hashes); hang in `--check-save` killed. |
+| T8 | Saves, real reader | `--save-info` (6526a9b) and `--check-save` (later builds) agree with the real Load result on the corpus (formats 1–9, tampered, truncated, overlap, mid-journey); run on copies with a throwaway data root they never write to the real one (inotify and hashes; the engine log lands in the throwaway root); a hang is killed. Frozen classifiers for older builds only if D6 includes them, each with corpus agreement against its real executable. |
 | T9 | Save plans | Every row of §6.5: new slot only in the newer version; slot deleted in the newer version; corrupt slot; `.bak`/`.tmp`/`.v7-K`/`pre-F-K` handling; three successive upgrades and rollbacks; both timelines with progress on re-update (no silent overwrite); settings restored, newer settings kept aside. |
 | T10 | Interrupted restore | Kill and inject failure between and within slot restores of a three-slot plan; recovery completes or undoes to a verified state. |
 | T11 | Health | Healthy; crash before the token; early exit with an error; user quit during loading; hang (killed, group gone); slow start that succeeds in a retry; stale token from an earlier attempt ignored; data written before the failure is detected, set aside and restored; three failures mark the digest. |
 | T12 | Locking | Second shim refused; lock held across exit, activation and restart (a second shim racing the restart is refused); legacy binary running from another folder blocks activation; the game cannot activate without exiting through the updater. |
-| T13 | First install and legacy | Bootstrap with and without a legacy folder; legacy hash mismatch; declined shortcut consent (original untouched, warning shown); kill at every bootstrap step leaves the home folder as before (apart from the kept snapshot). |
+| T13 | First install and legacy | Bootstrap with and without a legacy folder; legacy hash mismatch; the 6526a9b layout (tower in its test profile, a stale normal root, an env-prefixed launcher with a custom icon); declined shortcut consent (original untouched, warning shown); option B with an existing non-empty `managed/` refused; kill at every bootstrap step leaves the home folder as before (apart from the kept snapshot). |
 | T14 | Updater update | New updater self-test pass and fail; shim fallback to the previous updater. |
-| T15 | Desktop | The menu entry and shortcut point at the shim across two updates and a rollback; the icon path is stable; a foreign `.desktop` file is never changed. |
+| T15 | Desktop | The menu entry and shortcut point at the shim across two updates and a rollback; the icon path is stable; **a custom icon and the NVIDIA offload prefix are kept** and decoded correctly by `desktop-file-validate`; a foreign `.desktop` file is never changed. |
+| T18 | Replacing and discovery (§8.6) | Kill and injected failure before, between and after stage, set-aside and place, for slots, settings and a destination folder; a pre-existing set-aside name; an existing empty destination; a file where a folder should be; a second writer appearing mid-operation is caught by the lock or the process scan; a launcher with `env XDG_DATA_HOME=…` before `play-test-profile.sh` is reported as opening the test profile. |
 | T16 | Offline and network | The whole flow through Install from file with networking disabled; normal play with no network at every stage; with default settings, **zero network requests** at start (SU5). |
-| T17 | End to end (SU6) | Real eaaffed build to the new build on **copies** of a large populated tower with mid-journey passengers, three slots, `.bak` files and settings; state equal after migration; continuing a day after save and load equals continuing directly; rollback to legacy with the save plan; screenshots and a clip. Software renderer here; Shano's machine for final acceptance. |
+| T17 | End to end (SU6) | Real 6526a9b build (tower in its test profile) to the new build on **copies** of a large populated tower with mid-journey passengers, three slots, `.bak` files and settings; state equal after migration; continuing a day after save and load equals continuing directly; rollback to legacy with the save plan; screenshots and a clip. Software renderer here; Shano's machine for final acceptance. |
 
 ## 13. Decisions for Shano
 
-| # | Decision | Recommendation |
-|---|---|---|
-| D1 | Install root | `~/.local/share/rbsb-tower-app/`; data stays in `$XDG_DATA_HOME/RBSB-Tower/`. |
-| D2 | Authenticity | **Signatures mandatory, with no unsigned mode** (James). RSA-3072 key generated and kept offline by Shano; only the fingerprint is posted; CI and Claude never sign. |
-| D3 | Network | Deferred to SU5 with separate approval. If approved: manual Check now, optional start check off by default. |
-| D4 | Desktop shortcut | Repoint the menu entry and Shano's desktop shortcut to the shim only with his consent, keeping backups. Downloads stays untouched. |
-| D5 | Backup retention | Keep all snapshots and set-aside timelines. Manual deletion with confirmation; the newest snapshot per version is protected. |
-| D6 | Legacy rollback | Import a verified copy of eaaffed (hashes signed and cross-checked against the PR record). |
-| D7 | Release channel | GitHub pre-releases `beta-<n>`, each approved by Shano and signed by him. |
-| D8 | Health timeout | 60 s first attempt, a 3-minute retry offered, three failures retire the digest. |
-| D9 | Trust-anchor implementation | A separate Godot updater build (no new dependency). The alternative is a bash plus `openssl` verifier: smaller, but it adds a runtime tool dependency and a second code base. |
+Revision 3 restates every decision for his real setup. "Recommended" is Claude's recommendation;
+Shano decides. No decision here installs, moves, signs or publishes anything by itself.
+
+| # | Decision | Options | Recommendation |
+|---|---|---|---|
+| D1 | Where the managed game lives | A: `~/.local/share/rbsb-tower-app/` with data in `~/.local/share/RBSB-Tower/`. B: `~/Downloads/RBSB-Tower/managed/` (app and data side by side, in the folder he already uses). | **B, as Shano prefers**, created fresh, refused if not empty, nothing existing moved, a do-not-delete note. A if he would rather keep Downloads free to tidy. |
+| D2 | Authenticity | Signatures mandatory (no unsigned mode). | RSA-3072 key generated and kept offline by Shano with `rbsb-sign`; only the fingerprint posted; CI and Claude never sign. |
+| D3 | Network | Deferred to SU5, which needs separate approval. | Keep deferred. If approved later: a manual "Check now" only, off at start by default. |
+| D4 | Desktop launcher | Repoint his own launcher and the menu entry to the stable shim, or leave them. | Repoint **only with consent**, keeping his custom icon and NVIDIA offload prefix, with backups of the originals; his current 6526a9b launcher keeps working until then. |
+| D5 | Backup retention | Keep everything, or prune. | Keep all snapshots and set-aside timelines; manual deletion with confirmation; the newest snapshot per version is protected. |
+| D6 | Legacy rollback targets | 6526a9b only, or also b393040 / eaaffed. | **6526a9b only** (it has a real reader). Add older builds only if he wants them; each then needs a frozen classifier proven against its executable. |
+| D7 | Release channel | GitHub pre-releases, or files handed over by hand. | GitHub pre-releases `beta-<n>`, each approved and signed by Shano; Install from file always works offline. |
+| D8 | Health timeout | Seconds to wait for a first start. | 60 s first attempt; a 3-minute retry offered; three failures retire that digest. |
+| D9 | Trust-anchor implementation | A separate Godot updater build, or a bash + `openssl` verifier. | **Godot updater**: no new dependency, tested with the existing suite. The bash option is smaller but adds a runtime tool and a second code base. |
 
 ## 14. Stages (each: tests first; James's QA; no owner data)
 
 | Stage | Content | Depends on | Owner data? |
 |---|---|---|---|
 | SU1 | Manifest schema and canonical check, signing tool, verifier, trust state, rotation and anti-replay, strict ustar reader, `package.sh` ustar switch; tests T1–T3, T6. | — | No |
-| SU2 | Snapshots, protected set, `--check-save`, frozen eaaffed classifier and corpus agreement, save plans, set-aside, restore transactions; tests T8–T10. | SU1 | No |
+| SU2 | Snapshots, protected set, `--check-save` and the 6526a9b `--save-info` reader with corpus agreement (frozen classifiers only for builds D6 adds), §8.6 replace-and-set-aside steps, save plans, set-aside, restore transactions; tests T8–T10, T18. | SU1 | No |
 | SU3 | Journal and recovery, shim and lock, activation and switch, health handshake, updater self-update; tests T4, T5, T11, T12, T14. Activation runs **only against sandbox fixtures** and needs SU2's snapshots and plans. | SU1, SU2 | No |
 | SU4 | Updates dialog with Install from file and Versions & backups; bootstrap installer with legacy import and desktop handling; tests T7, T13, T15, T16 (offline). | SU1–SU3 | No |
 | SU6 | End-to-end offline acceptance T17 on copies; evidence; James's QA. | SU1–SU4 | No |
 | — | **Owner bootstrap** on Shano's machine (§10), with his explicit approval. | SU1–SU4, SU6 | Yes, with consent |
 | SU5 | Optional later: online Check now and download (fixture-server tests, T16 network part). **Needs separate network approval.** | SU4 | No |
+
+### 14.1 The next gate: SU1 (trust and packaging core), proposed
+
+- **Entry criteria:** Shano's answers to D2, D7 and D9 (they shape SU1); D1, D4 and D6 are needed
+  by SU4 but are asked now so the design can be finalised; James reviews revision 3.
+- **Scope:** manifest schema with canonical-JSON checking; the `rbsb-sign` signing tool (test
+  keys only in CI); signature verification; `trust.json` with rotation and the anti-replay floor;
+  the strict ustar reader; `package.sh` producing ustar archives plus a manifest. No updater UI,
+  no activation, nothing that touches a real home folder.
+- **Exit evidence:** T1, T2, T3 and T6 written first and failing, then passing; full suite and
+  CI on the exact commit; a ustar package reproduced byte for byte; tools checked on a clean Mint
+  22 image where available (otherwise stated as not yet checked).
+- **Not included:** any key generation on Shano's machine, any signing of a real release, any
+  install. Those come only at the owner bootstrap, with his approval.
+
+### 14.2 Alongside: measurement-only scaling probes (large-tower stage 0)
+Approved as measurement only (8063651966, 8063774538): headless probes of tick time, routing and
+reachability cost, save size and memory at 2× and 4× today's room and people counts, on
+synthetic fixtures, plus the existing rendering benchmark in software (clearly labelled not GPU
+evidence). No game change, no plot change. The results feed T1 and the large-tower stage A
+proposal (LARGE-TOWER-REQUIREMENTS.md).
 
 Nothing in this document authorises implementation, release, tag, merge, installation or an actual
 update.
@@ -726,3 +827,15 @@ update.
 | 5. Real save compatibility | §6.3 real reader (`--check-save`) for new builds, and a frozen eaaffed classifier proven against the real executable; §6.1 full protected set; §6.5 new, deleted and corrupt slots, successive rollbacks, both-timeline conflicts, settings; same logic for fallback and the command line; §6.6 owner save never a development target. |
 | 6. Lock and health | §9.1 single lock owner across the whole session and restart; the game only requests; §9.2 legacy and direct binaries detected, no universal-locking promise; §9.3 fresh per-attempt token, process-group termination, user quit vs failure, timeout, retry UX; T11–T12. |
 | 7. Stage dependencies and owner protection | §14 SU3 activation sandbox-only and after SU2; owner bootstrap only after SU1–SU4 + SU6; SU5 separate approval; new tests T6, T7, T10–T13; Downloads and shortcuts untouched without consent; private key never in chat or CI. |
+
+## 16. Revision 3 changes (James 8062585603, 8063651966; Shano 8063774538)
+
+| Point | Where addressed |
+|---|---|
+| Active build is 6526a9b with a candidate-local test profile, desktop launcher, custom icon and NVIDIA offload; stale eaaffed references | §2, §3, §4.2, §5.5, §6.3, §10, T8, T13, T17 |
+| Stable root under `~/Downloads/RBSB-Tower` as an option, with consent and nothing moved | §4.2 D1 options, §13 D1, T13 |
+| Legacy import and migration for the actual active build | §5.5 (6526a9b hashes from CI 51762365751 / 51769022353), §6.3 (`--save-info` real reader, throwaway data root measured as required), §10 |
+| Preserve the custom icon and offload configuration | §9.2, §13 D4, T15 |
+| Launcher reporting must not trust an env `XDG_DATA_HOME` before `play-test-profile.sh`; explicit source and slot confirmation authoritative | §8.6, T18 |
+| Stage and checksum the replacement before setting aside; interruption and recovery; unique set-aside names; no reliance on a last path check | §8.6, T18 |
+| Concrete next gate and D1–D9 summary | §13, §14.1; scaling probes §14.2 |
