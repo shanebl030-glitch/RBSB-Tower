@@ -400,12 +400,14 @@ func set_tool(tool_id: String) -> void:
 func build_at(type_id: String, bay: int, floor_index: int, height: int = 0) -> ActionResult:
 	var result := history.build(state, type_id, bay, floor_index, height)
 	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
+	_refresh_hud() # after the history entry exists, so Undo/Redo show it
 	return result
 
 
 func demolish_room(room_id: int) -> ActionResult:
 	var result := history.demolish(state, room_id)
 	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
+	_refresh_hud() # after the history entry exists, so Undo/Redo show it
 	return result
 
 
@@ -413,8 +415,7 @@ func demolish_room(room_id: int) -> ActionResult:
 func resize_lift(room_id: int, new_bottom: int, new_height: int) -> ActionResult:
 	var result := history.resize(state, room_id, new_bottom, new_height)
 	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
-	if result.is_ok() and selected_room_id == room_id:
-		_show_selected_info()
+	_refresh_hud() # after the history entry exists, so Undo/Redo show it (and the inspector)
 	return result
 
 
@@ -462,6 +463,7 @@ func flight_bay_at(world_pos: Vector2) -> int:
 func move_flight(room_id: int, new_bay: int) -> ActionResult:
 	var result := history.move_stairs(state, room_id, new_bay)
 	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
+	_refresh_hud() # after the history entry exists, so Undo/Redo show it
 	if result.is_ok():
 		moving_flight_id = -1
 		_flight_check_key = []

@@ -312,3 +312,33 @@ func test_help_explains_moving_a_flight() -> void:
 	check(at >= 0, "Help has a 'Move a stair flight' row")
 	if at >= 0 and at + 1 < texts.size():
 		check(texts[at + 1].contains("$4,000") and texts[at + 1].contains("clear"), "with the fee and the clear-flight rule: %s" % texts[at + 1])
+
+
+## Found in the U4d footage: the HUD refreshed on the layout change, before the history entry
+## was recorded, so Undo stayed greyed out (or Redo stayed lit) after a build, demolition,
+## resize or flight move until something else refreshed it.
+func test_undo_and_redo_buttons_follow_every_undoable_action_at_once() -> void:
+	var flight := await _tower()
+	game.history.clear()
+	game.undo()
+	check(game.hud.undo_button.disabled and game.hud.redo_button.disabled, "nothing to undo or redo")
+	var mv := game.move_flight(flight.id, 2)
+	check(mv.is_ok(), "moved: %s" % mv.message)
+	check(not game.hud.undo_button.disabled, "Undo is offered straight after a flight move")
+	game.undo()
+	check(not game.hud.redo_button.disabled, "Redo is offered after the undo")
+	var b := game.build_at("lobby", 42, 0)
+	check(b.is_ok(), "lobby built: %s" % b.message)
+	check(not game.hud.undo_button.disabled, "Undo is offered straight after a build")
+	check(game.hud.redo_button.disabled, "a new action clears Redo, and the button says so")
+	var o := game.build_at("office", 38, 1)
+	check(o.is_ok(), "office on the new lobby: %s" % o.message)
+	var dm := game.demolish_room(o.room.id)
+	check(dm.is_ok(), "demolished: %s" % dm.message)
+	check(not game.hud.undo_button.disabled, "Undo is offered straight after a demolition")
+	var shaft := game.state.shaft_at(10, 1)
+	check(shaft != null, "the lift")
+	game.history.clear()
+	game.undo()
+	check(game.resize_lift(shaft.id, 0, 3).is_ok(), "shaft extended")
+	check(not game.hud.undo_button.disabled, "Undo is offered straight after a resize")

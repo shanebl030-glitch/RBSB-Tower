@@ -54,6 +54,10 @@ released, and these entries describe work in progress.
   walk crossed a missing cell. Such riders now re-plan when they get off. `verify()` now checks
   every route as loading does, so the tests catch it.
 - Help: a "Move a stair flight" row. The fee is `economy.stair_move_fee` in the rules (4000).
+- **Fixed (found in the U4d footage):** after a build, demolition, shaft resize or flight move
+  the Undo and Redo buttons could show the state from before it (for example, Undo greyed out
+  right after building, until something else refreshed the bar). The bar now refreshes after the
+  action is recorded. Ctrl+Z always worked; only the buttons were stale.
 - The stair inspector now counts "On these stairs or crossing them", the same people the move
   rule counts. Its demolish button reads "Demolish these stairs".
 - Known limitation: a fully stacked stair column cannot be moved in either order (the lower
