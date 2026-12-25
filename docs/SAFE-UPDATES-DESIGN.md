@@ -2,408 +2,711 @@
 
 Created By Shane BlackbuRn
 
-**Status:** design only, for Shano's review and explicit approval before any implementation.
-Nothing here has been built, published, installed or run as an update. Sources: owner requirement
-8027620091; James's P3.2 sign-off 8052315933 and review 8051410943; BETA2-ROADMAP.md stage 6.
-Decisions that need Shano are marked **[D1]**–**[D8]** and collected in §12. Each has a
-recommendation.
+**Status:** design only, revision 2. It is for Shano's review and explicit approval before any
+implementation. Nothing here has been built, published, installed or run as an update, and no code
+exists for it.
+
+**Sources:**
+- owner requirement 8027620091;
+- James's P3.2 sign-off 8052315933;
+- James's design review of revision 1, 8052513162 (seven required revisions; see §15);
+- BETA2-ROADMAP.md stage 6.
+
+Decisions that need Shano are marked **[Dn]** and collected in §13, each with a recommendation.
+
+Wording used throughout:
+- **"Must"** marks an acceptance criterion for the implementation.
+- **"Assumption"** marks a condition the design relies on but cannot enforce.
 
 ## 1. Goals and non-goals
 
 **Goals**
-- Shano updates the game he is already playing to a newer **approved** beta without starting his
-  tower again, without moving folders, and without recreating his desktop shortcut or icon.
-- His saves and settings are **always** backed up, and the backup is verified, before a new version
-  can open them. No original is ever deleted, and the game never silently resets anything.
-- An update is verified (integrity and authenticity) before anything from it is executed.
-- The update activates in a single atomic step, and only after the game has exited. Any failure
-  leaves the installed version working.
-- Rollback goes to a **compatible pair**: an older binary together with saves it can open. That
-  holds even after a newer version has migrated and saved them.
-- No root, no system-wide install, nothing outside Shano's home folder.
-- Offline play is never affected. An **offline route** (install from a local file) works with no
-  network at all.
-- Nothing is applied without Shano's explicit approval in that session.
+- Shano updates the game he is already playing to a newer **approved** beta, without starting his
+  tower again, moving folders or recreating his desktop shortcut or icon.
+- Before a new version can open his saves and settings, they are backed up and the backup is
+  verified. No original is ever deleted or silently overwritten, and no timeline of progress is
+  ever lost without his choice.
+- An update is authenticated against a trust root that does not depend on whichever game version
+  is active, and nothing from it runs before it has been verified.
+- Activation and rollback are a **crash-durable transaction** over the binary and the data: after
+  any interruption, the result is a verified compatible pair, never a mixture.
+- Rollback goes to a **compatible pair**, checked with the real old reader where one exists, even
+  after a newer version has migrated and saved.
+- No root and no system-wide install: everything stays in Shano's home folder.
+- Offline play is never affected, and an **offline route** works with no network at all.
+- Nothing is applied without Shano's explicit approval of that exact release and that exact save
+  plan.
 
-**Non-goals (not in this stage)**
-- Automatic or silent updates; background services; scheduled checks outside the game.
-- Delta or partial patches: every update is a whole, verified build.
-- Converting a newer save down to an older format (no lossy down-conversion; see §6.4).
-- Windows/macOS, Flatpak/Snap/AppImage packaging, system package managers.
-- Publishing a release. Each published beta still needs Shano's approval under CLAUDE.md, and this
-  design changes nothing about that.
+**Non-goals (this stage)**
+- Automatic or silent updates; background services.
+- Delta patches: every update is a whole, verified build.
+- Converting a newer save down to an older format.
+- Other platforms or packaging systems (Windows, Flatpak, Snap, AppImage, apt).
+- Publishing a release: each one still needs Shano's approval under CLAUDE.md.
+- Any network feature before separate approval (SU5, §14).
 
-## 2. What exists today (facts this design builds on)
+## 2. What exists today
 
 | Area | Today |
 |---|---|
-| Distribution | `tools/package.sh` makes a reproducible `RBSB-Tower-<ver>-<candidate>-<commit>-linux-x86_64.tar.gz` and `SHA256SUMS.txt`. Every file inside also has a SHA-256 in the archive's own `SHA256SUMS.txt`. |
-| Install | No installer: extract anywhere and run `RBSB-Tower.x86_64` (+ `RBSB-Tower.pck`). Shano's current build is the `eaaffed7d29f` P3.1 test candidate, run from his Downloads folder with a desktop shortcut. |
-| Menu entry | `install-desktop-entry.sh` writes `~/.local/share/applications/rbsb-tower.desktop`, pointing at **that** folder's binary, plus the icon. It must be re-run after moving to a new folder. |
-| Game data | `~/.local/share/RBSB-Tower/` (`use_custom_user_dir`): `saves/slot_N.rbsbsave`, `.bak` (previous valid save), `.tmp` (interrupted save, ignored), `slot_N.v7-K.rbsbsave` (verified copies made before the first format-8 save, never deleted), and `settings.cfg`. `play-test-profile.sh` can redirect all of this with `XDG_DATA_HOME`. |
-| Save safety | Atomic write (tmp, read back, validate, `.bak`, rename). Full validation before restoring. Older schemas are upgraded **in memory** on load and written only when the player saves. A newer schema is refused with "made by a newer version" and the file is left untouched. Formats in use: 7 (eaaffed and current) and 8 (current, only while a lift stands inside a lobby). |
-| Settings | Key/value `settings.cfg`. Bad values fall back to defaults, and keys this version does not know are **dropped** when it saves settings. Rollback must therefore restore settings from the backup rather than trust an older version to keep them. |
-| Network | None. The game makes no network request today. |
+| Distribution | `tools/package.sh` makes a **reproducible** `RBSB-Tower-<ver>-<candidate>-<commit>-linux-x86_64.tar.gz` (fixed order, owners and times) and `SHA256SUMS.txt`. Anyone can rebuild an archive from its commit and get the same bytes, which §5.5 uses for independent verification. |
+| Install | No installer: extract and run `RBSB-Tower.x86_64` plus `RBSB-Tower.pck`. Shano plays the `eaaffed7d29f` P3.1 test candidate from Downloads, through a desktop shortcut. |
+| Menu entry | `install-desktop-entry.sh` writes `~/.local/share/applications/rbsb-tower.desktop` for **that** folder (marked `X-RBSB-Tower-Entry=1`). |
+| Game data | `$XDG_DATA_HOME/RBSB-Tower/` (default `~/.local/share/RBSB-Tower/`). It holds `saves/slot_N.rbsbsave`, `.bak`, `.tmp` (an interrupted save, ignored), `slot_N.v7-K.rbsbsave` (verified pre-format-8 copies, never deleted) and `settings.cfg`. |
+| Save safety | Atomic write with read-back. Full validation before restoring. Older schemas are upgraded in memory and written only when the player saves. A newer schema is refused ("made by a newer version") and the file left untouched. Formats in use: **7** (eaaffed and current) and **8** (current, only while a lift stands in a lobby). |
+| Settings | `settings.cfg` key/values. Bad values fall back to defaults, and unknown keys are **dropped** when a version saves settings. |
+| Old-build checks | U3c drove the real eaaffed executable to load format-7 saves and to refuse format 8 cleanly. §6.3 builds on this. |
+| Network | None. |
 
-## 3. Threat and failure model
+## 3. Threat, failure and environment model
 
 **Protected against**
-- Corrupted, truncated or wrong-size downloads.
-- Tampering in transit or on a mirror.
-- The wrong artifact: another platform, a draft PR build or an unapproved candidate.
-- Replay of an older genuine release as if it were new (a downgrade attack).
-- Archive tricks: absolute paths, `..`, symlinks, hard links, device files, unexpected files.
-- Disk full, power loss or a crash at any step.
-- Two game instances, or an update started while the game runs.
-- A new build that will not start.
+- Damaged, truncated or oversized downloads.
+- Tampering in transit or at rest in staging.
+- Wrong artifacts: another platform, a PR or workflow build, an unapproved candidate.
+- **Replay** of a genuine older release, including after a rollback.
+- Malicious manifests: duplicate keys, unexpected fields or paths, oversized values.
+- Malicious archives: absolute paths, `..`, links, devices, PAX or long-name headers, duplicates,
+  sparse files, decompression bombs.
+- Disk full or failed writes at every step.
+- Power loss or a kill at every step.
+- A second launcher, or an update during play.
+- A new build that crashes, hangs or exits early.
+- A new build that wrote data before failing.
 
-**Not protected against**, stated plainly:
-- Malware already running as Shano's user can change anything in his home folder, this install
-  included. No user-level updater can prevent that.
-- A compromise of the signing key. Key custody is **[D2]**.
+**Not protected against (stated plainly)**
+- Malware already running as Shano's user. It can change anything in his home folder.
+- A signing key that is stolen and used before Shano notices. Detection and recovery are in §5.6;
+  prevention is key custody (D2).
+- The legacy eaaffed binary run **directly** from Downloads. It knows nothing of this design, so
+  it cannot take part in locking (§9.2).
 
-## 4. Layout on disk (user-owned, no root) **[D1]**
+**Environment assumptions** (checked where possible, otherwise documented)
+- Local POSIX filesystem: ext4, btrfs or xfs.
+  - `fsync` on a file and on its directory makes a completed `rename` durable.
+  - `rename` within one filesystem is atomic.
+  - The launcher **refuses** to install onto, or snapshot onto, a filesystem reported as NFS, CIFS,
+    FUSE, tmpfs or overlay (`stat -f -c %T`), and explains why.
+- Tools present on stock Linux Mint 22: coreutils (`sync` with file and directory arguments, `stat`,
+  `df`, `sha256sum`), util-linux `flock`, bash, and `/proc`. **No new dependency.** SU1 must check
+  each on a clean Mint 22 image and record the versions.
+- Clock: timestamps are labels only. No decision depends on wall-clock time apart from the health
+  timeout, which uses a monotonic clock.
 
-Recommended install root: `~/.local/share/rbsb-tower-app/`. It is separate from the game data in
-`~/.local/share/RBSB-Tower/`, so binaries and saves never share a folder.
+## 4. Components and layout (user-owned, no root) **[D1]**
+
+### 4.1 Three separated parts
+
+| Part | Role | Replaced how |
+|---|---|---|
+| **Launcher shim** `launcher/rbsb-tower` (≈40 lines of bash) | The stable path that the menu entry and shortcut run. It takes the session lock (§9.1), then `exec`s the current updater. Contains no trust logic. | Only by the bootstrap installer, or by a signed updater release (§4.3). |
+| **Updater** `trust/updater/<id>/` (an exported Godot 4.7.2 headless build containing **only** updater code: no game code, no saves logic beyond the read-only classifier, §6.3) | The **trust anchor**, independent of the active game version. It verifies signatures and manifests, extracts archives with its own strict reader, runs the transaction journal, snapshots and restores, launches the game and performs health checks. It still works when no game version starts and after rolling back to eaaffed. | Only through a signed manifest that names a new updater. Activated by the same journaled transaction, with the previous updater kept (§4.3). |
+| **Game versions** `versions/<id>/` | Immutable, read-only, verified folders. A game version never verifies, activates or rolls back anything; it only asks the updater (§9.1). | Never modified; new versions are added beside them. |
+
+Why a separate Godot updater rather than a script calling `openssl`:
+- It needs no new dependency: Godot's `Crypto` provides RSA-SHA256 verification and signing,
+  SHA-256 and gzip decompression with a size bound.
+- It can be tested with the existing suite.
+- The alternative is recorded as **[D9]**.
+
+### 4.2 Layout
 
 ```
-~/.local/share/rbsb-tower-app/
-  launcher/rbsb-tower           stable launcher (bash); the menu entry and desktop shortcut run this
-  launcher/rbsb-tower.svg       stable icon path (refreshed from each version's icon)
-  versions/0.2.0-dev-p3.1-eaaffed7d29f/   imported copy of Shano's current build (§9)
-  versions/0.2.0-beta2-<commit>/          each version extracted, verified, made read-only
-  current  -> versions/<id>     symlink; switched atomically (rename of a new symlink)
-  previous -> versions/<id>     symlink to the last known-good version before `current`
-  state/install.json            journal: versions, health, switch history, current step
-  state/lock                    flock(1) lock: one game, launcher or update at a time
-  state/downloads/*.part        incomplete downloads (deleted on recovery)
-  state/staging/<id>.tmp/       extraction in progress (deleted on recovery)
-~/.local/share/RBSB-Tower/      game data: UNCHANGED location
-  saves/ ... settings.cfg       as today
-  backups/<UTC time>-before-<version>/   verified snapshots (§6.1), never deleted automatically
+<install root> = ~/.local/share/rbsb-tower-app/             (D1)
+  launcher/rbsb-tower                 stable shim (menu entry and shortcut target)
+  launcher/rbsb-tower.svg             stable icon path
+  trust/trust.json                    trust state (§5.3): keys, highest sequence, verified releases
+  trust/trust.json.prev               previous trust state (for journal recovery only)
+  trust/updater/<id>/                 updater builds; trust/updater/current -> <id>, previous -> <id>
+  versions/<id>/                      verified game versions (read-only)
+  versions/legacy-eaaffed7d29f/       imported, verified copy of Shano's current build (§10)
+  current -> versions/<id>            active game version
+  previous -> versions/<id>           last known-good before current
+  state/lock                          session lock (§9.1)
+  state/journal/                      write-ahead journal (§8)
+  state/consent/<id>.json             approvals bound to digests (§7.2)
+  state/staging/<random>/             exclusive staging (0700), one per operation
+  state/health/                       per-attempt health tokens (§9.3)
+<data root> = $XDG_DATA_HOME/RBSB-Tower/ (resolved exactly as Godot resolves it)
+  saves/  settings.cfg                as today, unchanged location
+  backups/<UTC>-<seq>-<reason>/       verified snapshots (§6.1), read-only, never auto-deleted
+  set-aside/<UTC>-<seq>-<from-version>/   preserved timelines (§6.5), never auto-deleted
 ```
 
-- The **menu entry and Shano's desktop shortcut point at `launcher/rbsb-tower`**. Its path never
-  changes again, so the shortcut and icon keep working across versions.
-- Each `versions/<id>/` is made read-only after verification. A version is never modified in
-  place; an update always adds a new folder.
-- Everything lives on one filesystem, so `rename(2)` is atomic for the folder move and the symlink
-  switch.
+- Staging lives under the install root, so staging-to-`versions/` renames stay on one filesystem.
+- Snapshots and set-aside live under the data root, so slot restores are same-filesystem renames.
+- The two roots may be on **different filesystems**. Each is checked separately for type (§3) and
+  free space (§7.4).
 
-## 5. Trust: manifests, signatures and verification **[D2]**
+### 4.3 Updating the updater
+- A manifest may carry a new updater build, signed like everything else.
+- It is staged and verified like a game version. Before the switch, it is started in `--self-test`
+  mode, which must:
+  - read the current `trust.json`;
+  - verify a signed test vector;
+  - classify a fixture save set.
+- Only then is `trust/updater/current` switched, inside the journal, with `previous` kept.
+- If the new updater later fails to start, the shim falls back to `previous` (the shim's only
+  logic besides locking). That fallback is tested.
+
+## 5. Trust
 
 ### 5.1 Release source
-- Updates come only from GitHub **Releases** of `shanebl030-glitch/RBSB-Tower`, and only releases
-  that carry both `rbsb-update.json` and `rbsb-update.json.sig`.
-- PR artifacts, workflow artifacts, branches, commits and the `wip-screenshots` branch are **never**
-  consulted.
-- Publishing a release that carries a manifest is the act of approval. It happens only with
-  Shano's approval, as today.
+- Updates come only from **GitHub Releases** of this repository that carry `rbsb-update.json` and
+  `rbsb-update.json.sig`. PR, workflow and branch artifacts are never used.
+- Publishing such a release is an act Shano approves (D7). The signature, not the hosting, is
+  what the updater trusts.
+- **Unsigned updates are never accepted.** There is no unsigned fallback mode, no flag and no
+  setting that allows one.
 
-### 5.2 Manifest (`rbsb-update.json`)
-```json
-{ "product": "RBSB-Tower", "channel": "beta", "platform": "linux-x86_64",
-  "version": "0.2.0-beta2", "build_commit": "<40-hex>", "engine": "4.7.2-stable",
-  "sequence": 3, "published_utc": "2027-01-10T09:00:00Z",
-  "archive": { "name": "RBSB-Tower-...-linux-x86_64.tar.gz", "bytes": 123, "sha256": "<64-hex>",
-               "unpacked_bytes": 456 },
-  "files": { "RBSB-Tower.x86_64": { "sha256": "...", "bytes": 1, "mode": "0755" }, "...": {} },
-  "saves": { "writes_formats": [7, 8], "reads_formats_up_to": 8 },
-  "min_updater": 1, "notes": "plain text shown before download" }
-```
-- `sequence` increases with every published beta. The updater refuses a manifest whose sequence is
-  not greater than the installed one. Going back is only possible through **rollback** to an
-  installed version (§7), never by "updating" to an older release.
-- `files` lists every file allowed in the archive, with its hash and mode. Anything else in the
-  archive makes the update fail.
-- `saves` lets the update dialog say truthfully which save formats the new version writes, and
-  whether the current version could still open them after rollback.
+### 5.2 Manifest: strict format
+The manifest is **canonical JSON**: UTF-8, object keys sorted, no whitespace, no floats, integers
+in signed 53-bit range, strings NFC-normalised.
 
-### 5.3 Signature
-**Recommended:** sign the manifest with a project RSA-3072 key (`openssl dgst -sha256 -sign`). The
-game verifies with Godot's built-in `Crypto.verify` (SHA-256, RSA) against a public key compiled
-into each release.
-- No new dependency or licence: Godot `Crypto` and the existing toolchain.
-- Integrity comes from the manifest's SHA-256 values; authenticity from the signature.
-- The TLS connection to GitHub is a third layer, not the only one.
+The signature covers the exact bytes. The verifier must:
+1. Reject the file if it is over 64 KiB, or if the signature file is not exactly one RSA-3072
+   signature.
+2. Verify the signature over the raw bytes, against a key in `trust.json` whose role allows it
+   (§5.3). Nothing is parsed before this succeeds.
+3. Parse, re-serialise canonically and require **byte equality** with the signed bytes. This
+   rejects duplicate keys, alternative encodings and whitespace tricks.
+4. Validate against a fixed schema for its `manifest_version`:
+   - the exact key set: unknown keys are refused and missing keys refused;
+   - types and ranges, with each string under a maximum length;
+   - an unknown `manifest_version` is refused, with "this update needs a newer updater".
 
-**Key custody [D2]:**
-- **Recommended:** the private key stays offline on Shano's machine (or a USB stick). A
-  `tools/sign-release.sh` script signs a manifest there, so neither Claude, CI nor GitHub ever
-  holds it.
-- **Alternative:** a GitHub Actions secret. This is more convenient, but a compromised repository
-  could then publish signed updates.
-- **Key rotation:** a release can carry the next public key, signed by the current key.
-- **Lost key:** the next update is installed manually through the offline route (§8) with a
-  checksum checked by hand, which re-establishes trust.
+Fields of `manifest_version` 1:
 
-**Fallback if Shano prefers no key:** SHA-256 values from HTTPS release metadata only. That
-protects against corruption but not a compromised account or repository. Not recommended.
+| Field | Rule |
+|---|---|
+| `product`, `platform`, `channel` | Exactly `RBSB-Tower`, `linux-x86_64`, `beta`. |
+| `version` | `^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$`, at most 48 characters. |
+| `build_commit` | 40 lowercase hex characters. |
+| `engine` | Exactly `4.7.2-stable` until the pin changes. |
+| `sequence` | Integer ≥ 1; anti-replay (§5.4). |
+| `key_id` | The signing key's fingerprint, which must match the key that verified. |
+| `archive` | `name` (`^[A-Za-z0-9._-]{1,128}\.tar\.gz$`), `bytes`, `sha256`, `unpacked_bytes`, `entries`. Hard caps: archive ≤ 512 MiB, unpacked ≤ 1 GiB, entries ≤ 64. |
+| `top_dir` | `^[A-Za-z0-9._-]{1,128}$`. |
+| `files` | Array of `{path, bytes, sha256, mode}`. `path` matches `^[A-Za-z0-9._-]{1,96}$` (flat, no `/`), with no duplicates even when case is ignored. `mode` ∈ {`0644`, `0755`}. The game files must be present, and `RBSB-Tower.x86_64` is the only `0755` game file. |
+| `saves` | `reads`: the exact formats and feature constraints this version can open (e.g. `{"7":[], "8":["shaft_in_lobby"]}`). `writes`: the formats it may write. `check_save_mode`: whether the build supports the read-only `--check-save` (§6.3). |
+| `updater` | Optional: the same file description for a new updater build (§4.3). |
+| `rotation` | Optional: a key rotation statement (§5.3). |
+| `legacy_builds` | Bootstrap manifest only: file hashes of imported legacy builds (§10). |
+| `notes` | Plain text, at most 4,000 characters, no control characters except newline. Shown in a plain `Label` with no BBCode or links. |
 
-### 5.4 Who verifies
-- Verification runs in the **currently installed, already trusted** game (a headless mode,
-  `--verify-update <dir>`, or the in-game dialog).
-- New code is never executed until it has been verified and the user has approved it.
-- The launcher repeats the cheap checks (sizes, SHA-256 with `sha256sum`) before switching, so a
-  file changed after verification is caught.
+### 5.3 Trust state, independent of the active version
+`trust/trust.json` belongs to the updater, not to any game version. It is versioned and written
+only through the journal (§8). It holds:
+- **Keys:** each with `key_id` (the SHA-256 of the public key's DER), the public key, role
+  (`release`), status (`active`, `retired` or `revoked`) and the sequence from which it is valid.
+- **`highest_accepted_sequence`:** the replay floor (§5.4).
+- **`verified_releases`:** for every release ever verified, its sequence, version, manifest digest,
+  archive digest, install folder and status (`installed`, `removed` or `refused-health` with a
+  count).
+- **History of trust changes:** each rotation or manual re-establishment, with fingerprints.
+
+**Rotation:**
+- A rotation statement names the new key and the old key's status, and the sequence from which
+  the new key is valid.
+- It is accepted only if signed by the **current active key** and also by the **new key** (proof
+  that the new key's holder can sign).
+- It is applied in the same transaction as the release that carries it.
+- After rotation, the old key cannot sign anything with a sequence ≥ the rotation point.
+
+### 5.4 Anti-replay and reactivation
+- A **new** update is accepted only if `sequence > highest_accepted_sequence`.
+- The floor rises when a release is **accepted for staging**, never when it is activated. It never
+  goes down, including on rollback, journal recovery or reinstalling an updater.
+  - The floor is stored only in `trust.json`.
+  - Journal recovery may restore `trust.json.prev` only when the transaction that changed it did
+    not commit (§8). The floor in a committed state is never lowered.
+- **Switching between installed verified versions** (rollback, or going forward again) is not an
+  update. It is allowed for any `verified_releases` entry with status `installed`, after
+  re-verifying that folder's files against the recorded manifest (§7.5). It does not change the
+  floor.
+- **Reactivating a removed release** (its folder deleted to save space) is allowed only for
+  exactly the same manifest digest and archive digest recorded in `verified_releases`. This is the
+  only case where a sequence ≤ floor is accepted, and the dialog says "reinstall of 0.2.0-beta2,
+  verified earlier". Any other lower or equal sequence is refused as a replay.
+
+### 5.5 First trust: bootstrap package, key fingerprint and legacy build
+The first install has no earlier trust, so it is anchored **outside the package itself**, before
+anything is extracted or run:
+
+1. **Key creation by Shano (D2).**
+   - Shano runs the signing tool (`rbsb-sign`, §11) on his own machine. It generates the
+     RSA-3072 key there and prints its fingerprint.
+   - The private key never leaves his machine (or his USB stick). It is never pasted into chat,
+     CI, GitHub secrets or a PR.
+   - Shano posts **only the fingerprint** on PR #3 himself.
+   - James confirms on PR #3 that the fingerprint compiled into the reviewed updater build is the
+     one Shano posted.
+2. **Bootstrap package verification before extraction.**
+   - The bootstrap archive is reproducible. James rebuilds it independently from the reviewed
+     commit with the pinned tools and posts the SHA-256 he obtained.
+   - Shano runs `sha256sum` on the **downloaded archive, before extracting it**, and compares it
+     with James's independently posted value, **not** with a checksum shipped beside the archive.
+   - A mismatch: stop, do not extract.
+   - The bootstrap README (also posted on PR #3) gives exactly these two commands.
+3. **Installer integrity after extraction.**
+   - The installer re-checks every extracted file against a signed bootstrap manifest. That
+     manifest is signed by Shano's key and its fingerprint matches step 1.
+   - It also contains `legacy_builds`: the SHA-256 of every file of the eaaffed7d29f candidate.
+     These values must also equal the ones posted on PR #2 / PR #3 when that candidate was
+     delivered; James cross-checks them during review.
+4. **Legacy import (D6).**
+   - The eaaffed folder is **copied**, never moved. Each copied file is verified against
+     `legacy_builds` **before** the copy is made executable, and before the copy is ever run.
+   - The original in Downloads is not touched. A mismatch refuses the import, says which file
+     differs, and continues the install without a legacy rollback target, after Shano confirms.
+   - The imported legacy build never verifies anything; the updater does that for every version.
+
+### 5.6 Lost or compromised key: manual trust re-establishment
+This is never an ordinary update and never an offline install with a checksum from the same
+release.
+
+- **Lost key** (no compromise suspected) and **compromised key** both follow this procedure:
+  1. Shano runs `rbsb-tower --trust-reset` from a terminal. The updater stops offering or
+     accepting any update until the procedure ends; play and rollback still work.
+  2. Shano generates a new key on his machine and posts the new fingerprint on PR #3 (or the issue
+     tracker), as in §5.5. James confirms it independently.
+  3. Shano types or pastes the **new fingerprint** at the prompt. It must match the public key in
+     a new trust package.
+  4. That trust package is a reproducible updater build. Its archive SHA-256 is verified **before
+     extraction** against James's independently posted value, exactly like bootstrap.
+  5. The old key is marked `revoked` in `trust.json`. A revoked key's signatures are refused,
+     including on releases already downloaded but not yet activated.
+  6. Installed versions already verified stay switchable. Their files are re-verified against
+     their recorded hashes, which does not depend on the old key.
+- If compromise is suspected, Shano can also mark the key revoked at once with
+  `rbsb-tower --revoke-key <fingerprint>`, which blocks all updates until a reset.
+
+### 5.7 Signing release manifests
+- Only on Shano's machine, with `rbsb-sign` (the updater build in a signing mode). The private key
+  is read from a path he gives.
+- It shows the manifest summary (version, sequence, archive SHA-256) and asks him to confirm
+  before signing.
+- Neither CI nor Claude ever signs.
 
 ## 6. Saves and settings
 
-### 6.1 Backup snapshot before any new version opens the data
-Before the **first start of every new version** (and before every restore and rollback), the
-launcher copies the whole `saves/` folder and `settings.cfg` to
-`~/.local/share/RBSB-Tower/backups/<UTC>-before-<version>/`. It then:
-- writes `backup.json` recording, for each file, its size, SHA-256, save format, schema and game
-  version (read from the file header without loading it), plus the "from" and "to" versions;
-- re-reads every copy and compares it with the original. Any mismatch, or too little free space,
-  **aborts the update** and leaves the current version and data untouched, with a clear message;
-- makes the backup read-only;
-- never deletes a backup automatically. Retention is **[D5]**; the recommendation is to keep all,
-  show their total size, and let Shano delete chosen backups in the game, with confirmation.
+### 6.1 The protected set
+For each slot N, the protected set is:
+- `slot_N.rbsbsave`, `slot_N.rbsbsave.bak` and `slot_N.rbsbsave.tmp` (if present);
+- every `slot_N.v7-K.rbsbsave` and `slot_N.pre-<F>-K.rbsbsave`;
+- plus `settings.cfg`.
 
-### 6.2 Migration
-- Unchanged principle: a newer version upgrades older saves **in memory** on load and writes them
-  only when the player saves. The file on disk stays the original until then.
-- The U3 rule ("copy before the first format-8 save") generalises to every schema increase. Before
-  a version first overwrites a slot holding a lower format, it copies the file to
-  `slot_N.pre-<new format>-K.rbsbsave`, reads it back, compares it byte for byte, and refuses to
-  save if that fails. The existing `.v7-K` files stay valid and keep their names.
-- So the original is never replaced during migration. It survives in the snapshot (§6.1) and in
-  the per-slot copy, and the live slot changes only when Shano saves, as in normal play.
-- If a newer version cannot migrate a save, it refuses with an explanation (as today). The slot is
-  left untouched, and the dialog offers rollback to the previous version, which can still open it.
+Unknown files in `saves/` are copied too and reported, never interpreted.
 
-### 6.3 Settings
-- `settings.cfg` is backed up with the saves.
-- After a rollback, the launcher restores the `settings.cfg` from the snapshot taken before the
-  newer version first ran, because an older version may have dropped newer keys when saving.
-- A forward update keeps the current settings, which the newer version reads with safe defaults.
+### 6.2 Snapshots
+A snapshot is taken before:
+- the first start of every newly activated version;
+- every rollback or version switch;
+- every restore;
+- recovery from a failed start.
 
-### 6.4 Rollback when progress was made in the newer version
-Rollback switches the binary back and leaves the saves as they are, but it first checks each slot
-against the older version's `reads_formats_up_to`:
+To take one:
+1. Copy the whole protected set into `backups/<UTC>-<seq>-<reason>.tmp/`.
+2. `fsync` each file, then compare each copy with its original by SHA-256 and size.
+3. Write `snapshot.json`, which records:
+   - for each file: path, size, SHA-256, save format and schema read from the header without
+     loading, and validity according to §6.3;
+   - the active version and the operation;
+   - `fsync` it.
+4. Rename the folder to its final name and `fsync` the parent. Then mark the folder and its files
+   read-only.
+5. Any mismatch, failed write or lack of space **aborts the operation before anything else
+   changes**. The partial `.tmp` snapshot is removed, and both version and data stay as they were.
+6. Retention: snapshots are never deleted automatically (D5). Shano can delete chosen snapshots in
+   the Versions & backups dialog, after confirmation; the newest snapshot for each version cannot
+   be deleted there.
 
-| Slot after newer play | What rollback offers |
+### 6.3 Compatibility: the real old reader
+A format number alone is not enough; compatibility means the target version can **actually open**
+the file. For each candidate target version, every slot file is classified:
+
+- **Target builds made with or after the updater** support `--check-save <file>`, which
+  `manifest.saves.check_save_mode` declares. This is a headless, read-only mode of the real game
+  that runs the full load validation and prints `ok <format> <tower day/time>` or
+  `refused <reason>`.
+  - The updater runs it on a **copy** of the file, in a throwaway `XDG_DATA_HOME` and working
+    folder, so the real data cannot be written.
+  - It runs with a time limit, and the process is killed if it hangs.
+- **The legacy eaaffed build** has no such mode. For it the updater uses a **frozen classifier**:
+  a copy of eaaffed's own save validation code (`SaveCodec` at `eaaffed7d29f`), built into the
+  updater, read-only.
+  - It is accepted only if a **corpus-agreement test** shows it gives exactly the same
+    ok/refused verdict as the real eaaffed executable. The executable is driven as in U3c, with
+    every fixture in the corpus: formats 1–8, tampered, truncated, overlap, mid-journey and
+    oversized.
+  - Any disagreement fails the build.
+- The result per file is **openable**, **refused (reason)** or **unreadable**. Nothing is written
+  during classification.
+
+### 6.4 Migration
+- A newer version upgrades older saves **in memory** and writes them only when the player saves,
+  as today.
+- Before the first write of a higher format into a slot, the version copies the existing file to
+  `slot_N.pre-<F>-K.rbsbsave`, reads it back and compares it byte for byte. If that fails, the save
+  is refused and the slot left untouched. (This generalises U3's `.v7-K` rule; existing `.v7-K`
+  files keep their names and meaning.)
+- The original is therefore never replaced or deleted by migration. It remains in the snapshot and
+  in the per-slot copy.
+- An unsupported migration is refused with the reason, the slot is untouched, and rollback is
+  offered.
+
+### 6.5 Rollback and switch plan: every slot, both timelines
+Before any switch to an older (or other) version, the updater builds a **save plan**. It is shown
+to Shano and bound to his consent (§7.2).
+
+The plan has one row per slot and per file category, with the tower's day and time where readable.
+It compares:
+- **C**, the current files;
+- **S**, the snapshot taken just before the version being left first ran;
+- the classification of each against the **target** version.
+
+| Situation (per slot) | Plan |
 |---|---|
-| Format the older version can read (e.g. 7) | Keep it: the older version opens it, and newer progress is kept. |
-| Format the older version cannot read (e.g. 8 into the eaaffed build) | Restore that slot from the snapshot made before the newer version first ran (shows its day and time). The newer save is **moved aside, never deleted**, to `backups/<UTC>-set-aside-from-<newer>/`, and is offered back if Shano updates again. Or: cancel the rollback. |
+| C openable by target | Keep C (newer progress kept). |
+| C not openable, and S openable | Move C to `set-aside/` and restore S. Shown as "restore day 12 14:05 (before 0.2.0-beta2); newer day 19 kept aside". |
+| C not openable, and no openable S (slot created in the newer version) | Move C to `set-aside/`; the slot is empty in the target. Shown as "new tower made in 0.2.0-beta2 kept aside; it opens again after updating". |
+| Slot existed in S but deleted in the newer version | Ask: restore S into the slot, or leave it empty (S stays in the snapshot). Default: leave empty. |
+| C corrupt / unreadable | Leave it untouched in place, and report it. Offer S as "restore from backup" only if Shano chooses. |
+| `.bak`, `.tmp`, `.v7-K`, `pre-<F>-K` | `.bak` follows its slot's decision: set aside with C, or restored from S. `.tmp` is always set aside. The `.v7-K` and `pre-<F>-K` copies are never moved or deleted. |
 
-- The dialog lists every slot with its tower day and time and what will happen to it.
-- Nothing proceeds without confirmation, and a fresh snapshot is taken first (§6.1).
-- No down-conversion is ever attempted.
+**Timelines:**
+- Set-aside folders are named `<UTC>-<seq>-from-<version>-<short digest>`. They are never
+  overwritten or deleted automatically.
+- **Successive upgrades and rollbacks** add new snapshots and set-aside folders. The plan always
+  compares against the snapshot that belongs to the version being left.
+- **Re-updating after a rollback**, when both timelines have progress (the old version advanced
+  the restored S into C′, and set-aside holds the newer C):
+  - Shano chooses per slot which tower to open, or puts the newer one in a free slot.
+  - The other is set aside again.
+  - Nothing is overwritten silently.
 
-## 7. The update and rollback flows
+**Settings:**
+- On a switch to an older version, `settings.cfg` is restored from S when S is openable by the
+  target. The current settings, including keys the older version does not know, are kept in the
+  set-aside folder.
+- Going forward, the current settings are kept and the newer version reads them with defaults.
 
-### 7.1 Check (network, user-initiated) **[D3]**
-- **Menu > Updates…** has a **Check now** button: one HTTPS request to the GitHub Releases API for
-  this repository.
-- It sends no identifiers beyond what HTTPS requires (generic User-Agent `RBSB-Tower-Updater`), no
-  telemetry, and no saved history beyond the last check time.
-- **Recommended:** an optional "Check when the game starts" setting, **off by default** (the game's
-  first network feature, per CLAUDE.md).
-- A result appears only in the main menu or pause menu, never as an interruption during play.
-  Offline or failure: "Could not check (no connection); the game works normally."
+**Executing the plan:**
+- Execution is a journaled transaction (§8).
+- A fresh pre-operation snapshot is taken first, so a kill mid-way through the slots can always
+  be completed or undone.
+- The **same plan logic** is used by manual rollback, automatic fallback after a failed start
+  (§9.3) and the terminal recovery commands. Fallback never skips classification.
 
-### 7.2 Download (approval 1)
-The dialog shows the version, notes, download size, required free space and a save-compatibility
-statement. A typical statement: "Your saves will be copied first. The new version reads your
-format-7 saves. If you roll back after saving in it, slots it saves as format 8 will be restored
-from the copy."
+### 6.6 Owner data is never a development target
+- All development and acceptance tests use fixtures and **copies** in sandboxes (§12).
+- Shano's physical save is used only in the final owner acceptance (stage 8 of the Beta 2 roadmap),
+  after SU1–SU4 and SU6 pass and with his explicit consent. Even then, it goes through a verified
+  snapshot first.
 
-On **Download**:
-1. Verify the manifest signature, platform, product, channel, sequence and `min_updater`.
-2. **Free-space check:** archive + unpacked size + current save-folder size + 10 % margin, on that
-   filesystem. If it fails, say exactly how much is needed.
-3. Download to `state/downloads/<name>.part`, check size and SHA-256, then rename. Cancel at any
-   time.
-4. **Safe extraction** into `state/staging/<id>.tmp/`:
-   - list the archive first with `tar -tvzf`;
-   - reject absolute paths, `..`, symlinks, hard links, devices, FIFOs, and anything outside a
-     single expected top folder or not listed in the manifest;
-   - extract with `--no-same-owner --no-same-permissions`;
-   - verify every file's hash and size against the manifest, and set modes from the manifest;
-   - make the folder read-only and rename it to `versions/<id>`.
+## 7. Update flow
 
-### 7.3 Apply (approval 2): "Update & restart" or "Next time I start"
-- The game asks to save unsaved changes (the normal flow) and exits with a dedicated exit code.
-- The **launcher** (which started the game and waits for it):
-  1. takes `state/lock`;
-  2. confirms no other instance holds it;
-  3. re-checks the new version's file hashes;
-  4. makes and verifies the backup snapshot (§6.1);
-  5. switches: `ln -s versions/<new> current.new && mv -T current.new current`, and sets `previous`;
-  6. journals each step in `install.json`;
-  7. starts the new version with `--first-run-after-update`.
-- An update is never applied while the game is running.
+### 7.1 Sources
+- **Offline (complete first):** Menu > Updates… > **Install from file…**, or
+  `rbsb-tower --install-file <archive> <manifest> <sig>`.
+- **Online (SU5, later, separate approval):** Check now, which downloads the same three files from
+  the GitHub release.
+- Both feed the identical verification, consent and activation path.
 
-### 7.4 Health check and automatic recovery
-- The new version must reach the main menu and write `state/healthy-<id>` within 60 s.
-- If it exits abnormally or crashes before that, the launcher switches `current` back to `previous`
-  and starts it. The old version then shows "The update to X did not start. You are back on Y.
-  Your saves were not changed." (They were not: the new version had not saved yet.) Any data
-  written in that window is still covered by the snapshot.
-- After **three** health failures for the same version, the updater stops offering it.
+### 7.2 Consent bound to exact digests
+There are two approvals:
 
-### 7.5 Rollback (any time)
-- **Menu > Updates… > Versions & backups** lists installed versions (current, previous, imported)
-  and backups, each with date, version and save formats.
-- **Switch to** a version runs the §6.4 checks and a snapshot, then the same atomic switch.
-- **Restore backup…** restores chosen slots or all of them, after a snapshot of the current state.
-- The launcher also has a terminal route that works even if no version starts:
-  `rbsb-tower --rollback` and `rbsb-tower --list`.
+1. **Install this release.** The dialog shows:
+   - version, sequence, notes (plain text);
+   - the archive and manifest SHA-256 (shortened, with a "show full" option);
+   - the space needed on each filesystem;
+   - the save plan summary.
 
-### 7.6 Recovery on every launcher start
-Before starting any game, the launcher:
-- deletes `*.part` files and `staging/*.tmp` folders;
-- checks that `current` points to a complete, verified version, and otherwise falls back to
-  `previous`, then to any healthy version in the journal;
-- completes or reverts an interrupted switch from the journal;
-- reports what it did.
+   Approving writes `state/consent/<id>.json` through the journal. The record holds the manifest
+   digest, archive digest, version, sequence, `key_id`, the save-plan digest (a hash of the
+   ordered plan rows and the hashes of the input files) and a random consent id.
+2. **Restart into it** (or "next time I start"). This confirms the same consent id.
 
-Every step is idempotent, so a power cut at any point leaves either the old or the new version
-fully working, never a mixture.
+**Immediately before switching**, the updater re-verifies:
+- the signature;
+- the manifest schema, platform, channel and engine;
+- the sequence against the floor (or the reactivation rule);
+- every staged file's hash, size and mode, and a **complete, exact file set** with no extra files;
+- the consent record's digests.
 
-### 7.7 Locking
-- `state/lock` is held with `flock` by the launcher for the whole game session, and for every
-  update or rollback step.
-- A second launch says "RBSB-Tower is already running" and does not start a second instance.
-  (Two instances writing the same slots would already be unsafe today.)
-- The game itself refuses to apply or roll back while another process holds the lock.
+It also recomputes the save plan from the current files. If anything differs, it does not
+continue: for example, if Shano played and saved after approving, the plan digest changes and he
+is asked again with the new plan.
 
-## 8. Offline route
-- **Menu > Updates… > Install from file…** (or `rbsb-tower --install-file <archive> <manifest>
-  <sig>`) runs the same verification, staging, approval and switch, with no network.
-- The three files can come from any computer or a USB stick.
-- This is also the path for the very first install (§9), and for recovering trust after a key
-  problem: the checksum is compared by hand against a published value.
+### 7.3 Safe extraction (own strict reader; `tar` is not used)
+The release archive must be a **restricted format**, enforced at packaging and at extraction:
+- gzip containing a POSIX **ustar** archive;
+- one directory entry (`top_dir/`), then regular files only, in manifest order;
+- no PAX, GNU long-name or long-link headers, no sparse entries.
 
-## 9. Moving Shano's current setup (bootstrap from `eaaffed7d29f`)
-The first build with the updater is installed **once by hand**:
-1. Shano extracts it and runs `./install.sh`. No sudo; it explains each step and asks before
-   changing anything.
-2. It creates `~/.local/share/rbsb-tower-app/`, verifies and copies itself into `versions/`, and
-   writes the launcher.
-3. **Imports a copy of the `eaaffed7d29f` folder [D6].** The script asks for its location
-   (defaulting to Downloads if found), verifies it against that candidate's published
-   `SHA256SUMS.txt`, and copies it into `versions/` as a rollback target. The original folder in
-   Downloads is **not touched**.
-4. Takes the first verified backup snapshot of `~/.local/share/RBSB-Tower/`.
-5. **Desktop shortcut and menu entry [D4]:**
-   - points the menu entry at the stable launcher;
-   - offers to update Shano's existing desktop shortcut in place, keeping a copy of the old
-     `.desktop` file;
-   - the icon is the stable `launcher/rbsb-tower.svg` (refreshed from each version, so a future
-     final icon carries over).
-6. Starts the new version through the launcher (the health check applies from the first run).
+`tools/package.sh` will switch to `--format=ustar` for update archives. All names are short, so
+this is possible; the reproducibility tests cover it.
 
-His format-7 saves open unchanged in the new version, which reads formats ≤ 8. Rolling back to the
-imported eaaffed build follows §6.4.
+The updater's reader (GDScript, SU1):
+1. Checks the archive's size and SHA-256 against the manifest **before decompressing**.
+2. Decompresses with a hard output limit equal to `manifest.archive.unpacked_bytes`, which is
+   itself capped at 1 GiB. Exceeding the limit is a failure.
+3. Parses 512-byte headers strictly:
+   - valid checksum, ustar magic and version;
+   - type `5` only for the first entry, `0` for the rest;
+   - ASCII names matching the manifest regex, with no control characters;
+   - name = `top_dir/` + a manifest path, each manifest path exactly once, in order;
+   - `size` equal to the manifest bytes;
+   - no prefix field, no link name;
+   - zero padding verified;
+   - two terminating zero blocks and nothing after them except zero padding.
+4. Counts entries (≤ 64) and actual written bytes, and fails at the first excess.
+5. Writes each file **itself** into the exclusive staging folder:
+   - the folder is `mkdir`ed with a random name and mode `0700`, and fails if it already exists;
+   - files are created with no-follow, exclusive semantics;
+   - the mode comes from the manifest, not from the header;
+   - owner and timestamps from the archive are ignored.
+6. Hashes every file as written, `fsync`s it, `fsync`s the folder, and compares the hashes with the
+   manifest.
+7. Makes the folder read-only, then journals a rename to `versions/<id>`.
 
-## 10. Failure behaviour (what Shano sees; the installed version always keeps working)
+Any failure deletes the staging folder and changes nothing else (fail closed).
 
-| Situation | Behaviour |
-|---|---|
-| No network / timeout / GitHub error | "Could not check or download (reason). The game works normally." Nothing changed. |
-| Partial download, wrong size or hash | File deleted. "The download was damaged; nothing was installed." Retry offered. |
-| Bad or missing signature, other product/platform/channel | "This update could not be verified and was not installed." No retry against the same files. |
-| Sequence not newer (replay) | "This is not newer than your version." Not offered. |
-| Unsafe archive entry / file not in manifest | Staging deleted. "The package contains unexpected files; not installed." |
-| Not enough space (download, unpack or backup) | Exact numbers shown. Nothing partial left behind. |
-| Backup copy mismatch | Update aborted before the switch. Current version and data untouched. |
-| Power loss or crash mid-step | Next launch: journal recovery (§7.6). Old or new version complete, never mixed. |
-| Second instance / concurrent update | Refused with a message (§7.7). |
-| New version fails to start | Automatic return to the previous version, with an explanation (§7.4). |
-| New version cannot open a save | Refusal with reason. Slot untouched. Rollback offered. |
-| `current` broken or missing | Launcher falls back to `previous` or another healthy version, and says so. |
-| Shano declines at any prompt | Nothing changes. Downloaded and verified files may be kept for later or deleted, his choice. |
+### 7.4 Free space, per real filesystem
+Before staging, the updater resolves each target to its real filesystem (`stat -f`, `df` on the
+path), honouring `XDG_DATA_HOME` and bind mounts. It requires, **per filesystem**:
 
-## 11. Acceptance tests (isolated, on copies only)
-Every test runs in a throwaway sandbox (`HOME` and `XDG_DATA_HOME` pointing into a temporary
-folder) on **copies** of saves. Signing uses a **test key** generated for the test run; the real key
-never appears in the repository or CI. Downloads come from a local fixture server or `file://`, not
-GitHub.
+- **Install root:** archive (online route) + unpacked bytes + 10 % (minimum 64 MiB margin).
+- **Data root:** the protected set's size × 2 (the snapshot plus a pre-operation snapshot) +
+  64 MiB.
+- **Applications folder:** 1 MiB.
 
-**Trust and packages**
-1. A genuine manifest and archive verify. Each of the following refuses with the right message and
-   no change: one flipped bit in the archive, manifest or signature; a wrong key; another platform;
-   a lower or equal sequence; `min_updater` too high.
-2. Malicious archives are refused before any file lands outside staging: absolute path, `..`,
-   symlink, hard link, device or FIFO, an extra file, a missing file, a wrong mode.
+If two targets share a filesystem, their needs are added. Space is checked again at each later
+boundary (before the snapshot, before the switch), and real write failures are handled anyway,
+because a free-space check is only advisory (§8.3).
 
-**Interruptions and recovery**
-3. Free space: a small loop-mounted or quota folder that fails at download, at unpack and at
-   backup. Each leaves nothing partial and the current version working.
-4. Interruption at **every** journal step: kill the launcher between steps, then relaunch. The
-   result is always one complete version, and the journal is consistent.
-5. Locking: a second launcher while the game runs is refused; an update while the game runs is
-   refused.
-6. A deliberately broken staged build (crashes on start) triggers automatic return to the previous
-   version, saves are byte-identical, and the version is no longer offered after three failures.
+### 7.5 Switching to an installed version
+1. Re-verify the folder's files against its `verified_releases` record, with no network and no
+   signature needed.
+2. Build the save plan (§6.5) and obtain consent.
+3. Take a snapshot and run the journaled switch.
+4. The floor is not changed.
 
-**Saves and settings**
-7. Snapshots: every file is copied and verified, `backup.json` is correct, the folder is read-only,
-   nothing is ever deleted; a corrupted copy aborts the update.
-8. **Upgrade from the real `eaaffed7d29f` candidate:**
-   - copies of a large populated tower with mid-journey passengers, three slots, `.bak` files and
-     settings (UI scale, frame cap, vsync, fullscreen) are opened by the new version;
-   - the state matches the eaaffed state after the documented migration;
-   - save, reload and continue for a game day gives the same simulation as continuing without the
-     save/load;
-   - the originals are byte-identical in the snapshot.
-9. **Rollback after newer progress:**
-   - a slot saved as format 8 is restored from the snapshot when rolling back to eaaffed;
-   - the newer file is set aside, not deleted, and is offered again on re-update;
-   - a format-7 slot is kept with its newer progress;
-   - settings are restored from the snapshot.
-10. Per-slot `pre-<format>-K` copies are made, verified and never overwritten; a failed copy refuses
-    the save and leaves the slot untouched.
+## 8. Crash-durable transaction protocol
 
-**Desktop, offline and network**
-11. Desktop: the menu entry and desktop shortcut point at the stable launcher before and after two
-    successive updates and a rollback; the icon path is unchanged; an existing shortcut not created
-    by us is not changed without consent (backup kept).
-12. Offline: the whole update works through "Install from file" with networking disabled; normal
-    play works with no network at every stage.
-13. Network off by default: no request is made unless Check now is pressed (or the opt-in is set).
-    A test asserts zero requests on startup with default settings.
+### 8.1 Journal
+`state/journal/` holds one transaction at a time, guarded by the session lock.
 
-**Evidence**
-14. Real-game evidence:
-    - screenshots and a short clip of: the Updates dialog, the download, Update & restart, the
-      health check, and reopening the **same save** on the new version;
-    - a forced rollback with the §6.4 dialog;
-    - run on the software renderer here; **Shano's real Mint machine for final acceptance**.
+A transaction is a numbered list of **idempotent steps**, each with a defined **undo**. Records are
+appended to `journal.log` in the form `seq step state digest`, where state is `intent`, `done` or
+`undone`.
 
-## 12. Decisions for Shano
+Durability rule (write-ahead):
+- write the `intent` record and `fsync` the log;
+- perform the step;
+- `fsync` the affected files and the parent folders;
+- write the `done` record and `fsync` the log.
+
+A transaction ends with a `commit` record, `fsync`ed, after which only clean-up steps may run.
+
+Steps used:
+- `stage-verified`;
+- `snapshot`;
+- `consent-recorded`;
+- `trust-write`: write `trust.json.new`, `fsync`, keep `.prev`, rename, `fsync` the folder;
+- `set-aside`: rename within the data root;
+- `restore-slot`: copy S to `slot_N.rbsbsave.restore`, `fsync`, verify the hash, rename over the
+  slot, `fsync` the folder;
+- `settings-restore`;
+- `switch-current`, `switch-previous`, `switch-updater`: create a new symlink, then `rename -T`,
+  then `fsync` the folder;
+- `desktop-entry`: write a temporary file, `fsync`, rename, keeping a backup of the old entry;
+- `icon`;
+- `commit`;
+- `cleanup`.
+
+### 8.2 Recovery, which the updater runs before anything else on every start
+- **No `commit`:** undo every `done` or `intent` step in reverse order. Each undo is idempotent,
+  checks the hashes it expects, and is itself journaled. The result is the exact pre-transaction
+  pair: binary, data, trust state, desktop entry.
+- **`commit` present:** finish any `cleanup` steps.
+- **Validation of the result**, either way:
+  - `current` must point at a verified version (its file hashes are checked);
+  - every slot must be classified openable or set aside for that version;
+  - `trust.json` must parse and verify.
+
+  If validation fails, the updater does not start the game. It shows (in its own window) what it
+  found, and offers the terminal commands `--list`, `--rollback` and `--restore`.
+- Recovery never starts a game on a mixture. If it cannot prove a compatible pair, it stops and
+  says so.
+
+### 8.3 Write failures
+- Every write, `fsync`, rename and copy result is checked.
+- `ENOSPC`, `EIO` and permission errors at any step trigger the undo path, as a kill would.
+- The tests inject failures at **every step** (§12, T4).
+
+### 8.4 First install
+The bootstrap installer uses the same journal, with an empty starting state. Undo removes only
+what it created: the install root, the shortcut and menu-entry changes (restored from their
+backups), and the icon. It never touches the data root, apart from the read-only first snapshot,
+which it keeps.
+
+### 8.5 Failed start: data verification before fallback (§9.3)
+- After a failed start, the updater compares the data root with the snapshot taken just before the
+  attempt (by hashes).
+- If nothing changed, the message says "Your saves and settings were checked and are unchanged" —
+  only because the check proved it.
+- If anything changed, the failed attempt's files are moved to `set-aside/` and the save plan
+  (§6.5) is applied for the fallback version. The message lists exactly what was set aside and
+  restored.
+
+## 9. Locking, processes and health
+
+### 9.1 One lock owner for the whole session
+- The shim opens `state/lock` on fd 9 and runs `flock -n 9`. If that fails: "RBSB-Tower is already
+  running (or an update is in progress)". The shim then `exec`s the updater, which inherits fd 9.
+- The lock is held **continuously** across:
+  - recovery;
+  - the game session (the game is a child process and inherits fd 9, so the lock survives even if
+    the updater were killed);
+  - activation, the snapshot and the restart into the new version.
+
+  It is never released between "game exits" and "new version starts", so there is no window for
+  a second launcher.
+- The **game never takes or releases the lock** and never activates anything. Its Updates dialog
+  verifies and stages in an exclusive staging folder (under the session lock it already runs
+  inside). To ask for activation, rollback or a restore, it writes a request
+  `state/requests/<consent id>.json` naming the consent id, then exits with a dedicated exit code.
+  The updater treats the request as untrusted input, and re-verifies everything (§7.2).
+
+### 9.2 Legacy and direct binaries
+- Builds that predate the updater, and any binary started directly from its folder, bypass the
+  shim and cannot take part in locking. The design **does not promise** universal locking.
+- Before any activation, rollback, restore or snapshot, the updater scans `/proc` for processes
+  owned by Shano's user whose `exe` is any `RBSB-Tower.x86_64` (including the Downloads build), apart
+  from its own child. If any are running it refuses: "Close RBSB-Tower (started from <path>) first."
+- **Before migration**, the bootstrap asks Shano to close any running RBSB-Tower, and checks this
+  the same way.
+- With consent (D4), the shortcut and menu entry are repointed to the shim. If Shano declines, the
+  old shortcut keeps starting the legacy build directly, and the installer says plainly that this
+  build is then outside the update and lock protection.
+- The Downloads folder and the original shortcut file are never changed without consent. A backup
+  of the original shortcut is kept.
+
+### 9.3 Health handshake
+- For each start attempt, the updater:
+  - creates a fresh random 128-bit token;
+  - deletes everything in `state/health/`;
+  - starts the game in its own **process group**, with `RBSB_HEALTH_TOKEN` and the
+    `--health-file state/health/<token>` arguments.
+- The game writes the token to that file **after** its main menu is shown and its settings and
+  save folder have been read. A marker from an earlier attempt can never satisfy a new attempt.
+- Outcomes:
+
+| Observation | Meaning | Action |
+|---|---|---|
+| Token file appears within the timeout | Healthy | Record the version healthy for this digest; the transaction commits. |
+| Game exits before the token, with a "user quit" status written to the health file (window closed during loading) | User quit | Not a failure. No fallback; the transaction commits. |
+| Game exits before the token, crashing or with an error code | Start failure | Terminate the group (it is already gone), then verify data and fall back (§8.5). |
+| No token by the timeout and the process is alive | Hang or slow start | SIGTERM the process group, wait 10 s, SIGKILL, confirm the group is gone through `/proc`, then verify data and fall back. |
+
+- **Timeout [D8]:** 60 s for the first start of a version. The fallback version then offers:
+  - "Try again with a 3-minute wait";
+  - "Stay on <previous>";
+  - after **three** failures for the same digest, the version is marked `refused-health` and no
+    longer offered; Shano can still choose it explicitly.
+- Health is checked only on the first start after an activation. Later starts are ordinary.
+
+## 10. Moving Shano's current setup (bootstrap; only after SU1–SU4 + SU6 and Shano's approval)
+1. Shano verifies the bootstrap archive **before extracting it** (§5.5).
+2. He extracts it and runs `./install.sh`. No sudo; each step is explained, with a confirmation.
+3. It checks the install and data filesystems (§3), the free space (§7.4), and that no RBSB-Tower
+   is running (§9.2).
+4. In one journaled transaction (§8.4) it:
+   - installs the updater (with the fingerprint shown) and the new version;
+   - imports the verified legacy copy (§5.5 step 4);
+   - takes the first snapshot of the data root;
+   - writes `trust.json`, with the floor set to the bootstrap sequence;
+   - writes the shim and icon;
+   - with consent, repoints the menu entry and Shano's desktop shortcut (backups kept).
+5. It starts the new version through the shim, with the health check.
+
+His format-7 saves are opened by the new version (which reads formats ≤ 8). Rolling back to the
+legacy build uses the frozen classifier and the plan in §6.5.
+
+## 11. Tools and dependencies
+- **`rbsb-sign`** (the updater build in a signing mode, run only on Shano's machine): it generates
+  the key, signs manifests and prints fingerprints. It uses Godot `Crypto`, so the signing machine
+  needs no `openssl`.
+- **Runtime:** bash, coreutils, util-linux `flock` and `/proc`, all on stock Mint, plus the Godot
+  4.7.2 updater build. **No new dependency or licence.** Godot's MIT licence is already in
+  THIRD-PARTY-NOTICES.
+- **Packaging:** update archives switch to ustar (§7.3). Manifests are written by a new
+  `tools/make-manifest`; signing is never done in CI.
+
+## 12. Acceptance tests (sandboxed; copies only)
+**Ground rules for every test:**
+- `HOME` and `XDG_DATA_HOME` point into a throwaway folder; saves are fixture copies.
+- Keys are **generated per test run**. The real key never appears in the repository, CI or logs.
+- Network tests (SU5 only) use a local fixture server. No test contacts GitHub.
+
+| # | Area | Cases (each must fail closed, with the right message and no change) |
+|---|---|---|
+| T1 | Signature and trust | Bit flip in manifest, signature or archive; wrong key; retired or revoked key; `key_id` mismatch; rotation signed by the old key only, by the new key only, or by both (accepted); manifest from before rotation signed with the old key; trust reset requires the matching fingerprint; legacy import with one altered file. |
+| T2 | Manifest strictness | Duplicate key; unknown key; missing key; non-canonical whitespace or order; float; oversized string or file; unknown `manifest_version`; bad regex paths (`/`, `..`, control characters, case-duplicate); notes containing BBCode or a URL shown literally. |
+| T3 | Archive attacks | Absolute path; `..`; symlink; hard link; device or FIFO; PAX header; GNU long name; sparse entry; duplicate entry; entry not in manifest; missing entry; wrong order; size mismatch; trailing data; bad header checksum; decompression bomb past `unpacked_bytes`; more than 64 entries; pre-existing staging folder. |
+| T4 | Transaction durability | Kill at every journal step; **injected write failure (`ENOSPC`, `EIO`) at every step** through the I/O layer; a real small filesystem (loop or quota, on the CI runner) full at download, unpack, snapshot, restore and switch. After each: recovery gives the exact pre- or post-transaction pair, verified. |
+| T5 | Free space | Separate install and data filesystems (`XDG_DATA_HOME` on another mount): each short in turn; the shared-filesystem sum; an unsupported filesystem type refused. |
+| T6 | Anti-replay | Equal or lower sequence refused; rollback then replay of the newer release with a **different** digest refused; exact reactivation of a removed release (same digests) accepted; floor unchanged after rollback, journal recovery and updater reinstall. |
+| T7 | Consent binding | Approve, then change the staged file, the manifest or the slot contents (play and save): activation refuses and asks again; a forged request file without a consent record is refused. |
+| T8 | Saves, real reader | Frozen-classifier **corpus agreement with the real eaaffed executable** (formats 1–8, tampered, truncated, overlap, mid-journey); `--check-save` on copies never writes (watched with inotify and hashes); hang in `--check-save` killed. |
+| T9 | Save plans | Every row of §6.5: new slot only in the newer version; slot deleted in the newer version; corrupt slot; `.bak`/`.tmp`/`.v7-K`/`pre-F-K` handling; three successive upgrades and rollbacks; both timelines with progress on re-update (no silent overwrite); settings restored, newer settings kept aside. |
+| T10 | Interrupted restore | Kill and inject failure between and within slot restores of a three-slot plan; recovery completes or undoes to a verified state. |
+| T11 | Health | Healthy; crash before the token; early exit with an error; user quit during loading; hang (killed, group gone); slow start that succeeds in a retry; stale token from an earlier attempt ignored; data written before the failure is detected, set aside and restored; three failures mark the digest. |
+| T12 | Locking | Second shim refused; lock held across exit, activation and restart (a second shim racing the restart is refused); legacy binary running from another folder blocks activation; the game cannot activate without exiting through the updater. |
+| T13 | First install and legacy | Bootstrap with and without a legacy folder; legacy hash mismatch; declined shortcut consent (original untouched, warning shown); kill at every bootstrap step leaves the home folder as before (apart from the kept snapshot). |
+| T14 | Updater update | New updater self-test pass and fail; shim fallback to the previous updater. |
+| T15 | Desktop | The menu entry and shortcut point at the shim across two updates and a rollback; the icon path is stable; a foreign `.desktop` file is never changed. |
+| T16 | Offline and network | The whole flow through Install from file with networking disabled; normal play with no network at every stage; with default settings, **zero network requests** at start (SU5). |
+| T17 | End to end (SU6) | Real eaaffed build to the new build on **copies** of a large populated tower with mid-journey passengers, three slots, `.bak` files and settings; state equal after migration; continuing a day after save and load equals continuing directly; rollback to legacy with the save plan; screenshots and a clip. Software renderer here; Shano's machine for final acceptance. |
+
+## 13. Decisions for Shano
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D1 | Install root | `~/.local/share/rbsb-tower-app/` (data stays in `~/.local/share/RBSB-Tower/`). |
-| D2 | Authenticity | Signed manifest with a project RSA-3072 key. The private key is offline with Shano and signing is done by a script on his machine; CI never holds it. |
-| D3 | Network | Manual **Check now** only, plus an optional "check at start" setting, off by default. |
-| D4 | Desktop shortcut | Update Shano's existing desktop shortcut and menu entry to the stable launcher, with consent and a backup of the old file. |
-| D5 | Backup retention | Keep all. Show total size; delete only on Shano's request. |
-| D6 | eaaffed rollback | Import a verified copy into `versions/`; leave the Downloads folder untouched. |
-| D7 | Release channel | GitHub pre-releases tagged `beta-<n>`. Each publish is approved by Shano. |
-| D8 | Health-check timeout | 60 s to reach the main menu (slow first start with a large tower allowed for). |
+| D1 | Install root | `~/.local/share/rbsb-tower-app/`; data stays in `$XDG_DATA_HOME/RBSB-Tower/`. |
+| D2 | Authenticity | **Signatures mandatory, with no unsigned mode** (James). RSA-3072 key generated and kept offline by Shano; only the fingerprint is posted; CI and Claude never sign. |
+| D3 | Network | Deferred to SU5 with separate approval. If approved: manual Check now, optional start check off by default. |
+| D4 | Desktop shortcut | Repoint the menu entry and Shano's desktop shortcut to the shim only with his consent, keeping backups. Downloads stays untouched. |
+| D5 | Backup retention | Keep all snapshots and set-aside timelines. Manual deletion with confirmation; the newest snapshot per version is protected. |
+| D6 | Legacy rollback | Import a verified copy of eaaffed (hashes signed and cross-checked against the PR record). |
+| D7 | Release channel | GitHub pre-releases `beta-<n>`, each approved by Shano and signed by him. |
+| D8 | Health timeout | 60 s first attempt, a 3-minute retry offered, three failures retire the digest. |
+| D9 | Trust-anchor implementation | A separate Godot updater build (no new dependency). The alternative is a bash plus `openssl` verifier: smaller, but it adds a runtime tool dependency and a second code base. |
 
-## 13. Staged implementation plan (after approval; each stage tests first, with James's QA)
+## 14. Stages (each: tests first; James's QA; no owner data)
 
-| Stage | Content | Network? |
-|---|---|---|
-| SU1 | Manifest format; signing script (test key in tests); verifier in the game (`--verify-update`); safe-extraction checker; tests 1–2. | no |
-| SU2 | Stable layout; launcher (lock, journal, atomic switch, health check, recovery, `--rollback`/`--list`); bootstrap `install.sh` with eaaffed import and desktop handling; tests 3–6 and 11. | no |
-| SU3 | Snapshots, generalised per-slot pre-format copies, set-aside, restore and rollback dialogs; tests 7–10. | no |
-| SU4 | Updates dialog with **Install from file** (offline route complete); test 12; evidence. | no |
-| SU5 | Check now / download over HTTPS (opt-in start check); test 13. | **yes** |
-| SU6 | End-to-end acceptance: real eaaffed upgrade on copies, clip, Shano's hardware run. | fixture only |
+| Stage | Content | Depends on | Owner data? |
+|---|---|---|---|
+| SU1 | Manifest schema and canonical check, signing tool, verifier, trust state, rotation and anti-replay, strict ustar reader, `package.sh` ustar switch; tests T1–T3, T6. | — | No |
+| SU2 | Snapshots, protected set, `--check-save`, frozen eaaffed classifier and corpus agreement, save plans, set-aside, restore transactions; tests T8–T10. | SU1 | No |
+| SU3 | Journal and recovery, shim and lock, activation and switch, health handshake, updater self-update; tests T4, T5, T11, T12, T14. Activation runs **only against sandbox fixtures** and needs SU2's snapshots and plans. | SU1, SU2 | No |
+| SU4 | Updates dialog with Install from file and Versions & backups; bootstrap installer with legacy import and desktop handling; tests T7, T13, T15, T16 (offline). | SU1–SU3 | No |
+| SU6 | End-to-end offline acceptance T17 on copies; evidence; James's QA. | SU1–SU4 | No |
+| — | **Owner bootstrap** on Shano's machine (§10), with his explicit approval. | SU1–SU4, SU6 | Yes, with consent |
+| SU5 | Optional later: online Check now and download (fixture-server tests, T16 network part). **Needs separate network approval.** | SU4 | No |
 
-- The offline stages (SU1–SU4) deliver a complete, safe update path on their own. The network
-  stage (SU5) can be deferred or dropped without weakening anything else.
-- No new dependency is required: bash, coreutils, tar, `flock` (util-linux) and `sha256sum` are
-  standard on Linux Mint, and Godot's built-in `Crypto` covers verification. `openssl` is needed
-  only on the machine that signs.
-- Limits of this design: it does not protect against malware already running as the user, and it
-  has not been tried on Shano's machine. Every claim above is a design intention until the tests
-  in §11 pass.
+Nothing in this document authorises implementation, release, tag, merge, installation or an actual
+update.
+
+## 15. Revision 2 changes (James's review 8052513162)
+
+| Review point | Where addressed |
+|---|---|
+| 1. Trust root, recovery, legacy rollback | §4.1 separate updater as trust anchor, independent of game versions and working when none starts; §5.3 trust state outside versions; §5.5 fingerprint posted by Shano, confirmed independently; bootstrap archive verified **before extraction** against James's independent reproducible rebuild; legacy hashes signed and cross-checked; §5.6 manual trust re-establishment, separate from updates; §5.1 unsigned updates never accepted. |
+| 2. Anti-replay and exact approvals | §5.4 persistent floor that never drops on rollback or recovery; switching installed versions and exact-digest reactivation; §7.2 consent bound to manifest, archive and save-plan digests, everything re-verified before switching; §5.2 canonical JSON, exact schema, limits, duplicates rejected; notes as plain text. |
+| 3. Safe extraction and bounds | §7.3 restricted ustar, own strict parser (no `tar`, no human listing), bounded decompression, entry and byte counts, canonical names, exclusive `0700` staging, modes from the manifest, fail closed; §11 no new dependencies; T2–T3 in SU1. |
+| 4. Crash-durable transaction | §8 write-ahead journal with `fsync` ordering, undo for every step, covering trust, data, binaries, desktop and first install; §8.5 data verified before claiming "unchanged"; §6.5 interrupted multi-slot restore; §7.4 per-filesystem space; §3 filesystem assumptions and refusals; T4–T5, T10. |
+| 5. Real save compatibility | §6.3 real reader (`--check-save`) for new builds, and a frozen eaaffed classifier proven against the real executable; §6.1 full protected set; §6.5 new, deleted and corrupt slots, successive rollbacks, both-timeline conflicts, settings; same logic for fallback and the command line; §6.6 owner save never a development target. |
+| 6. Lock and health | §9.1 single lock owner across the whole session and restart; the game only requests; §9.2 legacy and direct binaries detected, no universal-locking promise; §9.3 fresh per-attempt token, process-group termination, user quit vs failure, timeout, retry UX; T11–T12. |
+| 7. Stage dependencies and owner protection | §14 SU3 activation sandbox-only and after SU2; owner bootstrap only after SU1–SU4 + SU6; SU5 separate approval; new tests T6, T7, T10–T13; Downloads and shortcuts untouched without consent; private key never in chat or CI. |
