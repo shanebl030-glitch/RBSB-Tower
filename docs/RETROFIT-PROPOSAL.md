@@ -451,3 +451,64 @@ approval and with verified migration. James's review of the safe-updates design 
 - **Measurement protocol and T1 gates** (§10): fixed demand, warm-up, pending trips and waiting
   ages, percentiles, pass-bys, throughput; a bounded deterministic policy without
   oscillation or starvation; CPU and frame time at 1×, 3× and 10×; U4 and T1 kept separate.
+
+## 15. Approval and implementation contract (James 8054551219; Shano "I approve", 8054674565)
+
+**Approved for development, not release:**
+- R1 = 3 clear bays;
+- R2 grandfather;
+- R3 rent and takings unchanged;
+- R4 no surcharge;
+- R5 both build orders;
+- R6 U4, then T1, then the updater;
+- R7 withdrawn;
+- R8 no shafts through stairs;
+- R9 stair-flight move and the preview alternatives, with a **$4,000** in-game fee.
+
+Core lift work comes first. The stair move is a separately tested sub-slice (**U4d**).
+
+How James's acceptance clarifications are resolved:
+
+1. **A room wholly covered by grandfathered close shafts.**
+   - This can arise only from a **new room placement** over two grandfathered shafts with no gap
+     between them. With the 3-bay rule, any room of 6 or more bays keeps at least 3 uncovered
+     bays. No older save can contain a covered room either: U3 allowed shafts only in lobbies,
+     and the entrance rule kept them open.
+   - So the only refusal is for that new placement: "No floor space left: Lift (bays 0–2) and
+     Lift (bays 3–5) cover all of it." No existing room is ever removed, hidden or changed.
+   - **One rule for the arrival point, door and sign:** the room's centre when uncovered;
+     otherwise the middle of the uncovered stretch **nearest the centre** (ties to the left). The
+     simulation and the drawing use the same function.
+   - Furniture that cannot fit at 70 % in a stretch is not squeezed or overlapped. Its places
+     move to the other stretches, and that stretch shows a plant or service niche. If the whole
+     room's stretches cannot seat every place at 70 %, the room uses a documented compact layout
+     (standing places for café guests; a bench row for office desks). It is shown in U4b
+     screenshots, and spots are never omitted.
+2. **Stair-flight move (U4d).**
+   - **Atomic and only when the flight is clear.** If anyone is on the flight, or about to use
+     it (mid-leg), the move is refused with the count and "try again when it is clear". While
+     paused, nobody moves, so it stays refused. There is no deferred operation.
+   - The preview shows the exact conflicts: stairs or shaft overlap, support, bounds, and the
+     rooms that would become unreachable.
+   - **Reachability compared with before the move:** no room reachable before may become
+     unreachable. Rooms already unreachable are not required to become reachable.
+   - The $4,000 is charged once, on success; nothing is charged on refusal or cancel. Undo
+     reverses the layout and the fee exactly; redo re-applies both.
+   - A fully staggered tower may need several moves; no particular number is promised. Tests
+     cover multi-flight conflicts.
+3. **A future change of the gap setting.**
+   - A format 9 save stores the `lift_gap_bays` in force when it was written. On load, the
+     layout is validated against **that** gap and the stored close pairs.
+   - If the current rules use a different gap, an explicit migration step grandfathers the pairs
+     that were legal under the stored gap but are closer than the new one. That step is recorded
+     and tested. A valid format 9 save is never rejected merely because the policy changed.
+   - This build keeps 3, and the value is not player-editable.
+   - Verification: the real old executables refuse format 9, and progress continues on an
+     isolated copied test profile.
+
+**Save copies:**
+- Before the first format 9 save of a slot holding format 8 or older, the game keeps a verified
+  `slot_N.pre-9-K.rbsbsave` copy.
+- The U3 `slot_N.v7-K` copy stays exactly as specified: it is made for a 7-or-older to 8
+  transition.
+- A 7 → 9 transition makes the `pre-9` copy, which holds the format 7 file.
