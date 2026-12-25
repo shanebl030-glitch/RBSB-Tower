@@ -149,3 +149,15 @@ func test_nobody_is_lost_or_drawn_twice_and_queues_slide_out_of_the_count() -> v
 	var cap := layer.queue_cap(state.shaft_at(16, 0), 0, -1.0)
 	for pid: int in ids:
 		check(pos.has(pid) == ((places[pid] as float) < cap), "drawn exactly when the place is inside the cap")
+
+
+## James 8057139028 (polish): the "+N" overflow count must stay legible: its digits at least
+## 14 screen pixels tall at every zoom the camera allows, larger than the ordinary count badges,
+## so it reads at mid zoom beside the people and signs.
+func test_the_overflow_count_is_legible_at_every_zoom() -> void:
+	for zoom: float in [CameraController.MIN_ZOOM, 0.5, 1.0, 1.5, CameraController.MAX_ZOOM]:
+		var plus := SimLayer.count_box(Vector2.ZERO, 12, zoom, false, true)
+		var plain := SimLayer.count_box(Vector2.ZERO, 12, zoom, false, false)
+		check(plus.size.y * zoom >= SimLayer.BOX_PER_DIGIT * 14.0, "zoom %.2f: +N box %.1f px tall on screen" % [zoom, plus.size.y * zoom])
+		check(plus.size.y > plain.size.y, "zoom %.2f: larger than an ordinary count" % zoom)
+		check(plus.size.x * zoom >= 30.0, "zoom %.2f: wide enough for '+12'" % zoom)

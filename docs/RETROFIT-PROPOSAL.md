@@ -512,3 +512,114 @@ How James's acceptance clarifications are resolved:
 - The U3 `slot_N.v7-K` copy stays exactly as specified: it is made for a 7-or-older to 8
   transition.
 - A 7 → 9 transition makes the `pre-9` copy, which holds the format 7 file.
+
+## 16. U4c results (work in progress; for James's review)
+
+### 16.1 Before and after on the same workload
+**Protocol (§10):**
+- Fixtures from `tools/transport_fixtures.gd`: "dense" is the transport-baseline tower (§2).
+  "dense-stairs" adds a staggered stair chain from B3 to floor 29 (a flight from every storey,
+  alternating bays 51–52 and 53–54). Its right lift moves to bays 55–57, leaving 8 lobbies and
+  24 cafés.
+- 564 people staged at day 1, 07:00. Day 1 is a discarded warm-up; days 2–4 are measured by
+  `tools/transport_measure.gd`. Demand is identical in every run (hash-deterministic; no seed).
+- Retrofit shafts B3–29 at bays 21 and 39 (2 interior) or 12, 24, 36 and 48 (4 interior) are
+  built through `ConstructionHistory`, costs paid. They are built either before the first tick
+  or live at 08:15 on day 1, in the morning rush.
+- After every shaft and at the end of each day the runner checks that:
+  - every original room exists unchanged;
+  - no tenancy changed;
+  - the ledger balances;
+  - `verify_integrity()` is clean.
+
+  All ten runs are clean.
+
+Command, one run:
+
+```bash
+godot --headless --path . --script res://tools/measure_retrofit.gd -- --variant=dense --plan=2 --when=live --days=4 --out=DIR
+```
+
+| Fixture | Shafts | Retrofit | Boardings | Wait p50 / p90 / p99 / max (s) | Still waiting p50 / p90 / max (s) | Completed | Pending at end | Abandoned | Full-car pass-bys | Income/day | Checks |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| dense | 2 | none | 9553 | 429 / 9771 / 21445 / 24680 | 4292 / 13876 / 24650 | 9537 | 126 | 0 | 555 | $514,400 | clean |
+| dense | 4 | 2 interior, before day 1 | 9673 | 202 / 2475 / 9130 / 12905 | 1104 / 5504 / 12896 | 9673 | 0 | 0 | 250 | $514,400 | clean |
+| dense | 4 | 2 interior, live 08:15 day 1 | 9673 | 202 / 2475 / 9130 / 12905 | 1104 / 5505 / 12896 | 9673 | 0 | 0 | 250 | $514,400 | clean |
+| dense | 6 | 4 interior, before day 1 | 9673 | 140 / 1172 / 4876 / 8270 | 504 / 2705 / 8253 | 9673 | 0 | 0 | 137 | $514,400 | clean |
+| dense | 6 | 4 interior, live 08:15 day 1 | 9673 | 140 / 1172 / 4876 / 8270 | 504 / 2705 / 8253 | 9673 | 0 | 0 | 137 | $514,400 | clean |
+| dense-stairs | 2 | none | 6096 | 500 / 4808 / 11799 / 15118 | 1758 / 6215 / 15075 | 8952 | 0 | 0 | 237 | $510,800 | clean |
+| dense-stairs | 4 | 2 interior, before day 1 | 8677 | 242 / 2462 / 9130 / 12420 | 1069 / 5387 / 12361 | 8953 | 0 | 0 | 261 | $510,800 | clean |
+| dense-stairs | 4 | 2 interior, live 08:15 day 1 | 8677 | 242 / 2462 / 9130 / 12420 | 1069 / 5388 / 12361 | 8953 | 0 | 0 | 261 | $510,800 | clean |
+| dense-stairs | 6 | 4 interior, before day 1 | 8957 | 141 / 1198 / 5357 / 9032 | 518 / 2854 / 9026 | 8957 | 0 | 0 | 134 | $510,800 | clean |
+| dense-stairs | 6 | 4 interior, live 08:15 day 1 | 8957 | 141 / 1198 / 5357 / 9032 | 518 / 2854 / 9026 | 8957 | 0 | 0 | 134 | $510,800 | clean |
+
+
+**Reading the table:**
+- **Waits fall sharply with interior shafts.** On "dense", the 90th-percentile lift wait drops
+  from 2 h 43 min to 41 min with 2 interior shafts, and to 20 min with 4. The median age of people
+  still waiting drops from 72 min to 18 min and 8 min.
+- **With the two edge lifts alone, 126 trips are still pending at the end of day 4.** With
+  retrofits there are none.
+- **Income is unchanged by every retrofit (R3).** The stairs variant earns $3,600 a day less only
+  because it has 3 fewer cafés.
+- **Built live at the rush or before the run, the measured days are almost identical.** One
+  still-waiting percentile differs by 1 s. The simulation does not converge byte for byte, since
+  live construction changes day 1, but the measured transport outcome is the same.
+- **Waits over an hour remain even with 6 shafts** (maximum 2 h 18 min). This matches §2
+  finding 4 and stays for T1's diagnosis. Route choice is still load-blind; the stairs variant
+  shows it. With 2 lifts, many trips use the stairs (6,096 boardings for 8,952 trips). With more
+  lifts, people switch to them.
+- These are synthetic fixtures, not Shano's 657-person tower. No particular gain in his tower is
+  promised.
+
+### 16.2 Live edits, determinism, continuation and zoom
+- `test_u4_live_edits` (dense and dense-stairs, at 08:15). Through the real construction path, a
+  shaft is built (G–9, through the lobby and 9 offices), extended to B3–29, shortened to G–20
+  and demolished. After each step:
+  - the exact price, the per-floor price, the 50 % refund or the demolition refund;
+  - no room lost or changed;
+  - no tenancy changed;
+  - no resident or member of staff lost or added;
+  - the ledger balanced and the integrity check clean;
+  - `TowerSim.verify()` clean on every one of the next 1,200 ticks.
+- The same actions at the same ticks give identical snapshots for 8 hours and identical save files.
+- Saving before the retrofit, loading, retrofitting and carrying on 6 h matches carrying on
+  directly. So does saving after it (format 9), loading and carrying on to the end of day 2.
+- `test_zoom_neutral` continues the same save drawn at zoom 0.25, 1.0 and 3.0. Each run ends
+  byte-identical to the same ticks run headless. A planted fault (a tick inside the far-zoom
+  painter) makes it fail.
+
+### 16.3 Saves: old executables, rollback and an isolated test profile
+**Old builds:** the `.pck` files were rebuilt from clean worktrees and run on the same Godot 4.7.2
+engine with `--main-pack`:
+- `b393040` (Shano's current test build; reads ≤ 8);
+- `eaaffed` (reads ≤ 7).
+
+| Save (written by the U4 build) | U4 build | b393040 | eaaffed |
+|---|---|---|---|
+| D: shaft through an office, format 9 | loads | refused, "made by a newer version… (save format 9; this version supports up to 8)", file untouched | refused (…up to 7), file untouched |
+| E: that shaft removed again, format 7 | loads | loads; state, snapshot and +600-tick hashes identical to the U4 build | loads, identical |
+| F: plain tower, format 7 | loads | loads, identical | loads, identical |
+| G: shaft only in a lobby, format 8 | loads | loads, identical | refused (…up to 7), file untouched |
+
+**Isolated test profile journey** (a scratch save folder, never a player's):
+1. b393040 writes slot 1 (format 8).
+2. The U4 build loads it, carries on, builds a shaft through the offices and saves. The slot
+   becomes format 9, and the store keeps `slot_1.pre-9-1.rbsbsave`.
+3. b393040 refuses the format 9 slot and leaves it untouched.
+4. **Rollback:** the `pre-9` copy is byte-identical to what b393040 wrote in step 1, and b393040
+   loads it with the same state hash.
+5. **Or:** the U4 build removes the crossing and saves (format 8 again), and b393040 loads that.
+
+### 16.4 Footage and stills
+- QA scenario `u4-movie` (exported build, `--write-movie`, 30 fps) records seven segments: the
+  morning rush with a capped queue and "+1", offices around a core, flats and narrow cafés, the
+  evening rush, dusk, night, and 02:00. It is a software renderer on a synthetic tower.
+- In this tower the evening rush never fills a queue to its cap. The clip says so rather than
+  staging one.
+
+**Not yet done:**
+- the owner-hardware zoom run (`tools/zoom_compare.sh`);
+- U4d (moving a stair flight);
+- T1.
+

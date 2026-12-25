@@ -31,6 +31,28 @@ released, and these entries describe work in progress.
 - **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
   (U4d).
 
+### U4c: acceptance evidence for lifts through rooms (work in progress)
+- **Measurement harness** (`tools/transport_measure.gd`, test tooling, not exported): observes the
+  simulation without changing it (tested byte-for-byte) and reports completed and still-pending
+  trips, ages of people still waiting (sampled every minute), wait percentiles overall and by floor
+  and direction, re-plans, abandonments, full-car pass-bys and boardings per lift per hour, after a
+  discarded warm-up day. `tools/measure_retrofit.gd` runs the before/after protocol on the dense
+  G–29/B3 fixtures (`tools/transport_fixtures.gd`, including a staggered stair chain).
+- **Before/after on the same workload** (564 people, days 2–4): 90th-percentile lift wait 9,771 s
+  with the 2 edge lifts, 2,475 s with 2 interior shafts retrofitted, 1,172 s with 4; no room,
+  tenancy or daily income changed; built before the run or live at the morning rush, the measured
+  days match (wait percentiles identical; one still-waiting percentile differs by 1 s).
+- **Live edits at the dense rush** (new tests): build, extend, shorten and demolish a shaft
+  through occupied rooms with exact costs and refunds, every original room and tenancy kept, no
+  resident or member of staff lost, `verify()` clean on every tick; the same actions give the same
+  tower; saving before or after a retrofit and carrying on a day matches carrying on directly.
+- **Zoom never changes the simulation** (new test), and a `zoom-compare` QA scenario plus
+  `tools/zoom_compare.sh` for a short Intel/NVIDIA comparison on the owner's laptop (see
+  docs/HARDWARE-TESTING.md).
+- **"+N" queue count more legible:** 15 px digits (was 11) in a brighter amber box, raised to
+  clear heads; tested at every zoom.
+- QA scenario `u4-movie` records day and night rush footage from the exported game.
+
 ### U4b: drawing, queues, preview and inspector for lifts through rooms (work in progress)
 - **Crossed rooms are re-laid, not cut.** Desks, tables, stools, sofas, kitchens and beds are
   laid out again in the uncovered stretches, shared in proportion and scaled no smaller than

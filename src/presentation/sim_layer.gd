@@ -256,18 +256,33 @@ func _paint_badge(rec: ArtMesh, centre: Vector2, n: int, zoom: float) -> void:
 ## A readable count badge: "×N" with an amber border (riders in a car), or the bare number with a
 ## teal border (people inside a room; a sign before the digits read as an extra "1" when small).
 ## `plus`: "+N" with a grey-blue border (people waiting beyond a queue's cap, U4 §7).
+## Digit heights in screen pixels: ordinary count badges, and the larger "+N" queue overflow
+## count (James 8057139028: legible at mid zoom beside people and signs).
+const COUNT_DIGIT_PX := 11.0
+const OVERFLOW_DIGIT_PX := 15.0
+## A badge box is this many digit heights tall.
+const BOX_PER_DIGIT := 1.6
+
+
+## The world rect of a count badge centred on `centre` (drawn by _paint_count).
+static func count_box(centre: Vector2, n: int, zoom: float, cross_sign: bool, plus: bool = false) -> Rect2:
+	var h := (OVERFLOW_DIGIT_PX if plus else COUNT_DIGIT_PX) / maxf(zoom, 0.01)
+	var lead := h * 0.65 if cross_sign or plus else 0.0
+	var w := h * 0.5 + lead + SevenSeg.advance(h) * str(n).length() + h * 0.3
+	return Rect2(centre.x - w * 0.5, centre.y - h * BOX_PER_DIGIT * 0.5, w, h * BOX_PER_DIGIT)
+
+
 func _paint_count(rec: ArtMesh, centre: Vector2, n: int, zoom: float, cross_sign: bool, plus: bool = false) -> void:
-	var h := 11.0 / maxf(zoom, 0.01) # digit height: about 11 screen pixels
+	var box := count_box(centre, n, zoom, cross_sign, plus)
+	var h := box.size.y / BOX_PER_DIGIT
 	var text := str(n)
 	var lead := h * 0.65 if cross_sign or plus else 0.0
-	var w := h * 0.5 + lead + SevenSeg.advance(h) * text.length() + h * 0.3
-	var box := Rect2(centre.x - w * 0.5, centre.y - h * 0.8, w, h * 1.6)
-	rec.draw_rect(box, Color(0.06, 0.08, 0.11, 0.92))
-	var edge := Color(1.0, 0.78, 0.35, 0.95) if cross_sign else (Color(0.62, 0.72, 0.9, 0.95) if plus else Color(0.35, 0.85, 0.8, 0.95))
-	rec.draw_rect(box, edge, false, h * 0.08)
+	rec.draw_rect(box, Color(0.06, 0.08, 0.11, 0.95 if plus else 0.92))
+	var edge := Color(1.0, 0.78, 0.35, 0.95) if cross_sign else (Color(1.0, 0.72, 0.3, 1.0) if plus else Color(0.35, 0.85, 0.8, 0.95))
+	rec.draw_rect(box, edge, false, h * (0.12 if plus else 0.08))
 	var x0 := box.position.x + h * 0.25
 	var y0 := centre.y - h * 0.25
-	var ink := Color(1.0, 0.85, 0.5) if cross_sign else (Color(0.86, 0.91, 1.0) if plus else Color(0.75, 0.97, 0.93))
+	var ink := Color(1.0, 0.85, 0.5) if cross_sign else (Color(1.0, 0.93, 0.78) if plus else Color(0.75, 0.97, 0.93))
 	if plus:
 		rec.draw_line(Vector2(x0, y0 + h * 0.25), Vector2(x0 + h * 0.45, y0 + h * 0.25), ink, h * 0.12)
 		rec.draw_line(Vector2(x0 + h * 0.225, y0), Vector2(x0 + h * 0.225, y0 + h * 0.5), ink, h * 0.12)
@@ -521,7 +536,7 @@ func _paint_queue_counts(rec: ArtMesh, view: Rect2, zoom: float) -> void:
 			continue
 		var cap: int = queue_cap(r, key.y, float(key.z))
 		var off := QUEUE_START + maxf(cap - 1, 0) * QUEUE_GAP
-		var at := Vector2(x_to_world(TransportNetwork.lift_x(r)) + key.z * off, floor_surface_y(key.y) - 40.0)
+		var at := Vector2(x_to_world(TransportNetwork.lift_x(r)) + key.z * off, floor_surface_y(key.y) - 52.0) # clears the tallest head
 		if not view.has_point(at):
 			continue
 		overflow_total += int(over[key])

@@ -54,6 +54,40 @@ Plan for stage 7 (as James set out):
   reduced accuracy or silent new cap.
 - Shano should not deliberately run the laptop at excessive temperatures to collect data.
 
+### Zoom comparison (James 8055239643; U4c)
+Shano reported a busy tower running noticeably cooler when zoomed all the way out (CPU package
+76 °C against earlier busy samples of 86 °C and 99 °C). That is a lead, not a causal result:
+speed, frame cap, GPU load and steady state were not controlled. The controlled comparison is the
+built-in `zoom-compare` scenario:
+- a synthetic dense tower (64 bays, G–29/B3, 564 people, 6 lifts, 4 through occupied rooms),
+  never a save;
+- the same saved moment (day 2, 08:00, the morning rush) reloaded for each view: wide (whole
+  tower), mid (100 %) and close (250 %);
+- the same number of frames and the same simulation ticks per frame in each view (the chosen speed
+  at the frame cap), so only the drawing differs; the three runs must end byte-identical, which
+  the scenario checks;
+- per view: frame time, simulation time per frame, render CPU and GPU time, draw calls, canvas
+  items, per-core CPU load (/proc/stat) and the temperature and fan sensors Linux exposes (start
+  and end of each view, read only);
+- short views (20 s by default) with idle rests between them, and a 60 s cooling pause between
+  the GPUs, so the laptop is never held hot.
+
+On the owner's laptop (after unpacking a test build), from the build folder:
+
+```bash
+tools/zoom_compare.sh ./RBSB-Tower.x86_64 1
+```
+
+The second argument is the speed (1, 3 or 10). It runs the integrated GPU, then the NVIDIA GPU
+through PRIME offload, at 2560×1600 with a 60 fps cap and vsync off, and writes
+`~/RBSB-Tower-zoom-test/<time>/`. Paste the `ZOOM` lines it prints; no save or personal data is
+involved. The integration test `test_zoom_neutral` separately proves that drawing at the minimum,
+a middle and the maximum zoom never changes the simulation or occupancy.
+
+Measured so far only under Xvfb with Mesa llvmpipe (a software renderer: not a hardware result).
+That run does show the wide view issuing the most draw calls (611 a frame against 387 mid and 306
+close); whether that matters on real GPUs is what the owner run will show.
+
 ## Quick way: the benchmark script
 
 Inside every test-build folder:

@@ -14,6 +14,10 @@
 ##                                   structure, rooms, anim, ui) to measure what each costs
 ##   --qa-vsync=off|on               benchmark: vsync during measurement (default off = uncapped)
 ##   --qa-max-fps=<n>                benchmark: frame-rate cap during measurement (default 0 = none)
+##   --qa=zoom-compare               U4c/James 8055239643: the same busy tower and simulation work at
+##                                   wide, mid and close zoom; --qa-seconds is per view (default 60),
+##                                   --qa-speed=1|3|10 (default 1), --qa-max-fps (default 60),
+##                                   --qa-rest=<s> idle pause between views (default 10)
 ## QA runs use an isolated per-process folder (user://qa_runs/<pid>) so player saves are never
 ## touched and parallel QA runs cannot interfere; it is deleted when the run ends.
 ## The process exit code is 0 when the scenario passed and 1 when it failed.
@@ -33,6 +37,8 @@ var seconds: float = 60.0
 var hide_layers: PackedStringArray = PackedStringArray()
 var bench_vsync: bool = false
 var bench_max_fps: int = 0
+var zoom_speed: int = 1
+var zoom_rest: float = 10.0
 var soak_rooms: int = 0
 var capital: int = -1
 var _capture := QaErrorLog.new()
@@ -54,6 +60,10 @@ func _ready() -> void:
 			out_dir = a.trim_prefix("--qa-out=")
 		elif a.begins_with("--qa-minutes="):
 			minutes = a.trim_prefix("--qa-minutes=").to_float()
+		elif a.begins_with("--qa-speed="):
+			zoom_speed = a.trim_prefix("--qa-speed=").to_int()
+		elif a.begins_with("--qa-rest="):
+			zoom_rest = clampf(a.trim_prefix("--qa-rest=").to_float(), 0.0, 600.0)
 		elif a.begins_with("--qa-seconds="):
 			seconds = a.trim_prefix("--qa-seconds=").to_float()
 		elif a.begins_with("--qa-soak-rooms="):
@@ -122,6 +132,10 @@ func _run() -> void:
 			await _p32_movie()
 		"u4-wip":
 			await _u4_wip()
+		"zoom-compare":
+			await _zoom_compare()
+		"u4-movie":
+			await _u4_movie()
 		_:
 			_failures.append("Unknown QA scenario '%s'." % scenario)
 	var errors := _capture.take()
@@ -2967,31 +2981,9 @@ func _p32_movie() -> void:
 ## and refused, with column markers) and the inspector links. Checks are recorded in
 ## u4-wip.json. Created By Shane BlackbuRn
 func _u4_wip() -> void:
-	game.rules.starting_balance = 20_000_000
-	if await _new_game_paused() < 0:
+	if not await _u4_tower():
 		return
 	var label := _provisional_label("U4b WIP: lifts through rooms · software renderer, not a GPU measurement")
-	var ok := func(r: ActionResult, what: String) -> void: _expect(r.is_ok(), "%s: %s" % [what, r.message])
-	for b in range(0, 60, 6):
-		ok.call(game.build_at("lobby", b, 0), "lobby %d" % b)
-	for f in range(1, 7):
-		for spec: Array in [["cafe", 0], ["office", 6], ["office", 14], ["apartment", 22], ["office", 34], ["cafe", 42]]:
-			ok.call(game.build_at(spec[0], spec[1], f), "%s %d/%d" % [spec[0], spec[1], f])
-	for spec: Array in [["office", 52, 1], ["cafe", 54, 2]]:
-		ok.call(game.build_at(spec[0], spec[1], spec[2]), "%s %d/%d" % spec)
-	ok.call(game.build_at("lift", 9, 0, 7), "lift A through the offices at 6-13")
-	ok.call(game.build_at("lift", 26, 0, 7), "lift B through the flats")
-	ok.call(game.build_at("lift", 43, 0, 7), "lift C through the cafés (1 + 2 bays left)")
-	# Older layouts: a lift 2 bays from A, and two touching lifts through an office (gap 0 then).
-	game.rules.lift_min_gap_bays = 0
-	ok.call(game.build_at("lift", 14, 0, 7), "lift D, 2 bays from A (legacy)")
-	ok.call(game.build_at("lift", 52, 0, 3), "lift E (legacy)")
-	ok.call(game.build_at("lift", 55, 0, 3), "lift F touching E (legacy)")
-	game.rules.lift_min_gap_bays = 3
-	game.state.grandfather_close_pairs()
-	_expect(game.state.verify_integrity().is_empty(), "the tower is consistent: %s" % [game.state.verify_integrity()])
-	game.close_all_modals()
-	game.history.clear()
 	var checks := {}
 	var relaid := 0
 	var compact := 0
@@ -3145,3 +3137,295 @@ func _u4_lift_drag(from_world: Vector2, to_world: Vector2) -> Vector2:
 		await _frames(1)
 	await _frames(6)
 	return at
+
+
+## The U4 evidence tower (u4-wip and u4-movie): lifts through offices, flats and narrow cafés, a
+## grandfathered pair 2 bays apart and a touching pair over an office and a café (older layouts,
+## built with a 0-bay gap, then grandfathered as an old save's would be). Returns false on failure.
+func _u4_tower() -> bool:
+	game.rules.starting_balance = 20_000_000
+	if await _new_game_paused() < 0:
+		return false
+	var ok := func(r: ActionResult, what: String) -> void: _expect(r.is_ok(), "%s: %s" % [what, r.message])
+	for b in range(0, 60, 6):
+		ok.call(game.build_at("lobby", b, 0), "lobby %d" % b)
+	for f in range(1, 7):
+		for spec: Array in [["cafe", 0], ["office", 6], ["office", 14], ["apartment", 22], ["office", 34], ["cafe", 42]]:
+			ok.call(game.build_at(spec[0], spec[1], f), "%s %d/%d" % [spec[0], spec[1], f])
+	for spec: Array in [["office", 52, 1], ["cafe", 54, 2]]:
+		ok.call(game.build_at(spec[0], spec[1], spec[2]), "%s %d/%d" % spec)
+	ok.call(game.build_at("lift", 9, 0, 7), "lift A through the offices at 6-13")
+	ok.call(game.build_at("lift", 26, 0, 7), "lift B through the flats")
+	ok.call(game.build_at("lift", 43, 0, 7), "lift C through the cafés (1 + 2 bays left)")
+	# Older layouts: a lift 2 bays from A, and two touching lifts through an office (gap 0 then).
+	game.rules.lift_min_gap_bays = 0
+	ok.call(game.build_at("lift", 14, 0, 7), "lift D, 2 bays from A (legacy)")
+	ok.call(game.build_at("lift", 52, 0, 3), "lift E (legacy)")
+	ok.call(game.build_at("lift", 55, 0, 3), "lift F touching E (legacy)")
+	game.rules.lift_min_gap_bays = 3
+	game.state.grandfather_close_pairs()
+	_expect(game.state.verify_integrity().is_empty(), "the tower is consistent: %s" % [game.state.verify_integrity()])
+	game.close_all_modals()
+	game.history.clear()
+	return true
+
+
+## U4c day and night rush footage: run under --write-movie <file.avi> --fixed-fps 30. The game
+## runs at its real speeds (one frame = 1/30 s), so the clip shows the simulation as a player
+## sees it. Segments are recorded in u4-movie.json. Created By Shane BlackbuRn
+func _u4_movie() -> void:
+	if not await _u4_tower():
+		return
+	var label := _provisional_label("U4c rush footage: lifts through rooms · software renderer · synthetic tower")
+	await _frames(240) # construction effects finish before the first segment (trimmed from the clip)
+	var first_frame := -1
+	var area := game.hud.world_rect()
+	var wide := clampf(area.size.x / (WorldGrid.BAY_W * 64.0), 0.3, 1.0)
+	# [title, day, time of day, speed, seconds, zoom, bay, floor]; bay -1: carry on from that time
+	# until a capped queue ("+N") first appears, then frame its lift (the real timeline, unstaged).
+	var segments: Array = [
+		["morning rush, capped queue", 3, 7 * 3600 + 30 * 60, SimClock.Speed.NORMAL, 14.0, 1.4, -1.0, 1.0],
+		["offices at work around a core", 3, 9 * 3600 + 30 * 60, SimClock.Speed.NORMAL, 8.0, 1.6, 11.0, 2.5],
+		["flats and narrow cafés", 3, 12 * 3600 + 20 * 60, SimClock.Speed.NORMAL, 8.0, 1.3, 36.0, 4.5],
+		["evening rush down (no queue reaches its cap in this tower)", 3, 17 * 3600 + 5 * 60, SimClock.Speed.NORMAL, 14.0, 1.3, 13.0, 2.0],
+		["dusk, whole tower", 3, 19 * 3600 + 20 * 60, SimClock.Speed.FAST, 8.0, wide, 30.0, 3.6],
+		["night, whole tower", 3, 23 * 3600 + 40 * 60, SimClock.Speed.FAST, 6.0, wide, 30.0, 3.6],
+		["02:00 flats and shafts", 4, 2 * 3600, SimClock.Speed.NORMAL, 6.0, 1.3, 27.0, 3.5],
+	]
+	var log: Array = []
+	for seg: Array in segments:
+		game.set_speed(SimClock.Speed.PAUSED)
+		var target := game.sim.day_start(int(seg[1])) + int(seg[2])
+		if target > game.state.clock.seconds:
+			game.run_ticks(target - game.state.clock.seconds)
+		var bay := float(seg[6])
+		var fl := float(seg[7])
+		if bay < 0.0:
+			for i in 3 * 3600:
+				var over := game.view.sim_layer.queue_overflow()
+				if not over.is_empty():
+					var key: Vector3i = over.keys()[0]
+					var lr := game.state.get_room(key.x)
+					bay = lr.bay + 1.5 + key.z * 4.0
+					fl = key.y + 0.9
+					break
+				game.run_ticks(1)
+			if bay < 0.0:
+				_failures.append("%s: no capped queue appeared within 3 hours" % seg[0])
+				bay = 15.0
+		game.view.refresh_lighting()
+		game.hud.toasts.clear()
+		_move(Vector2(get_viewport().get_visible_rect().size.x - 60.0, get_viewport().get_visible_rect().size.y * 0.5))
+		game.camera.set_zoom_level(float(seg[5]))
+		game.camera.zoom = Vector2.ONE * float(seg[5])
+		game.camera.centre_on(Vector2(bay * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * fl))
+		_place_label(label)
+		(label.get_child(0) as Label).text = "PROVISIONAL ARTWORK · U4c rush footage · %s · software renderer · synthetic tower · Created By Shane BlackbuRn" % seg[0]
+		var t0 := game.state.clock.seconds
+		await get_tree().process_frame
+		if first_frame < 0:
+			first_frame = Engine.get_frames_drawn()
+		game.set_speed(seg[3])
+		var over_max := 0
+		for i in int(float(seg[4]) * 30.0):
+			await get_tree().process_frame
+			var n := 0
+			for k: Vector3i in game.view.sim_layer.queue_overflow():
+				n += int(game.view.sim_layer.queue_overflow()[k])
+			over_max = maxi(over_max, n)
+		game.set_speed(SimClock.Speed.PAUSED)
+		log.append({"segment": seg[0], "from": t0, "to": game.state.clock.seconds, "speed": SimClock.SPEED_LABELS[seg[3]],
+			"seconds": seg[4], "zoom": snappedf(float(seg[5]), 0.01), "max_overflow_shown": over_max})
+	_write_json("u4-movie%s.json" % _suffix(), {"segments": log, "first_segment_frame": first_frame,
+		"final_state_sha256": SaveCodec.encode(game.state, 1, game.sim).sha256_text()})
+
+# --- U4c: zoom comparison (James 8055239643) ------------------------------------------------------
+
+## The same busy tower (64 bays, G–29/B3, 564 people, 6 lifts, 4 of them through occupied rooms),
+## from the same saved moment (day 2, 08:00, the morning rush), drawn at wide, mid and close zoom.
+## Each view runs the same number of frames with the same simulation ticks per frame (the chosen
+## speed at the frame cap), so the simulation work is identical and only the drawing differs; the
+## three runs must end byte-identical. Per view: frame time, simulation time per frame, render CPU
+## and GPU time, draw calls and canvas items per frame, per-core CPU load (/proc/stat) and any
+## temperature and fan sensors Linux exposes (read only, local). Short views with idle rests
+## between them; nothing leaves the machine. Writes zoom-compare.json. Created By Shane BlackbuRn
+func _zoom_compare() -> void:
+	await _start_new_game()
+	var fps := bench_max_fps if bench_max_fps > 0 else 60
+	var speed_ticks := {1: 30, 3: 90, 10: 300}.get(zoom_speed, 30) as int
+	var frames := maxi(int(seconds * fps), 1)
+	var s := _zoom_tower()
+	if s == null:
+		return
+	var sim := TowerSim.new(s)
+	sim.stage_full_occupancy()
+	sim.run(sim.day_start(2) + 8 * 3600 - sim.now())
+	var text := SaveCodec.encode(s, 1, sim)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bench_vsync else DisplayServer.VSYNC_DISABLED)
+	var vp_rid := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
+	var area := game.hud.world_rect()
+	var views := [
+		["wide", clampf(minf(area.size.x / (64.0 * WorldGrid.BAY_W), area.size.y / (34.0 * WorldGrid.FLOOR_H)), CameraController.MIN_ZOOM, 1.0), Vector2(32.0, 13.0)],
+		["mid", 1.0, Vector2(24.0, 4.0)],
+		["close", 2.5, Vector2(25.5, 0.6)],
+	]
+	var results: Array = []
+	var hashes: PackedStringArray = []
+	for v: Array in views:
+		var res := SaveCodec.decode(text, game.rules)
+		_expect(res.ok, "the saved moment loads: %s" % res.error)
+		if not res.ok:
+			return
+		game._begin_play(res.state, res.sim)
+		game.close_all_modals()
+		game.set_speed(SimClock.Speed.PAUSED)
+		game.camera.set_zoom_level(v[1])
+		game.camera.zoom = Vector2.ONE * float(v[1])
+		game.camera.centre_on(Vector2(v[2].x * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * v[2].y))
+		Engine.max_fps = fps
+		# Idle rest (paused, still drawing): lets the previous view's heat settle; not measured.
+		var rest_until := Time.get_ticks_msec() + int(zoom_rest * 1000.0)
+		while Time.get_ticks_msec() < rest_until:
+			await get_tree().process_frame
+		await _frames(10)
+		var cpu0 := _proc_stat()
+		var sensors0 := _sensors()
+		var frame_ms := PackedFloat32Array()
+		var sim_ms := PackedFloat32Array()
+		var r_cpu := PackedFloat32Array()
+		var r_gpu := PackedFloat32Array()
+		var calls := PackedFloat32Array()
+		var items := PackedFloat32Array()
+		var done := 0
+		var last := Time.get_ticks_usec()
+		for k in frames:
+			var due := int(floor(float(k + 1) * speed_ticks / fps)) - done
+			var t0 := Time.get_ticks_usec()
+			game.run_ticks(due)
+			done += due
+			sim_ms.append((Time.get_ticks_usec() - t0) / 1000.0)
+			await get_tree().process_frame
+			var now := Time.get_ticks_usec()
+			frame_ms.append((now - last) / 1000.0)
+			last = now
+			r_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu())
+			r_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp_rid))
+			calls.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+			items.append(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
+		var cpu1 := _proc_stat()
+		var sensors1 := _sensors()
+		var h := SaveCodec.encode(game.state, 1, game.sim).sha256_text()
+		hashes.append(h)
+		await _shot("zoom-compare-%s" % v[0])
+		var rec := {"view": v[0], "zoom": snappedf(float(v[1]), 0.001), "frames": frames, "ticks": done,
+			"frame_ms": _stats(frame_ms), "sim_ms_per_frame": _stats(sim_ms), "render_cpu_ms": _stats(r_cpu),
+			"render_gpu_ms": _stats(r_gpu), "draw_calls": _stats(calls), "canvas_items": _stats(items),
+			"cpu_busy_per_core": _cpu_busy(cpu0, cpu1), "sensors_start": sensors0, "sensors_end": sensors1,
+			"people_drawn_last_frame": game.view.sim_layer.drawn_people, "end_state_sha256": h}
+		results.append(rec)
+		var f: Dictionary = rec["frame_ms"]
+		print("ZOOM %s zoom=%.2f frames=%d ticks=%d frame_ms avg=%.2f p95=%.2f | sim_ms avg=%.2f | render_cpu avg=%.2f gpu avg=%.2f | draw_calls avg=%.0f items avg=%.0f | cpu busy %s" % [
+			v[0], v[1], frames, done, f["avg"], f["p95"], (rec["sim_ms_per_frame"] as Dictionary)["avg"],
+			(rec["render_cpu_ms"] as Dictionary)["avg"], (rec["render_gpu_ms"] as Dictionary)["avg"],
+			(rec["draw_calls"] as Dictionary)["avg"], (rec["canvas_items"] as Dictionary)["avg"], rec["cpu_busy_per_core"]])
+	_expect(hashes.size() == 3 and hashes[0] == hashes[1] and hashes[1] == hashes[2],
+			"the simulation ends identical at every zoom: %s" % [hashes])
+	_write_json("zoom-compare%s.json" % _suffix(), {"environment": _display_environment(), "speed": zoom_speed,
+		"ticks_per_second": speed_ticks, "max_fps": fps, "vsync_requested": "on" if bench_vsync else "off",
+		"seconds_per_view": seconds, "rest_seconds": zoom_rest, "start": "day 2 08:00", "start_state_sha256": text.sha256_text(),
+		"views": results, "identical_simulation": hashes.size() == 3 and hashes[0] == hashes[1] and hashes[1] == hashes[2]})
+
+
+## The zoom-comparison tower (restore_room: every geometry rule still applies).
+func _zoom_tower() -> TowerState:
+	var r := game.rules
+	var s := TowerState.new(r)
+	var n := 1
+	var add := func(t: String, bay: int, f: int, h: int, id: int) -> bool:
+		return s.restore_room(RoomInstance.new(id, t, bay, f, r.get_type(t).width_bays, h)).is_ok()
+	var ok := true
+	for spec: Array in [[0, 33], [57, 33]]:
+		ok = add.call("lift", spec[0], -3, spec[1], n) and ok
+		n += 1
+	for b in range(3, 52, 6):
+		ok = add.call("lobby", b, 0, 1, n) and ok
+		n += 1
+	for f in range(1, 30):
+		var t := "office" if f <= 9 else "apartment"
+		var w := r.get_type(t).width_bays
+		for b in range(3, 3 + (48 / w) * w, w):
+			ok = add.call(t, b, f, 1, n) and ok
+			n += 1
+	for f in range(-1, -4, -1):
+		for b in range(3, 52, 6):
+			ok = add.call("cafe", b, f, 1, n) and ok
+			n += 1
+	for b in [12, 24, 36, 48]:
+		ok = add.call("lift", b, -3, 33, n) and ok
+		n += 1
+	s.restore_counters(r.starting_balance, 0, 0, n)
+	_expect(ok and s.verify_integrity().is_empty(), "zoom tower builds: %s" % [s.verify_integrity()])
+	return s if ok else null
+
+
+## Per-core cumulative jiffies from /proc/stat: name -> [busy, total]. Empty off Linux.
+func _proc_stat() -> Dictionary:
+	var out := {}
+	var f := FileAccess.open("/proc/stat", FileAccess.READ)
+	if f == null:
+		return out
+	while not f.eof_reached():
+		var line := f.get_line()
+		if not line.begins_with("cpu"):
+			continue
+		var parts := line.split(" ", false)
+		var total := 0
+		for i in range(1, parts.size()):
+			total += parts[i].to_int()
+		var idle := parts[4].to_int() + (parts[5].to_int() if parts.size() > 5 else 0)
+		out[parts[0]] = [total - idle, total]
+	return out
+
+
+func _cpu_busy(a: Dictionary, b: Dictionary) -> Dictionary:
+	var out := {}
+	for k: String in b:
+		if a.has(k):
+			var dt := int(b[k][1]) - int(a[k][1])
+			out[k] = snappedf(100.0 * (int(b[k][0]) - int(a[k][0])) / dt, 0.1) if dt > 0 else 0.0
+	return out
+
+
+## Temperatures (°C) and fan speeds (rpm) that Linux exposes, read only: thermal zones and hwmon.
+func _sensors() -> Dictionary:
+	var out := {}
+	for i in 16:
+		var base := "/sys/class/thermal/thermal_zone%d" % i
+		var t: Variant = _read_int(base + "/temp")
+		if t == null:
+			continue
+		out["zone%d_%s_C" % [i, _read_line(base + "/type")]] = snappedf(int(t) / 1000.0, 0.1)
+	for i in 16:
+		var base := "/sys/class/hwmon/hwmon%d" % i
+		var name := _read_line(base + "/name")
+		if name == "":
+			continue
+		for j in range(1, 9):
+			var t: Variant = _read_int("%s/temp%d_input" % [base, j])
+			if t != null:
+				out["%s_temp%d_C" % [name, j]] = snappedf(int(t) / 1000.0, 0.1)
+			var fan: Variant = _read_int("%s/fan%d_input" % [base, j])
+			if fan != null:
+				out["%s_fan%d_rpm" % [name, j]] = int(fan)
+	return out
+
+
+func _read_line(path: String) -> String:
+	var f := FileAccess.open(path, FileAccess.READ)
+	return "" if f == null else f.get_line().strip_edges()
+
+
+func _read_int(path: String) -> Variant:
+	var line := _read_line(path)
+	return line.to_int() if line.is_valid_int() else null
