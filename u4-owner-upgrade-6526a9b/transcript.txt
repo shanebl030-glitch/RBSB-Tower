@@ -35,7 +35,7 @@ Saves were found in more than one place, so nothing was done. Newest first:
 Choose the one with your current tower and run again with --from <that folder>.
 CHECK ok   backup without --from refuses (exit 1) and makes nothing
 == step 4: backup --from OLD
-$ ./backup-my-saves.sh --from /tmp/claude-0/s/683851239547/scratchpad/owner-transition/home/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64
+$ ./backup-my-saves.sh --from ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64
 Backing up the test profile of ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64:
   ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64/test-profile/RBSB-Tower
     slot_1.rbsbsave: OK - Day 3 · 13:20, $1,393,740, 12 rooms, 19 people, format 8, saved 2026-12-25 09:24
