@@ -31,6 +31,23 @@ released, and these entries describe work in progress.
 - **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
   (U4d).
 
+### Safe updates SU1: verification core (tooling only; not in the game, no real key)
+- New `updater/` (excluded from the game export):
+  - canonical JSON;
+  - the strict manifest schema;
+  - RSA-3072 signature checks;
+  - the trust state (rotation, revocation, trust reset, anti-replay floor with staged, active,
+    installed, removed and cancelled records);
+  - a strict streaming ustar reader that stages into a fresh private folder.
+- New tests, written first and seen failing: T2 (`test_su1_manifest`), T1 and T6
+  (`test_su1_trust`), T3 (`test_su1_ustar`).
+- New `tools/tests/test_update_package.sh` runs end to end in CI: a reproducible ustar update
+  package, signing with a throwaway test key, verification, staging identical to GNU tar's
+  extraction, and refusals.
+- Found while building it:
+  - Godot's `decompress_dynamic` hangs on data after a gzip stream, so streaming is used instead;
+  - Godot's file open follows dangling symlinks, so every path is checked first.
+
 ### Safe updates: decisions recorded; SU1 primitives check (tooling only)
 - Shano accepted D1–D9. `docs/SAFE-UPDATES-DESIGN.md` revision 4 answers James's SU1 points
   (a)–(d).

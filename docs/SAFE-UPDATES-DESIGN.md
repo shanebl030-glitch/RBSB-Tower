@@ -181,8 +181,9 @@ Why a separate Godot updater rather than a script calling `openssl`:
   setting that allows one.
 
 ### 5.2 Manifest: strict format
-The manifest is **canonical JSON**: UTF-8, object keys sorted, no whitespace, no floats, integers
-in signed 53-bit range, strings NFC-normalised.
+The manifest is **canonical JSON**: printable ASCII only, object keys sorted, no whitespace, no
+floats, integers in signed 53-bit range, only `\"`, `\\` and `\n` escapes. *(Revision 5: ASCII-only
+replaces "NFC-normalised"; an ASCII text has one normal form, and Godot has no NFC routine.)*
 
 The signature covers the exact bytes. The verifier must:
 1. Reject the file if it is over 64 KiB, or if the signature file is not exactly one RSA-3072
@@ -206,9 +207,9 @@ Fields of `manifest_version` 1:
 | `engine` | Exactly `4.7.2-stable` until the pin changes. |
 | `sequence` | Integer ≥ 1; anti-replay (§5.4). |
 | `key_id` | The signing key's fingerprint, which must match the key that verified. |
-| `archive` | `name` (`^[A-Za-z0-9._-]{1,128}\.tar\.gz$`), `bytes`, `sha256`, `unpacked_bytes`, `entries`. Hard caps: archive ≤ 512 MiB, unpacked ≤ 1 GiB, entries ≤ 64. |
+| `archive` | `name` (`^[A-Za-z0-9._-]{1,128}\.tar\.gz$`), `bytes`, `sha256`, `tar_bytes` (the exact decompressed ustar stream, headers, padding and end blocks included, padded to 10,240-byte records), `payload_bytes` (the sum of the file sizes), `entries` (files + 1). Hard caps: archive ≤ 512 MiB, tar stream ≤ 1 GiB, entries ≤ 64. *(Revision 5: `unpacked_bytes` was split into `tar_bytes` and `payload_bytes`.)* |
 | `top_dir` | `^[A-Za-z0-9._-]{1,128}$`. |
-| `files` | Array of `{path, bytes, sha256, mode}`. `path` matches `^[A-Za-z0-9._-]{1,96}$` (flat, no `/`), with no duplicates even when case is ignored. `mode` ∈ {`0644`, `0755`}. The game files must be present, and `RBSB-Tower.x86_64` is the only `0755` game file. |
+| `files` | Array of `{path, bytes, sha256, mode}`, sorted by path. `path` matches `^[A-Za-z0-9._-]{1,96}$` (flat, no `/`), is not `.` or `..`, has no duplicates even when case is ignored, and `top_dir/path` fits a 99-character ustar name. `mode` ∈ {`0644`, `0755`}. `RBSB-Tower.x86_64` (0755) and `RBSB-Tower.pck` (0644) must be present. `0755` is allowed only for the executable and `.sh` helper scripts, which the updater never runs. |
 | `saves` | `reads`: the exact formats and feature constraints this version can open (e.g. `{"7":[], "8":["shaft_in_lobby"], "9":["shaft_in_room"]}`; format 9 is proposed in RETROFIT-PROPOSAL.md). `writes`: the formats it may write. `check_save_mode`: whether the build supports the read-only `--check-save` (§6.3). |
 | `updater` | Optional: the same file description for a new updater build (§4.3). |
 | `rotation` | Optional: a key rotation statement (§5.3). |
@@ -487,8 +488,11 @@ this is possible; the reproducibility tests cover it.
 
 The updater's reader (GDScript, SU1):
 1. Checks the archive's size and SHA-256 against the manifest **before decompressing**.
-2. Decompresses with a hard output limit equal to `manifest.archive.unpacked_bytes`, which is
-   itself capped at 1 GiB. Exceeding the limit is a failure.
+2. Decompresses as a stream (`StreamPeerGZIP`) with a hard output limit of
+   `manifest.archive.tar_bytes`, itself capped at 1 GiB. Exceeding the limit is a failure, and so
+   is any input left after the gzip stream ends. **`PackedByteArray.decompress_dynamic` is not
+   used: on Godot 4.7.2 it never returns when bytes or a second member follow the gzip stream
+   (measured, revision 5).**
 3. Parses 512-byte headers strictly:
    - valid checksum, ustar magic and version;
    - type `5` only for the first entry, `0` for the rest;
@@ -909,6 +913,44 @@ test in CI.
 Nothing in this document authorises implementation, release, tag, merge, installation or an actual
 update.
 
+### 14.5 SU1 as implemented (revision 5)
+**Code:** `updater/` holds the classes below. It is excluded from the game's export, so the game
+pack does not contain it.
+- `CanonicalJson`;
+- `UpdateManifest` (schema v1);
+- `RsaKey` (RSA-3072 / e=65537 only, fingerprint = SHA-256 of the DER);
+- `ManifestVerifier`;
+- `TrustState` (keys, floor, records `staged`/`active`/`installed`/`removed`/`cancelled`,
+  rotation, revoke, reset);
+- `UstarReader`.
+
+**Tools:** `tools/su1/rbsb_sign.gd` (test keys only, see §14.3 (a)), `tools/su1/make_manifest.gd`,
+`tools/su1/verify_update.gd`. With `RBSB_UPDATE_SEQUENCE` and `RBSB_UPDATE_KEY_ID`,
+`tools/package.sh` also writes `dist/update/` (a ustar archive and an unsigned manifest).
+
+**Tests:**
+
+| Test | Coverage |
+|---|---|
+| T2 | `test_su1_manifest` |
+| T1 and T6 | `test_su1_trust` |
+| T3 | `test_su1_ustar`, including an archive made by GNU tar |
+| End to end | `tools/tests/test_update_package.sh`: reproducible package, test-key signing, staging equal to GNU tar's extraction, refusals |
+
+The tests were written first and seen failing against stubs.
+
+**Measured findings:**
+- `decompress_dynamic` hangs when data follows the stream; `StreamPeerGZIP` does not.
+- Godot's file open follows a dangling symlink and creates its target. The reader therefore
+  checks every path for a file, folder or link before opening it.
+- A 68 MB archive (60 MB at ~1000:1) streams correctly in 0.9 s.
+
+**Not covered in SU1 (later stages):**
+- legacy import with an altered file (T1's last case) belongs to bootstrap, SU4;
+- journaled, crash-safe writing of `trust.json` belongs to SU2;
+- encrypted owner keys and the owner bootstrap need the custody decision first;
+- a check on a real Mint 22 image.
+
 ## 15. Revision 2 changes (James's review 8052513162)
 
 | Review point | Where addressed |
@@ -942,3 +984,12 @@ update.
 | `.`, `..` and empty path components refused; tar stream bytes and payload bytes kept separate | §14.3 (c) |
 | Primitives demonstrated by `tools/su1/primitives_check.sh`, run in CI. Two findings: Godot never calls fsync, and `DirAccess.rename` replaces existing files | §14.3 (d) |
 | Request versus verify; legacy health check; ready versus accepted | §14.4 |
+
+## 18. Revision 5 changes (SU1 implementation)
+| Change | Where |
+|---|---|
+| `unpacked_bytes` split into `tar_bytes` (exact stream) and `payload_bytes` | §5.2 |
+| ASCII-only canonical JSON in place of NFC | §5.2 |
+| `.`/`..`, sorted files, ustar name length, `.sh` 0755 rule | §5.2 |
+| Streaming decompression; `decompress_dynamic` hangs (measured) | §7.3 |
+| SU1 as implemented, with tests and limits | §14.5 |

@@ -8,6 +8,10 @@
 #         dist/SHA256SUMS.txt
 # Archives use fixed file order, ownership and timestamps (the commit time), so the same build
 # produces byte-identical archives.
+# Update archive (SU1, SAFE-UPDATES-DESIGN §7.3): with RBSB_UPDATE_SEQUENCE=<n> and
+# RBSB_UPDATE_KEY_ID=<64 hex> also writes dist/update/<name>.tar.gz (strict ustar: the top folder,
+# then the files in byte order, -b 20) and the UNSIGNED dist/update/rbsb-update.json. Signing is
+# a separate, offline step (rbsb-sign); CI only ever signs with throwaway test keys.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)"
@@ -59,6 +63,19 @@ touch -h -d "$STAMP" dist/stage
 
 tar -C dist/stage --sort=name --owner=0 --group=0 --numeric-owner --mtime="$STAMP" \
   --format=gnu -cf - "$L" | gzip -9 -n > "dist/$L.tar.gz"
+if [[ -n "${RBSB_UPDATE_SEQUENCE:-}${RBSB_UPDATE_KEY_ID:-}" ]]; then
+  [[ "${RBSB_UPDATE_SEQUENCE:-}" =~ ^[1-9][0-9]{0,8}$ && "${RBSB_UPDATE_KEY_ID:-}" =~ ^[0-9a-f]{64}$ ]] \
+    || { echo "error: RBSB_UPDATE_SEQUENCE (1-999999999) and RBSB_UPDATE_KEY_ID (64 hex) must both be set" >&2; exit 1; }
+  mkdir -p dist/update
+  U="dist/update/$L.tar.gz"
+  { echo "$L/"; (cd "dist/stage/$L" && find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | sed "s#^#$L/#"); } > dist/update.list
+  tar -C dist/stage --format=ustar -b 20 --no-recursion --owner=0 --group=0 --numeric-owner --mtime="$STAMP" \
+    -cf - -T dist/update.list | gzip -9 -n > "$U"
+  rm dist/update.list
+  godot --headless --path . --script res://tools/su1/make_manifest.gd -- --dir "$PWD/dist/stage/$L" --archive "$PWD/$U" \
+    --sequence "$RBSB_UPDATE_SEQUENCE" --key-id "$RBSB_UPDATE_KEY_ID" --commit "$(git rev-parse HEAD)" --version "$VERSION" \
+    --out "$PWD/dist/update/rbsb-update.json" | grep '^Manifest:' || { echo "error: the update manifest was not written" >&2; exit 1; }
+fi
 rm -rf dist/stage
 (cd dist && sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS.txt)
 echo "Packaged RBSB-Tower $VERSION (commit $COMMIT):"

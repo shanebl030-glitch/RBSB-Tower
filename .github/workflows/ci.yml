@@ -129,6 +129,9 @@ jobs:
           cmp build/linux/RBSB-Tower.x86_64 /tmp/reexport/RBSB-Tower.x86_64
           echo "Export reproducible: pack and executable identical"
 
+      - name: SU1 update package end to end (ustar archive, test-key signing, strict staging; reproducible)
+        run: tools/tests/test_update_package.sh
+
       - name: Package test candidates and checksums
         run: tools/package.sh
 
