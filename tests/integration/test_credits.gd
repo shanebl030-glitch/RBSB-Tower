@@ -11,7 +11,9 @@ const SIZES: Array[Vector2i] = [Vector2i(1024, 720), Vector2i(1600, 900), Vector
 		Vector2i(3840, 2160), Vector2i(3440, 1440)]
 
 ## Issue #4, kept word for word (the creator's name in the owner's standing spelling).
-const MOTTO_LINES: Array[String] = ["RBSB — Respect Between Solid Brothers", "Quality. Honesty. Integrity."]
+const MOTTO_LINES: Array[String] = ["RBSB — Respect Between Solid Brothers"]
+## Removed at Shano's request (PR #3, 8064023051): the screen must not show it.
+const REMOVED_LINE := "Quality. Honesty. Integrity."
 const CREDIT_ROWS: Array = [
 	["Shane BlackbuRn", "Creator & Creative Director"],
 	["Claude (Anthropic)", "AI Development & Software Engineering"],
@@ -181,6 +183,9 @@ func test_the_approved_words_are_shown_exactly() -> void:
 	var texts := _texts(d)
 	for line: String in MOTTO_LINES:
 		check(texts.has(line), "shows exactly '%s'" % line)
+	for t: String in texts:
+		check(not t.contains(REMOVED_LINE), "the removed motto line is not shown: '%s'" % t)
+	check(d.find_child("MottoLine", true, false) == null, "no motto label at all")
 	check((d.find_child("CreditLine", true, false) as Label).text == "Created By Shane BlackbuRn", "the credit line is exact")
 	var heading := d.find_child("CreditsHeading", true, false) as Label
 	check(heading != null and heading.text == "Credits", "a Credits heading")

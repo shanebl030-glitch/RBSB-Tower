@@ -245,13 +245,13 @@ class SettingsDialog extends ModalDialog:
 		content.add_child(row)
 
 
-## About & Credits (owner-approved content, Issue #4). The RBSB expansion, motto and roles are
-## kept word for word; the creator's name uses the owner's standing spelling. Human authorship
+## About & Credits (owner-approved content, Issue #4). The RBSB expansion and roles are
+## kept word for word (the motto line was removed at the owner's request, 8064023051); the
+## creator's name uses the owner's standing spelling. Human authorship
 ## and AI assistance are stated separately, and naming the AI and engine projects is said not to
 ## be an endorsement by them. The text scrolls when the window is small, so Close stays on screen.
 class AboutDialog extends ModalDialog:
 	const RBSB := "RBSB — Respect Between Solid Brothers"
-	const MOTTO := "Quality. Honesty. Integrity."
 	const CREDITS: Array = [
 		["Shane BlackbuRn", "Creator & Creative Director"],
 		["Claude (Anthropic)", "AI Development & Software Engineering"],
@@ -280,12 +280,6 @@ class AboutDialog extends ModalDialog:
 		var rbsb := _text(RBSB, "HeadingLabel")
 		rbsb.name = "RbsbLine"
 		rbsb.add_theme_color_override("font_color", UiTheme.ACCENT)
-		var motto := _text(MOTTO, "")
-		motto.name = "MottoLine"
-		var slant := FontVariation.new()
-		slant.base_font = motto.get_theme_font("font")
-		slant.variation_transform = Transform2D(Vector2(1.0, 0.0), Vector2(0.2, 1.0), Vector2.ZERO)
-		motto.add_theme_font_override("font", slant)
 		_inner.add_child(HSeparator.new())
 		var ch := UiTheme.label("Credits", "HeadingLabel")
 		ch.name = "CreditsHeading"

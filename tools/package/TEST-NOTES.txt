@@ -16,7 +16,7 @@ What is new since the P3.1 test build
         the shaft); 3 clear bays between lifts; older close pairs are kept ("grandfathered").
         Queues cap at the narrow gaps with a "+N" count.
   - U4d A stair flight can be moved along its floors for $4,000 (Select it, "Move this flight").
-  - About & Credits (Menu): RBSB - Respect Between Solid Brothers, the motto, and the credits
+  - About & Credits (Menu): RBSB - Respect Between Solid Brothers and the credits
         (owner-approved, Issue #4), with the third-party notices inside the game.
 
 BEFORE YOU START: find your current tower, then protect it (do every step, in order)

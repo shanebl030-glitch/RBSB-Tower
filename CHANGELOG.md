@@ -31,6 +31,12 @@ released, and these entries describe work in progress.
 - **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
   (U4d).
 
+### About & Credits: motto line removed (owner request 8064023051)
+- The line "Quality. Honesty. Integrity." is no longer shown on the About & Credits screen, at
+  Shano's request. "RBSB — Respect Between Solid Brothers", every name and role, the
+  third-party acknowledgements and "Created By Shane BlackbuRn" are unchanged. `test_credits`
+  now checks that the line is absent (red before the change).
+
 ### Upgrade tooling: edge cases from James's review 8062585603 (tests first)
 - `find-my-saves.sh` read only the first word of a shortcut's command, so a shortcut starting
   `env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia …/play-test-profile.sh` (the
