@@ -72,3 +72,54 @@ these need to change along with the plot.
 | C Full | toward 128–192 bays, 100+ floors, 15+ basements | stage B accepted | the same gates at full capacity |
 
 The figures are illustrative until Shano approves a stage.
+
+## 5. Stage 0 results: measurement-only scaling probe (25 Dec 2026)
+
+**How it was measured:**
+- `tools/scale_probe.gd` at commit 60dde78 plus this probe. It is test tooling: the plot and the
+  floor limits are changed in memory only, and the game is unchanged.
+- Headless Godot 4.7.2, **simulation only, no rendering**, on a cloud container CPU (Intel Xeon
+  2.1 GHz, 4 threads). This is not Shano's laptop, and it is **not GPU evidence**.
+- Synthetic fixture:
+  - lobbies across the ground floor;
+  - offices on the lower third, flats above, cafés on every basement floor;
+  - full-height lift shafts every 27 bays, one shaft class, no sky lobbies (today's transport
+    model);
+  - full occupancy, measured over the morning rush (07:30–08:30, 3,600 ticks) and midday
+    (12:00–12:30, 1,800 ticks).
+
+| Scale | Plot (bays × floors + basements) | Rooms | Lifts | People | Rush ms/tick, mean (worst) | Midday ms/tick, mean (worst) | Still waiting after the rush | Save size | Save / load ms | Memory |
+|---|---|---|---|---|---|---|---|---|---|---|
+| today | 64 × 30 + 3 | 169 | 3 | 630 | 0.036 (1.1) | 0.024 (0.1) | 121 | 126 KB | 17 / 114 | 7 MB |
+| a | 96 × 60 + 6 | 499 | 4 | 2,347 | 0.15 (5.4) | 0.037 (0.4) | 729 | 637 KB | 80 / 535 | 30 MB |
+| b | 128 × 100 + 15 | 1,185 | 5 | 6,356 | 0.78 (24.9) | 0.066 (6.8) | 2,035 | 2.2 MB | 260 / 1,695 | 93 MB |
+| c | 192 × 100 + 15 | 2,073 | 8 | 11,133 | 1.63 (28.8) | 0.12 (12.5) | 3,627 | 3.9 MB | 473 / 3,013 | 156 MB |
+
+**What this shows:**
+1. **Save size is a hard limit today.** Saves are capped at 4 MiB (`SaveCodec.MAX_FILE_BYTES`),
+   and scale c's save is already 3.9 MB (94%) at mid-morning. A larger or busier tower would
+   produce saves the game refuses to read. Stage A must first raise the cap with a reviewed
+   bound, make the encoding smaller (per-person records), or both. Old builds would still refuse
+   the larger files, which matches the "newer version" behaviour.
+2. **Transport, not the CPU, is the binding constraint.** With one shaft class and
+   distance-only routing, the people still waiting after the rush grow from 121 to 3,627. This
+   confirms the agreed order: T1 load-aware routing, then sky lobbies and express or transfer
+   floors, before large plots open.
+3. **Simulation cost grows faster than the tower.** From today to c, people grow 17.7× and
+   rush cost per tick grows about 45×. At 10× speed (300 ticks per real second), scale c's
+   average rush cost uses about half of each second on this CPU. **Worst-case ticks of 25–29 ms
+   would show as hitches at high speed.** Profiling the rush spikes (re-planning bursts are
+   suspected, not yet proven) is part of T1 and stage A.
+4. **Loading takes 3 s and saving 0.5 s at scale c.** Saving blocks the game while it runs, so
+   it needs a progress indication or a cheaper encoding before stage A.
+5. `stage_full_occupancy` takes 27 s at scale c. It is a test helper, not gameplay, but how
+   people move into a large tower needs measuring once that exists.
+6. **Not measured yet:** drawing cost at distant zoom with 11,000 people, camera framing on
+   huge plots, and reachability checks (U4d `cut_off_by`) on plots this size. These are next
+   for stage 0, in software, and on Shano's GPUs only with his consent.
+
+**Reproduce:**
+
+```bash
+godot --headless --path . --script res://tools/scale_probe.gd
+```
