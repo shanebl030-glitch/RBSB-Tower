@@ -27,4 +27,32 @@ original modern presentation. The reference is for gameplay depth and mood only:
 art, sounds, title, terminology or interface from any other game. Each milestone's detailed plan still
 needs approval before work starts.
 
+## Owner requirements recorded for later milestones (25 December 2026; not started)
+
+Recorded from James's PR #3 comments 8050877460, 8050932360 and 8051150358 at Shano's request.
+They are design inputs only. Beta 2 scope is frozen, and each needs a staged design proposal,
+benchmarks and Shano's approval before any code.
+
+- **0.4.0 Big Tower: much larger world and sky lobbies.**
+  - Evaluation targets, not approved limits: a baseline of 256 bays and floors G–240 with
+    optional sky lobbies every 15 floors, and a stretch option of about 512 bays / G–300 with
+    deeper basements (e.g. 12).
+  - Architecture: scalable, chunked or sparse where profiling supports it, with render culling and
+    LOD and no simulation shortcuts.
+  - Existing towers must expand in place, with no coordinate changes or data loss.
+  - Sky lobbies: public transfer floors (not street exits) with express/local zoning, real
+    transfers, queues and wayfinding, and nobody stranded by edits.
+  - The inspector shows zones, transfers, queues, waits and accessibility.
+  - Report practical supported limits measured on real Mint hardware.
+- **Progression and five-star framework.**
+  - An original, configurable star rating driven by population, profitability, satisfaction,
+    facilities and transport reliability, with sustained evaluation windows and grace periods.
+  - Each milestone unlocks opportunities **and** responsibilities.
+  - A progress dashboard shows the current score, next requirements and actionable reasons.
+  - Placement by milestone: rating, hotels (single/double/luxury, housekeeping, VIP guests),
+    restaurants, cinemas and entertainment in 0.3.0; security, parking, recycling, express lifts
+    and events in 0.4.0; maintenance and utilities in 0.5.0.
+  - A requirement applies only once its facility has shipped. Legacy saves get a defined
+    starting rating.
+
 For every milestone record decisions, testing, screenshots and actual limitations in GitHub. Shano can adjust the scope in collaboration with the development and review team.
