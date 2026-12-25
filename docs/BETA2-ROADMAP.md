@@ -36,7 +36,8 @@ Created By Shane BlackbuRn
      feasible;
    - native 2560×1600 and 4K;
    - RTX 4060 and Intel Arc when available;
-   - CPU, GPU and fan profiling.
+   - CPU, GPU and fan profiling (owner thermal baseline and plan recorded in
+     HARDWARE-TESTING.md, 25 December 2026).
    60 FPS is a target, not an established result, and no quality reduction is made without
    review.
 8. **Candidate package:**

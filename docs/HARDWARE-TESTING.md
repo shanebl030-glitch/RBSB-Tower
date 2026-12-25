@@ -16,6 +16,44 @@ run without changing drivers, display settings or saves. Every result records th
 | Display | Internal 16", native 2560×1600 (16:10), 240 Hz (60 Hz mode available), ~188 physical DPI |
 | Not available | A physical 4K monitor; an AMD GPU |
 
+## Owner thermal observations (25 December 2026 NZ; input for roadmap stage 7)
+
+Recorded from PR #3 comment 8050053753 (shared with Shano's approval). They are for the scheduled
+profiling and optimisation work in final integrated QA (BETA2-ROADMAP stage 7), not a change of
+scope. Machine: Alienware m16 R2, Intel Core Ultra 7 155H (16 cores / 22 threads), Intel Arc +
+NVIDIA RTX 4060 mobile, 30.9 GiB RAM, Linux Mint 22.3, kernel 6.8.0-163-generic, AC power,
+powersave governor, 2560×1600 at 60 Hz, rear raised for airflow. Build: the current owner beta
+(exact build not confirmed). Large populated owner tower. SysMonitor 0.15.0, four snapshots:
+
+| Reading | 1× busy | 1× quiet 22:00 | 10× busy morning | 10× quiet 22:00 |
+|---|---:|---:|---:|---:|
+| CPU package °C | 86 | 60 | 99 | 57 |
+| Hottest reported core °C | 91 | 77 | 96 | 71 |
+| Dell CPU sensor °C | 91 | 67 | 91 | 74 |
+| Dell video sensor °C (not a GPU-die reading) | 50 | 48 | 49 | 49 |
+| CPU fan RPM (Dell) | 3141 | 2832 | 3131 | 2912 |
+| Video fan RPM (Dell) | 2849 | 2719 | 2866 | 2749 |
+| NVMe °C | 41 | 41 | 41 | 41 |
+| 1-min system load average | 2.49 | 2.19 | 1.78 | 1.99 |
+
+These are snapshots, not sustained averages or a controlled A/B. The package was 42 °C hotter at
+10× busy than at 10× quiet, and 13 °C hotter at 10× busy than at 1× busy. Earlier reports of
+97–102 °C peaks predate this comparison and are not a matching baseline. Neither a single-thread
+bottleneck nor a cooling fix is proven. GPU-die temperature and the game's own CPU use were not
+captured.
+
+Plan for stage 7 (as James set out):
+- On a deterministic dense-tower scenario, busy and quiet, at 1×/3×/10×, measure per-thread game
+  CPU, frame and tick time, allocation/GC where relevant, routing and dispatch, wakeups, room
+  status and visual updates (including P3.2 lighting refresh), and render overhead.
+- Record repeatable median/p95/p99 frame and tick timings, plus CPU/GPU, power and thermal data on
+  real hardware where feasible.
+- Record findings before changing architecture, then measure before and after on the same
+  scenario.
+- Keep exact simulation and replay correctness and visual quality: no dropped simulation work,
+  reduced accuracy or silent new cap.
+- Shano should not deliberately run the laptop at excessive temperatures to collect data.
+
 ## Quick way: the benchmark script
 
 Inside every test-build folder:
