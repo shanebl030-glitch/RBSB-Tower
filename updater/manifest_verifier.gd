@@ -40,11 +40,22 @@ static func verify(manifest_bytes: PackedByteArray, signature: PackedByteArray, 
 		return UpdaterResult.failure("key_id_mismatch", "The update names a different key than the one that signed it.")
 	if not trust.key_valid_for(signer.key_id, m.sequence):
 		return UpdaterResult.failure("key_not_valid", "The key that signed this update is not valid for its sequence (it was retired).")
+	var msha := RsaKey.sha256_hex(manifest_bytes)
 	if m.has("rotation"):
-		var rot := _check_rotation(m, signer, trust)
-		if not rot.ok:
-			return rot
-	return UpdaterResult.success(m, {"key_id": signer.key_id, "manifest_sha256": RsaKey.sha256_hex(manifest_bytes),
+		# A rotation is checked, and later applied, only for a release not yet in the trust record.
+		# The exact recorded release (same sequence, both digests and signer) carries the
+		# byte-identical rotation that was already applied when it was first accepted. Its retry,
+		# recovery or reactivation must not re-check against the post-rotation key states, and must
+		# never apply the rotation again (James 8076232906 point 1). The signature above is still
+		# verified every time, against non-revoked keys only.
+		var rec := trust.record(m.sequence)
+		var recorded: bool = not rec.is_empty() and rec.manifest_sha256 == msha and rec.archive_sha256 == m.archive.sha256 \
+				and rec.key_id == signer.key_id and trust.key_known(m.rotation.new_key_id)
+		if not recorded:
+			var rot := _check_rotation(m, signer, trust)
+			if not rot.ok:
+				return rot
+	return UpdaterResult.success(m, {"key_id": signer.key_id, "manifest_sha256": msha,
 			"archive_sha256": m.archive.sha256, "sequence": m.sequence})
 
 

@@ -25,7 +25,10 @@ const CHUNK := 65536
 const MAGIC := "7573746172003030" # "ustar\0" + "00"
 
 
-static func extract(archive_path: String, manifest: Dictionary, staging_parent: String, staging_name: String = "") -> UpdaterResult:
+static func extract(archive_path: String, manifest: Dictionary, staging_parent: String, staging_name: String = "",
+		io: UpdaterIO = null) -> UpdaterResult:
+	if io == null:
+		io = UpdaterIO.new()
 	var arch: Dictionary = manifest.archive
 	archive_path = ProjectSettings.globalize_path(archive_path)
 	staging_parent = ProjectSettings.globalize_path(staging_parent)
@@ -51,22 +54,57 @@ static func extract(archive_path: String, manifest: Dictionary, staging_parent: 
 	var folder := staging_parent.path_join(name)
 	if _exists(folder):
 		return UpdaterResult.failure("staging_exists", "A staging folder of that name already exists; it was left alone.")
-	var made := DirAccess.make_dir_absolute(folder)
+	# Exclusive create, then 0700, read back with owner and mode (James 8076232906 point 2):
+	# nothing is written until the folder is proven private.
+	var made := io.mkdir_private(folder)
 	if made != OK:
+		if made != ERR_ALREADY_EXISTS:
+			io.remove_tree(folder)
 		return UpdaterResult.failure("staging_exists" if made == ERR_ALREADY_EXISTS else "staging_failed",
-				"The staging folder could not be created (error %d)." % made)
-	FileAccess.set_unix_permissions(folder, 448)
-	var result := _unpack(f, manifest, folder)
+				"The staging folder could not be created as a private folder (%s)." % error_string(made))
+	var result := _unpack(f, manifest, folder, io)
 	if result.ok:
-		result = _finish(manifest, folder, staging_parent)
+		result = _finish(manifest, folder, staging_parent, io)
 	if not result.ok:
-		_remove_tree(folder)
+		if io.remove_tree(folder) != OK and not io.killed:
+			result.error += " The partial staging folder could not be removed: %s" % folder
 		return result
 	return UpdaterResult.success(folder)
 
 
-static func _unpack(f: FileAccess, manifest: Dictionary, folder: String) -> UpdaterResult:
-	var tar := _TarStream.new(manifest, folder)
+## Checks a staged or installed version folder against its verified manifest:
+## - a real folder (not a link), owned by this user;
+## - exactly the manifest's files, with no extra entries, no links and no sub-folders;
+## - each file has its signed size, mode and SHA-256.
+## A 0500 folder does not stop its owner from rewriting a 0644 file inside it, so this runs again
+## before every activation and on every retry. Any difference fails closed.
+static func verify_staged(folder: String, manifest: Dictionary) -> UpdaterResult:
+	var bad := func(why: String) -> UpdaterResult: return UpdaterResult.failure("staged_files_changed", why)
+	if manifest.is_empty() or _is_link(folder) or not DirAccess.dir_exists_absolute(folder):
+		return bad.call("The version folder is missing or is a link.")
+	var io := UpdaterIO.new()
+	if not io.owner_and_mode(folder).begins_with("%d " % io.uid()):
+		return bad.call("The version folder is not owned by this user.")
+	var d := DirAccess.open(folder)
+	if d == null:
+		return bad.call("The version folder cannot be read.")
+	d.include_hidden = true
+	var files: Array = manifest.files
+	if not d.get_directories().is_empty() or d.get_files().size() != files.size():
+		return bad.call("The version folder holds files the signed description does not list.")
+	for e: Dictionary in files:
+		var p := folder.path_join(e.path)
+		if _is_link(p) or not FileAccess.file_exists(p):
+			return bad.call("%s is missing or is a link." % e.path)
+		if FileAccess.get_unix_permissions(p) != (493 if e.mode == "0755" else 420):
+			return bad.call("%s has the wrong mode." % e.path)
+		if FileAccess.get_size(p) != e.bytes or UpdaterIO.sha256_file(p) != e.sha256:
+			return bad.call("%s does not match its signed SHA-256." % e.path)
+	return UpdaterResult.success(folder)
+
+
+static func _unpack(f: FileAccess, manifest: Dictionary, folder: String, io: UpdaterIO) -> UpdaterResult:
+	var tar := _TarStream.new(manifest, folder, io)
 	var gz := StreamPeerGZIP.new()
 	if gz.start_decompression(false, CHUNK) != OK:
 		return UpdaterResult.failure("bad_compression", "Decompression could not start.")
@@ -115,11 +153,11 @@ static func _drain(gz: StreamPeerGZIP, tar: _TarStream) -> String:
 	return ""
 
 
-static func _finish(manifest: Dictionary, folder: String, parent: String) -> UpdaterResult:
-	var paths := PackedStringArray()
+static func _finish(manifest: Dictionary, folder: String, parent: String, io: UpdaterIO) -> UpdaterResult:
+	var paths: Array = []
 	for e: Dictionary in manifest.files:
 		var p := folder.path_join(e.path)
-		if FileAccess.set_unix_permissions(p, 493 if e.mode == "0755" else 420) != OK:
+		if io.chmod(p, 493 if e.mode == "0755" else 420) != OK:
 			return UpdaterResult.failure("write_failed", "Could not set the mode of %s." % e.path)
 		var h := HashingContext.new()
 		h.start(HashingContext.HASH_SHA256)
@@ -136,11 +174,14 @@ static func _finish(manifest: Dictionary, folder: String, parent: String) -> Upd
 		paths.append(p)
 	paths.append(folder)
 	paths.append(parent)
-	var out: Array = []
-	if OS.execute("sync", paths, out, true) != 0:
-		return UpdaterResult.failure("sync_failed", "Could not flush the staged files to disk: %s" % "".join(out))
-	if FileAccess.set_unix_permissions(folder, 320) != OK:
+	if io.sync(paths) != OK:
+		return UpdaterResult.failure("sync_failed", "Could not flush the staged files to disk.")
+	# The folder's final mode is metadata too: change it, then sync the folder and its parent
+	# again, so the read-only mode itself is durable.
+	if io.chmod(folder, 320) != OK:
 		return UpdaterResult.failure("write_failed", "Could not make the staging folder read-only.")
+	if io.sync([folder, parent]) != OK:
+		return UpdaterResult.failure("sync_failed", "Could not flush the staging folder's mode to disk.")
 	return UpdaterResult.success()
 
 
@@ -205,7 +246,10 @@ class _TarStream:
 	var out: FileAccess = null
 	var hash: HashingContext = null
 
-	func _init(manifest: Dictionary, p_folder: String) -> void:
+	var io: UpdaterIO
+
+	func _init(manifest: Dictionary, p_folder: String, p_io: UpdaterIO) -> void:
+		io = p_io
 		cap = manifest.archive.tar_bytes
 		top = manifest.top_dir
 		files = manifest.files
@@ -319,6 +363,8 @@ class _TarStream:
 		var path := folder.path_join(files[current].path)
 		if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path) or UstarReader._is_link(path):
 			return "unexpected_name"
+		if io._gate("write").err != OK: # fault injection point: one per staged file
+			return "write_failed"
 		out = FileAccess.open(path, FileAccess.WRITE)
 		if out == null:
 			return "write_failed"

@@ -7,6 +7,22 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### SU2a: crash-safe update journal (SAFE-UPDATES-DESIGN §14.6; sandbox only, not used by the game)
+- **Journal:** a write-ahead update journal with recovery. A crash or a failed write at any step
+  leaves the update files exactly as before, or exactly as after, never a mixture. This includes a
+  crash during recovery itself.
+- **Staging a release:** one transaction stages a verified release (trust record, floor and key
+  rotation) into a read-only version folder. Retries never apply a key rotation twice. Changed
+  staged files and revoked keys are refused.
+- **Replacing a folder:** stage, set the old folder aside under a unique name, then place the new
+  one (§8.6). Nothing is ever overwritten.
+- **Tightened:** a release may only retire its signing key, never revoke it; revocation is a
+  trust reset.
+- **Fixed:** read-only folders are moved correctly for a normal user. This was found by running the
+  tests as an unprivileged user.
+- **Not yet:** test keys and throwaway folders only. Nothing installs, migrates or touches real
+  saves.
+
 ### U4a: lifts through occupied rooms, core rules (RETROFIT-PROPOSAL rev 2 §15; owner approval 8054674565; work in progress)
 - A **lift shaft may pass through a café, office or flat**, as well as a lobby, in either build
   order and at any position, with no room-size condition. The room keeps its id, tenants, staff,

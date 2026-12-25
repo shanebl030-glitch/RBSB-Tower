@@ -1,0 +1,244 @@
+## The updater's only way to change the disk (SAFE-UPDATES-DESIGN §8.3, §8.6, §14.3 (d)).
+##
+## Every result is checked:
+## - exclusive creation;
+## - links are never followed (each path is checked for a file, folder or link before it is
+##   created or opened, because Godot has no O_NOFOLLOW);
+## - no-replace renames use coreutils `mv -n -T` (renameat2 RENAME_NOREPLACE), and the source
+##   is then checked to be gone, since older coreutils exited 0 on a refused rename;
+## - replacing renames use rename(2), via DirAccess.rename;
+## - fsync uses coreutils `sync FILE... DIR...`;
+## - private folders are made 0700 and read back, with owner and mode, via `stat`.
+##
+## Fault injection, for the tests (T4, T18):
+## - fail_op = N, or fail_op_name = "sync": that operation fails and does nothing. A failed write
+##   is a short write of half the bytes; a failed append writes half the line.
+## - kill_op = N: the process "dies" at operation N. That operation does only its torn part, and
+##   no later operation does anything.
+##
+## Power loss, with lost or reordered writes, is not simulated: durability rests on the sync
+## ordering, which tools/su1/primitives_check.sh shows reaches fsync. Isolation from other
+## programs running as the same user is out of scope (§3).
+## Created By Shane BlackbuRn
+class_name UpdaterIO
+extends RefCounted
+
+var ops := 0
+var fail_op := -1
+var fail_op_name := ""
+var fail_error: Error = ERR_FILE_CANT_WRITE
+var kill_op := -1
+var killed := false
+var _names := PackedStringArray()
+var _uid := -2
+
+
+func op_names() -> PackedStringArray:
+	return _names
+
+
+## Counts the operation; returns OK to proceed, or the error to report. `torn` is set when the
+## operation should do its partial (half) effect before failing.
+func _gate(op: String) -> Dictionary:
+	if killed:
+		return {"err": ERR_UNAVAILABLE, "torn": false}
+	ops += 1
+	_names.append(op)
+	if kill_op > 0 and ops >= kill_op:
+		killed = true
+		return {"err": ERR_UNAVAILABLE, "torn": true}
+	if ops == fail_op or (fail_op_name != "" and op == fail_op_name):
+		fail_op_name = ""
+		return {"err": fail_error, "torn": true}
+	return {"err": OK, "torn": false}
+
+
+func uid() -> int:
+	if _uid == -2:
+		var out: Array = []
+		_uid = int((out[0] as String).strip_edges()) if OS.execute("id", ["-u"], out) == 0 else -1
+	return _uid
+
+
+## "<uid> <octal mode>" of a path, not following a link (stat -c).
+func owner_and_mode(path: String) -> String:
+	var out: Array = []
+	if OS.execute("stat", ["-c", "%u %a", path], out) != 0:
+		return ""
+	return (out[0] as String).strip_edges()
+
+
+static func is_link(path: String) -> bool:
+	var d := DirAccess.open(path.get_base_dir())
+	return d != null and d.is_link(path)
+
+
+static func exists_any(path: String) -> bool:
+	return FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path) or is_link(path)
+
+
+static func sha256_file(path: String) -> String:
+	if is_link(path) or not FileAccess.file_exists(path):
+		return ""
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return ""
+	var h := HashingContext.new()
+	h.start(HashingContext.HASH_SHA256)
+	while f.get_position() < f.get_length():
+		var part := f.get_buffer(65536)
+		if part.is_empty():
+			return ""
+		h.update(part)
+	return h.finish().hex_encode()
+
+
+## Creates a folder that did not exist, makes it 0700, and reads back that it is a real folder,
+## owned by this user, with exactly that mode.
+func mkdir_private(path: String) -> Error:
+	if exists_any(path):
+		_gate("mkdir")
+		return ERR_ALREADY_EXISTS
+	var g := _gate("mkdir")
+	if g.err != OK:
+		return g.err
+	var e := DirAccess.make_dir_absolute(path)
+	if e != OK:
+		return e
+	g = _gate("chmod")
+	if g.err != OK:
+		return g.err
+	if FileAccess.set_unix_permissions(path, 448) != OK:
+		return ERR_FILE_NO_PERMISSION
+	if is_link(path) or owner_and_mode(path) != "%d 700" % uid():
+		return ERR_FILE_NO_PERMISSION
+	return OK
+
+
+## Writes a file that did not exist (never through a link). Checks the write and the size.
+func write_new(path: String, bytes: PackedByteArray) -> Error:
+	if exists_any(path):
+		_gate("write")
+		return ERR_ALREADY_EXISTS
+	var g := _gate("write")
+	if g.err != OK and not g.torn:
+		return g.err
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return ERR_FILE_CANT_OPEN
+	f.store_buffer(bytes.slice(0, bytes.size() / 2) if g.err != OK else bytes)
+	var werr := f.get_error()
+	f.close()
+	if g.err != OK:
+		return g.err
+	if werr != OK or FileAccess.get_size(path) != bytes.size():
+		return ERR_FILE_CANT_WRITE
+	return OK
+
+
+## Appends text to a log file (creating it if absent, never through a link).
+func append(path: String, text: String) -> Error:
+	if is_link(path):
+		return ERR_FILE_CANT_OPEN
+	var g := _gate("append")
+	if g.err != OK and not g.torn:
+		return g.err
+	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
+	if f == null:
+		return ERR_FILE_CANT_OPEN
+	f.seek_end()
+	var before := f.get_position()
+	var data := text.to_ascii_buffer()
+	f.store_buffer(data.slice(0, data.size() / 2) if g.err != OK else data)
+	var werr := f.get_error()
+	var after := f.get_position()
+	f.close()
+	if g.err != OK:
+		return g.err
+	return OK if werr == OK and after - before == data.size() else ERR_FILE_CANT_WRITE
+
+
+func sync(paths: Array) -> Error:
+	var g := _gate("sync")
+	if g.err != OK:
+		return g.err
+	var args := PackedStringArray()
+	for p: String in paths:
+		args.append(p)
+	var out: Array = []
+	return OK if OS.execute("sync", args, out, true) == 0 else ERR_FILE_CANT_WRITE
+
+
+func chmod(path: String, mode: int) -> Error:
+	var g := _gate("chmod")
+	if g.err != OK:
+		return g.err
+	if is_link(path) or not exists_any(path):
+		return ERR_FILE_NOT_FOUND
+	if FileAccess.set_unix_permissions(path, mode) != OK or FileAccess.get_unix_permissions(path) != mode:
+		return ERR_FILE_NO_PERMISSION
+	return OK
+
+
+## Rename that never replaces or nests (renameat2 RENAME_NOREPLACE through `mv -n -T`).
+func rename_noreplace(src: String, dst: String) -> Error:
+	if exists_any(dst):
+		_gate("rename_noreplace")
+		return ERR_ALREADY_EXISTS
+	var g := _gate("rename_noreplace")
+	if g.err != OK:
+		return g.err
+	var out: Array = []
+	var code := OS.execute("mv", ["-n", "-T", "--", src, dst], out, true)
+	if exists_any(src) or not exists_any(dst):
+		# A refused rename is "already exists" only if the destination is really there; otherwise
+		# it was refused for another reason (permissions, for example).
+		return ERR_ALREADY_EXISTS if exists_any(dst) else (ERR_FILE_NO_PERMISSION if code != 0 else ERR_FILE_CANT_WRITE)
+	return OK
+
+
+## Atomic replacing rename (rename(2)): for a file written beside its target.
+func rename_over(src: String, dst: String) -> Error:
+	var g := _gate("rename_over")
+	if g.err != OK:
+		return g.err
+	if is_link(src) or is_link(dst):
+		return ERR_FILE_CANT_WRITE
+	return OK if DirAccess.rename_absolute(src, dst) == OK else ERR_FILE_CANT_WRITE
+
+
+func remove_file(path: String) -> Error:
+	if not exists_any(path):
+		return OK
+	var g := _gate("remove")
+	if g.err != OK:
+		return g.err
+	return OK if DirAccess.remove_absolute(path) == OK else ERR_FILE_CANT_WRITE
+
+
+## Removes a folder tree this updater created. Links inside are removed, never followed. A link
+## given as the root is refused.
+func remove_tree(path: String) -> Error:
+	if not exists_any(path):
+		return OK
+	if is_link(path):
+		return ERR_FILE_CANT_WRITE
+	var g := _gate("remove_tree")
+	if g.err != OK:
+		return g.err
+	return OK if _rm(path) else ERR_FILE_CANT_WRITE
+
+
+static func _rm(path: String) -> bool:
+	FileAccess.set_unix_permissions(path, 448)
+	var d := DirAccess.open(path)
+	if d == null:
+		return false
+	d.include_hidden = true
+	var ok := true
+	for n: String in d.get_files():
+		ok = DirAccess.remove_absolute(path.path_join(n)) == OK and ok
+	for n: String in d.get_directories():
+		var sub := path.path_join(n)
+		ok = (DirAccess.remove_absolute(sub) == OK if d.is_link(sub) else _rm(sub)) and ok
+	return DirAccess.remove_absolute(path) == OK and ok

@@ -261,8 +261,10 @@ static func _rotation(v: Variant, sequence: int) -> String:
 		return "rotation key and proof must be base64"
 	if not _sha(v.new_key_id):
 		return "rotation new_key_id is invalid"
-	if typeof(v.old_key_status) != TYPE_STRING or not (v.old_key_status in ["retired", "revoked"]):
-		return "rotation old_key_status must be 'retired' or 'revoked'"
+	# A release may only retire its signer. Revocation is a trust reset or --revoke-key (§5.6), never
+	# in-band: a release that revoked its own signer could be staged but never activated (SU2).
+	if typeof(v.old_key_status) != TYPE_STRING or v.old_key_status != "retired":
+		return "rotation old_key_status must be 'retired' (revocation is a trust reset, never part of a release)"
 	if not _int_in(v.valid_from_sequence, 2, CanonicalJson.MAX_SAFE_INT):
 		return "rotation valid_from_sequence is invalid"
 	return ""

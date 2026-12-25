@@ -951,6 +951,105 @@ The tests were written first and seen failing against stubs.
 - encrypted owner keys and the owner bootstrap need the custody decision first;
 - a check on a real Mint 22 image.
 
+### 14.6 SU2a as implemented: journal, staging transaction, replace step (revision 6)
+**Stage order.** The journal was listed under SU3, but SU2's replace and restore steps need it, and
+James's SU1 review (8076232906) asked for it next. It is therefore split:
+- **SU2a (this):** journal and recovery, the staging transaction, the §8.6 replace step.
+- **SU2b (next):** snapshots, the protected set, `--check-save` and the 6526a9b `--save-info`
+  reader, save plans, restore transactions.
+
+**Code:**
+- **`UpdaterIO`:** the only way the updater changes the disk, and every result is checked.
+  - Exclusive create; links are never followed.
+  - Private folders are created 0700 and their owner and mode are read back with `stat`.
+  - Renames: no-replace (`mv -n -T`, the source then checked to be gone) or atomic replace.
+  - `sync` for files and folders.
+  - Fault injection: fail or kill at operation N, or at the first operation of a named kind.
+- **`Journal`:** write-ahead log, one canonical-JSON line per record.
+  - Each step writes `intent` and syncs the log and folder, then acts and syncs what it changed,
+    then writes `done` and syncs.
+  - The step's inputs (the new trust file, the manifest, the replacement files) are saved as
+    synced payloads before its intent.
+  - Recovery:
+    - removes a torn last line atomically before writing anything (found by the double-kill test);
+    - with no commit, undoes in reverse order, each undo recorded, so a kill during recovery is
+      recovered again;
+    - with a commit, completes the steps after it;
+    - stops on a damaged middle record and keeps the log for inspection;
+    - refuses a new transaction while an old one awaits recovery.
+- **`JournalSteps`** (each idempotent, checking the hashes it expects):
+  - `trust-write`: `.prev`, new file beside it, rename, folder sync;
+  - `stage-verified`: the strict reader;
+  - `place-version`: verify, move, verify, then 0500 and sync;
+  - `move-dir`, `remove-tree`;
+  - `stage-copy`, `set-aside`, `place` (§8.6).
+- **`UpdateTransactions`:**
+  - `stage_release`: verify, accept (floor and rotation), stage and place, all in **one**
+    transaction with one trust write;
+  - `cancel_release`;
+  - `replace_folder` (§8.6, T18);
+  - `recover`.
+
+**Resuming and retrying (James's point 1):**
+- **Signature every time:** each attempt re-verifies the signature against the keys that are not
+  revoked. A staged record is never accepted on its digests alone, so there is no trust bypass.
+- **A rotation is checked and applied only once,** when its release is first accepted.
+  - The exact recorded release (same sequence, manifest and archive digests, and signer) carries
+    the byte-identical rotation that was already applied, so it is not re-checked against the keys
+    as they stand after rotation, and never applied again.
+  - A different manifest at that sequence is refused (`bad_rotation`, because its signer is now
+    retired, or `replay`).
+  - A lower sequence is refused (`replay`, or `key_not_valid` for the new key).
+- **The floor and any rotation take effect at commit and stay**, through cancellation and
+  restaging. Before commit, a crash or failure rolls both back, with the trust file restored
+  byte-identical.
+- **When a fresh signature is required:**
+  - A staged digest may resume (retry, recovery, restage after cancel) only while its signer is not
+    revoked.
+  - After a revocation or trust reset, the same files need a release signed by a trusted key.
+- **In-band revocation removed (schema change, for review):**
+  - A rotation's `old_key_status` must now be `retired`.
+  - Revocation happens only through the trust reset or `--revoke-key` (§5.6). A release that
+    revoked its own signer could be staged but never activated.
+  - SU1 accepted `revoked` there; no SU1 test relied on it.
+
+**Staging permissions and durability (James's point 2):**
+- **The private folder comes first:**
+  - The staging folder is created exclusively (refused if anything, including a dangling link, is
+    there).
+  - It is made 0700, and owner and mode are read back.
+  - Only then is anything written. A failure at any of these steps refuses and removes the folder.
+- **Every file write, mode change and sync is checked.** A short write is detected by its size.
+- **Order of finishing:**
+  1. files 0644/0755;
+  2. re-hash;
+  3. sync the files, the folder and the parent;
+  4. folder 0500;
+  5. sync the folder and the parent again, so the mode itself is durable.
+- **Moving read-only folders:** rename(2) refuses to move a 0500 folder to a different parent for a
+  normal user, because it must update `..`; root is exempt. Moves therefore make the folder 0700
+  first, and placing restores 0500 and syncs.
+  - **Found by running the tests as an unprivileged user (uid 65534).** As root they passed with
+    or without the fix; without the fix the unprivileged run fails 4 of 7 staging tests.
+- **0500 is not immutability.** The owner can still rewrite a 0644 file inside a 0500 folder (a
+  test does exactly that). `UstarReader.verify_staged` therefore re-checks the exact file set, the
+  modes, the sizes and the SHA-256 on every retry, and must run again before activation (SU3). A
+  difference fails closed (`staged_files_changed`).
+- **Limits:**
+  - No claim of isolation from other programs running as the same user (§3).
+  - Concurrency rests on the session lock (SU3), not on path checks.
+  - Power loss with lost or reordered writes is not simulated. Durability rests on the sync
+    ordering, and `tools/su1/primitives_check.sh` shows `sync` reaches fsync.
+
+**Tests (written first; all 25 failed against stubs):**
+
+| Test | Coverage |
+|---|---|
+| `test_su2_io` (6) | Exclusive 0700 folders, with owner and mode read back; dangling links refused, never followed or created; no-replace rename never overwrites or nests; injected failures, short writes and kills; sync and chmod errors reported |
+| `test_su2_journal` (7) | Write-ahead order; a kill at **every** operation, then recovery, gives exactly old or new with nothing left behind; an injected failure at every operation; a kill at every recovery operation after a kill at every transaction operation (double kill); torn last record; damaged middle record; a second transaction refused while one awaits recovery |
+| `test_su2_stage` (7) | Staging through the real verifier and journal boundary; a kill at every operation recovers to "not staged" (floor rolled back) or "staged", then a retry completes; an injected failure at every operation; a rotation applied exactly once through crashes, retries, cancellation and restaging; different and lower manifests refused with the trust unchanged; in-band revocation refused; tampering with a staged file detected; a revoked signer needs a fresh signature; injected chmod, sync and write failures cleaned up |
+| `test_su2_replace` (5) | §8.6 / T18: a kill or failure at every operation leaves the old folder, or the new folder with the old one intact under a unique `<UTC>-<seq>-<random>` name; a set-aside collision overwrites nothing; missing, empty, file and symlink destinations |
+
 ## 15. Revision 2 changes (James's review 8052513162)
 
 | Review point | Where addressed |
@@ -993,3 +1092,14 @@ The tests were written first and seen failing against stubs.
 | `.`/`..`, sorted files, ustar name length, `.sh` 0755 rule | §5.2 |
 | Streaming decompression; `decompress_dynamic` hangs (measured) | §7.3 |
 | SU1 as implemented, with tests and limits | §14.5 |
+
+## 19. Revision 6 changes (SU2a, James's SU1 review 8076232906)
+| Change | Where |
+|---|---|
+| Journal moved forward: SU2a (journal, staging transaction, replace step); SU2b (snapshots and saves) | §14.6 |
+| Retry and resume rule; rotation applied once; when a fresh signature is needed | §14.6 |
+| In-band rotation may only retire its signer (`revoked` refused) | §14.6, §5.6 |
+| Private staging folder proven before writing; mode durability; 0500 moves; 0500 is not immutability | §14.6 |
+
+Created By Shane BlackbuRn
+
