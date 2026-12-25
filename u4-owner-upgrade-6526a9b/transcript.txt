@@ -1,0 +1,92 @@
+== step 2: checksums
+$ sha256sum -c --quiet SHA256SUMS.txt
+CHECK ok   every package checksum OK
+== step 3: find-my-saves
+$ ./find-my-saves.sh
+RBSB-Tower saves on this computer, newest first:
+
+* test profile of ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64
+  ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64/test-profile/RBSB-Tower/saves
+    slot_1.rbsbsave: OK - Day 3 · 13:20, $1,393,740, 12 rooms, 19 people, format 8, saved 2026-12-25 09:24
+
+* normal profile
+  ~/.local/share/RBSB-Tower/saves
+    slot_1.rbsbsave: OK - Day 1 · 07:00, $1,777,500, 4 rooms, 0 people, format 1, saved 2025-12-18 23:20
+
+RBSB-Tower shortcuts and menu entries (what each one starts and which saves it opens):
+  ~/Desktop/rbsb-tower-beta.desktop
+    starts: ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64/play-test-profile.sh
+    opens:  test profile of ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64 (~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64/test-profile/RBSB-Tower)
+
+Next: ./backup-my-saves.sh --from <build folder>   then   ./copy-saves-to-test-profile.sh --from <build folder>
+CHECK ok   lists the old build's test profile first (newest)
+CHECK ok   describes the current tower with the game (OK, Day, balance)
+CHECK ok   shows the stale normal-profile tower separately
+CHECK ok   shows the desktop shortcut opens the old build's test profile
+== without --from nothing is guessed
+$ ./backup-my-saves.sh
+Saves were found in more than one place, so nothing was done. Newest first:
+  test profile of ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64
+    ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64/test-profile/RBSB-Tower/saves
+    slot_1.rbsbsave: OK - Day 3 · 13:20, $1,393,740, 12 rooms, 19 people, format 8, saved 2026-12-25 09:24
+  normal profile
+    ~/.local/share/RBSB-Tower/saves
+    slot_1.rbsbsave: OK - Day 1 · 07:00, $1,777,500, 4 rooms, 0 people, format 1, saved 2025-12-18 23:20
+Choose the one with your current tower and run again with --from <that folder>.
+CHECK ok   backup without --from refuses (exit 1) and makes nothing
+== step 4: backup --from OLD
+$ ./backup-my-saves.sh --from /tmp/claude-0/s/683851239547/scratchpad/owner-transition/home/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64
+Backing up the test profile of ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64:
+  ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64/test-profile/RBSB-Tower
+    slot_1.rbsbsave: OK - Day 3 · 13:20, $1,393,740, 12 rooms, 19 people, format 8, saved 2026-12-25 09:24
+Verified backup of 2 files:
+  ~/RBSB-Tower-backups/RBSB-Tower-saves-20261225-092521-test-profile-of-RBSB-Tower-0.2.0-dev-candidate-b393040-linux.tar.gz
+  checksum: 9040bbe8e6e09e8f1b119096e815df6d21bb02aee70d977a52fdc6d70af999dd
+The save folder was only read, not changed. Keep this archive until you are happy with the new build.
+CHECK ok   backup --from OLD verified
+CHECK ok   the backup is the old build's test profile, byte for byte
+CHECK ok   archive is private (600) with a matching .sha256
+== step 5: copy --from OLD (answering y at the prompt, on a terminal)
+y
+Your tower, from the test profile of ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64:
+  ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64/test-profile/RBSB-Tower/saves
+    slot_1.rbsbsave: OK - Day 3 · 13:20, $1,393,740, 12 rooms, 19 people, format 8, saved 2026-12-25 09:24
+Is this your current tower (day, balance, time saved)? Copy it? [y/N] Copied and checked 1 save files into ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-u4-beta-candidate-6526a9b8ce24-linux-x86_64/test-profile/RBSB-Tower/saves
+The original in ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64/test-profile/RBSB-Tower/saves was only read. Start this build with ./play-test-profile.sh,
+then Load: the slot should show the same day and balance as listed above.
+CHECK ok   the test profile holds an exact copy of the current tower
+== this build loads the copy, builds a shaft through offices and saves (format 9)
+STEP {"balance":1393740,"build_message":"Built Lift Shaft for $76,000.","built":true,"clock":"Day 3 · 13:20","error":"","file_untouched":false,"format":9,"loaded":true,"pre9_copies":["slot_1.pre-9-1.rbsbsave"],"rooms":12,"saved":true,"state_sha":"cdb6acc887b60ff1","step":"retro"}
+CHECK ok   this build loads the copy: same day and balance find-my-saves showed
+CHECK ok   built a lift through the offices and saved as format 9 with a pre-9 copy
+CHECK ok   find-my-saves now marks THIS build's copy, with format 9
+== the old build still opens its own tower, unchanged
+STEP {"balance":1393740,"clock":"Day 3 · 13:20","error":"","file_untouched":true,"loaded":true,"rooms":12,"state_sha":"cdb6acc887b60ff1","step":"load"}
+STEP {"error":"This save was made by a newer version of RBSB-Tower (save format 9; this version supports up to 8).","file_untouched":true,"loaded":false,"step":"load"}
+CHECK ok   old b393040 refuses this build's format 9 save, leaving it unchanged
+CHECK ok   old b393040 loads its tower (file untouched)
+== packaged smoke through this build's test profile (no writes outside its folder)
+QA smoke: PASS
+CHECK ok   smoke PASS
+== switch: menu entry for this build's test profile; desktop shortcut untouched
+$ ./install-desktop-entry.sh --test-profile
+Added RBSB-Tower to the application menu (Games).
+  Entry: ~/.local/share/applications/rbsb-tower.desktop
+  Runs:  ~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-u4-beta-candidate-6526a9b8ce24-linux-x86_64/play-test-profile.sh
+  Saves: this folder's test-profile (~/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-u4-beta-candidate-6526a9b8ce24-linux-x86_64/test-profile/RBSB-Tower)
+If you move or delete this folder, run ./install-desktop-entry.sh --remove (or run it again from the new folder).
+CHECK ok   menu entry starts this build's play-test-profile.sh
+CHECK ok   find-my-saves reports the menu entry opens THIS build's test profile
+== switch back
+$ ./install-desktop-entry.sh --remove
+Removed the RBSB-Tower menu entry.
+CHECK ok   menu entry removed
+== nothing of the owner's was changed
+CHECK ok   old build's test profile unchanged (every file)
+CHECK ok   old build's executable, pack and launcher unchanged
+CHECK ok   normal profile unchanged (every file)
+CHECK ok   desktop shortcut unchanged
+== documented full restore into the old build's test profile
+CHECK ok   restore gives back the old build's test profile byte for byte
+CHECK ok   the MANIFEST names that folder
+RESULT: 25 ok, 0 failed
