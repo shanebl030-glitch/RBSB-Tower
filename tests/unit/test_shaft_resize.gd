@@ -70,11 +70,12 @@ func test_running_out_of_money_stops_at_the_last_affordable_floor() -> void:
 
 func test_a_unit_in_the_way_is_named_with_its_floor_and_blocks_at_once() -> void:
 	var lift := _small_tower()
-	var blocker := _b("office", 8, 4) # bays 8-15 on floor 4, resting on the lift and the offices
+	# Stairs resting on the shaft top (an office no longer blocks a shaft since U4).
+	var blocker := _b("stairs", 12, 4) # bays 12-13 on floors 4-5
 	var plan := ShaftResizePlan.make(state, lift.id, TOP, 9)
 	check(not plan.changed, "nothing can be added")
 	check_eq(plan.blocked_floor, 4, "blocked at floor 4")
-	check_eq(plan.reason, "Office Suite on floor 4 is in the way.", "reason names the unit and floor")
+	check_eq(plan.reason, "Stairs on floor 4 is in the way.", "reason names the unit and floor")
 	check_eq(plan.blocker_id, blocker.id, "the blocking unit is identified for highlighting")
 
 

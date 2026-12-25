@@ -22,6 +22,11 @@ enum Code {
 	ACCOUNT_LIMIT,
 	## U3-E: the change would leave a connected lobby without an entrance (2 free adjacent bays).
 	NO_ENTRANCE,
+	## U4: a lift shaft would come closer than GameRules.lift_min_gap_bays to another on a
+	## floor they share (older closer pairs are grandfathered, never extended).
+	LIFT_TOO_CLOSE,
+	## U4: a room would be left with no floor space that no lift shaft covers.
+	NO_FLOOR_SPACE,
 }
 
 var code: Code = Code.OK

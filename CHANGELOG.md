@@ -7,6 +7,31 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### U4a: lifts through occupied rooms, core rules (RETROFIT-PROPOSAL rev 2 §15; owner approval 8054674565; work in progress)
+- A **lift shaft may pass through a café, office or flat**, as well as a lobby, in either build
+  order and at any position, with no room-size condition. The room keeps its id, tenants, staff,
+  rent and takings; nobody is evicted and nothing is demolished. Room types opt in through
+  `shaft_may_pass` in the rules. Stairs and other shafts still block a shaft.
+- **Lift spacing (Shano's decision): 3 clear bays edge to edge** between shafts on every floor they
+  share (`lift_min_gap_bays`, default 3, limit 0–8). Shafts on floors they don't share need no
+  gap. A 64-bay floor holds up to 11 shafts. Refusals name the near shaft, the floors and the
+  clearance ("needs 3 clear bays, has 2") and outline it.
+- **Older closer shafts are kept (grandfathered):** found when an older save loads; they can be
+  shortened or removed but never extended closer; undo restores the exact earlier state.
+- **No room is ever left without floor space:** a new room wholly covered by shafts (only possible
+  over grandfathered neighbours) is refused with the shafts named; existing rooms are never
+  removed or changed.
+- **Where people arrive in a crossed room:** its centre while uncovered, otherwise the middle of
+  the uncovered stretch nearest the centre. Rooms that no shaft crosses behave exactly as before.
+- **Save format 9** while a shaft crosses a non-lobby room, with a verified `pre-9` copy before
+  the first such save (see docs/SAVES.md).
+- Tests changed with the rule: the U3 test that a café or office blocks a shaft now checks the U4
+  matrix; "unit in the way" tests use stairs; U3 tests that need shafts closer than 3 bays use a
+  0-bay gap to stand in for older layouts.
+- **Not yet in this slice:** drawing interiors around the shaft, the passage in front of the core,
+  queue caps, preview and inspector wording (U4b); acceptance measurements and footage (U4c);
+  moving a stair flight (U4d).
+
 ### P3.2: room state follows occupancy, day and night (P3 proposal §4/§6/§9.4; awaiting James's review)
 - **Lights follow real presence at the actual time.** An office is lit while anyone is in it, and
   each desk's monitor is on only while its worker sits there. A flat is lit while a resident is

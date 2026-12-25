@@ -5,6 +5,7 @@
 		"floors": 30,
 		"basement_floors": 3
 	},
+	"lift_min_gap_bays": 3,
 	"economy": {
 		"starting_balance": 2000000,
 		"demolition_refund_percent": 50
@@ -12,6 +13,7 @@
 	"rooms": [
 		{
 			"id": "lobby",
+			"shaft_may_pass": true,
 			"name": "Lobby",
 			"category": "Public",
 			"width_bays": 6,
@@ -27,6 +29,7 @@
 		},
 		{
 			"id": "cafe",
+			"shaft_may_pass": true,
 			"name": "Café",
 			"category": "Commercial",
 			"width_bays": 6,
@@ -42,6 +45,7 @@
 		},
 		{
 			"id": "office",
+			"shaft_may_pass": true,
 			"name": "Office Suite",
 			"category": "Office",
 			"width_bays": 8,
@@ -57,6 +61,7 @@
 		},
 		{
 			"id": "apartment",
+			"shaft_may_pass": true,
 			"name": "Apartment",
 			"category": "Residential",
 			"width_bays": 12,

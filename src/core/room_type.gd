@@ -37,6 +37,9 @@ var upkeep_per_floor: int = 0
 ## Lift shafts only: people one car carries, and seconds the car takes per floor.
 var car_capacity: int = 0
 var seconds_per_floor: int = 0
+## U4: a lift shaft may pass through this room (its interior is drawn around the shaft; the
+## room itself never changes). Off unless the rules opt in; stairs and lifts never do.
+var shaft_may_pass: bool = false
 
 
 func _init(p_id: String, p_name: String, p_category: String, p_width: int, p_cost: int,

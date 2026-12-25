@@ -2603,6 +2603,9 @@ func _u3_shafts() -> void:
 	if await _new_game_paused() < 0:
 		return
 	var label := _provisional_label("Slice U3: lifts inside lobbies · software renderer, not a GPU measurement")
+	# U4: these U3 shafts stand closer than 3 bays to their neighbours, a layout only older
+	# versions allowed (grandfathered). A 0-bay gap stands in for it so this U3 evidence still runs.
+	game.rules.lift_min_gap_bays = 0
 	_expect(DemoTowers.people_tower(game.build_at) == "", "demo tower builds")
 	game.close_all_modals()
 	game.history.clear()
@@ -2646,16 +2649,16 @@ func _u3_shafts() -> void:
 	await _l_click(_l_cell(51.5, 0))
 	var bridge := game.state.shaft_at(51, 0)
 	_expect(bridge != null and bridge.bay == 50, "bridging shaft at bays 50-52")
-	# 2b. §12.4: a refused placement names and outlines everything in the way (an office and the
-	# main lift shaft), in the same amber as L.
+	# 2b. §12.4: a refused placement names and outlines everything in the way, in the same amber
+	# as L. Since U4 a shaft may pass the office, so only the main lift shaft is in the way.
 	_l_hover(_l_cell(27.5, 1))
 	await _frames(hold)
 	var pv2b := _l_preview()
 	await _shot("u3-3b-refused-placement-blockers")
-	_expect(not pv2b.get("valid", true), "a shaft over an office and a lift is refused: %s" % [pv2b])
-	_expect((pv2b.get("blockers", []) as Array).has([20, 27, 1]) and (pv2b.get("blockers", []) as Array).has([28, 30, 0]),
-			"the office and the main shaft are outlined: %s" % [pv2b])
-	_expect(String(pv2b.get("tip", "")).contains("Office Suite"), "and named: %s" % [pv2b])
+	_expect(not pv2b.get("valid", true), "a shaft over the main lift is refused: %s" % [pv2b])
+	_expect(not (pv2b.get("blockers", []) as Array).has([20, 27, 1]) and (pv2b.get("blockers", []) as Array).has([28, 30, 0]),
+			"the main shaft is outlined and the office is not (U4): %s" % [pv2b])
+	_expect(String(pv2b.get("tip", "")).contains("Lift Shaft"), "and named: %s" % [pv2b])
 	steps.append({"step": "refused placement blockers", "preview": pv2b})
 	# 2c. §12.5: Select hover on the bridging shaft says which lobbies it stands in.
 	game.set_tool(Hud.TOOL_SELECT)

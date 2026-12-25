@@ -91,21 +91,25 @@ func test_a_lift_can_stand_anywhere_inside_a_lobby_with_both_ids_and_prices_kept
 		_clean("lift at bay %d" % lift_bay)
 
 
-func test_only_a_lift_over_a_lobby_may_share_cells() -> void:
+## U3 allowed a shaft to share cells only with a lobby. U4 (Shano's approval 8054674565, R7
+## withdrawn) widens that to every room that opts in (lobby, café, office, flat); stairs and
+## other shafts still never share a cell (R8), and two base rooms never overlap.
+func test_a_shaft_shares_cells_only_with_rooms_that_let_it_pass() -> void:
 	_b("lobby", 0, 0)
 	_b("lobby", 6, 0)
 	_b("cafe", 20, 0)
 	var lift := _b("lift", 40, 0, 4)
 	var before := _state_json()
-	_expect_refused(state.build("lift", 21, 0, 3), ActionResult.Code.OVERLAP, before, "a lift over a café")
+	check(state.check_build("lift", 21, 0, 3).is_ok(), "a lift over a café is allowed (U4)")
+	check(state.check_build("cafe", 38, 0).is_ok(), "a café over a lift is allowed (U4)")
 	_expect_refused(state.build("stairs", 2, 0, 2), ActionResult.Code.OVERLAP, before, "stairs inside a lobby")
+	_expect_refused(state.build("stairs", 41, 0, 2), ActionResult.Code.OVERLAP, before, "stairs over a lift")
 	_expect_refused(state.build("lift", 41, 0, 3), ActionResult.Code.OVERLAP, before, "a lift over a lift")
-	_expect_refused(state.build("cafe", 38, 0), ActionResult.Code.OVERLAP, before, "a café over a lift")
 	_expect_refused(state.build("lobby", 0, 0), ActionResult.Code.OVERLAP, before, "a lobby over a lobby")
 	_b("lift", 3, 0, 3)
 	before = _state_json()
 	_expect_refused(state.build("lift", 4, 0, 3), ActionResult.Code.OVERLAP, before, "a lift over a lift inside a lobby")
-	_expect_refused(state.build("office", 0, 1), ActionResult.Code.OVERLAP, before, "an office through a shaft")
+	check(state.check_build("office", 0, 1).is_ok(), "an office over the shaft is allowed (U4)")
 	check(state.get_room(lift.id) != null, "the other shaft is untouched")
 
 
@@ -147,6 +151,9 @@ func test_a_covered_centre_moves_to_the_middle_of_the_nearest_free_two_bay_run()
 
 
 func test_a_fully_covered_section_is_allowed_while_its_lobby_keeps_another_entrance() -> void:
+	# U4: shafts this close are only possible in layouts from older versions (grandfathered);
+	# a 0-bay gap stands in for that here, so the U3 rule is still tested on them.
+	rules.lift_min_gap_bays = 0
 	var a := _b("lobby", 0, 0)
 	var b := _b("lobby", 6, 0)
 	_b("lift", 0, 0, 3)
@@ -161,6 +168,9 @@ func test_a_fully_covered_section_is_allowed_while_its_lobby_keeps_another_entra
 
 
 func test_a_placement_that_would_leave_a_lobby_without_an_entrance_is_refused_u3e() -> void:
+	# U4: shafts this close are only possible in layouts from older versions (grandfathered);
+	# a 0-bay gap stands in for that here, so the U3 rule is still tested on them.
+	rules.lift_min_gap_bays = 0
 	_b("lobby", 0, 0)
 	_b("lift", 0, 0, 3)
 	var before := _state_json()
@@ -182,6 +192,9 @@ func test_a_placement_that_would_leave_a_lobby_without_an_entrance_is_refused_u3
 func test_the_entrance_rule_holds_for_the_resulting_groups_of_undo_and_redo() -> void:
 	# A covered section joined to an uncovered neighbour; the shafts are built outside the
 	# history, so undoing the neighbour would strand the covered section: refused whole.
+	# U4: shafts this close are only possible in layouts from older versions (grandfathered);
+	# a 0-bay gap stands in for that here, so the U3 rule is still tested on them.
+	rules.lift_min_gap_bays = 0
 	_b("lobby", 0, 0)
 	_b("lobby", 6, 0)
 	check(state.build("lift", 0, 0, 3).is_ok() and state.build("lift", 3, 0, 3).is_ok(), "shafts cover the left section")
@@ -191,6 +204,7 @@ func test_the_entrance_rule_holds_for_the_resulting_groups_of_undo_and_redo() ->
 	check_eq(history.undo_count(), undo_n, "the undo entry stays")
 	# Redo of a lobby that would now be walled off.
 	before_each()
+	rules.lift_min_gap_bays = 0
 	_b("lobby", 30, 0)
 	check(history.undo(state).is_ok(), "undo the lobby")
 	check(state.build("lift", 30, 0, 3).is_ok() and state.build("lift", 33, 0, 3).is_ok(), "shafts fill the space")
@@ -198,6 +212,7 @@ func test_the_entrance_rule_holds_for_the_resulting_groups_of_undo_and_redo() ->
 	_expect_refused(history.redo(state), ActionResult.Code.NO_ENTRANCE, before, "redoing a lobby over the shafts")
 	# Undo of a demolition that would restore a walled-off lobby.
 	before_each()
+	rules.lift_min_gap_bays = 0
 	var lobby := _b("lobby", 0, 0)
 	check(history.demolish(state, lobby.id).is_ok(), "demolish")
 	check(state.build("lift", 0, 0, 3).is_ok() and state.build("lift", 3, 0, 3).is_ok(), "shafts fill the space")
@@ -208,6 +223,9 @@ func test_the_entrance_rule_holds_for_the_resulting_groups_of_undo_and_redo() ->
 # --- navigation data ----------------------------------------------------------------------------
 
 func test_a_shaft_lists_every_lobby_it_stands_in_and_a_lobby_lists_its_shafts() -> void:
+	# U4: shafts this close are only possible in layouts from older versions (grandfathered);
+	# a 0-bay gap stands in for that here, so the U3 rule is still tested on them.
+	rules.lift_min_gap_bays = 0
 	var a := _b("lobby", 0, 0)
 	var b := _b("lobby", 7, 0) # bay 6 stays empty between two separate lobbies
 	var bridge := _b("lift", 5, 0, 3) # bays 5-7: touches both
@@ -431,6 +449,9 @@ func _check_points(sim: TowerSim, when: String) -> bool:
 
 
 func test_live_trips_follow_an_entrance_through_adding_resizing_and_removing_a_shaft() -> void:
+	# U4: shafts this close are only possible in layouts from older versions (grandfathered);
+	# a 0-bay gap stands in for that here, so the U3 rule is still tested on them.
+	rules.lift_min_gap_bays = 0
 	_people_tower()
 	var plain := TransportNetwork.new(state).lobby_points.duplicate()
 	var sim := TowerSim.new(state)
@@ -470,6 +491,9 @@ func test_live_trips_follow_an_entrance_through_adding_resizing_and_removing_a_s
 
 
 func test_saves_on_every_tick_with_a_shaft_in_a_lobby_carry_on_identically() -> void:
+	# U4: shafts this close are only possible in layouts from older versions (grandfathered);
+	# a 0-bay gap stands in for that here, so the U3 rule is still tested on them.
+	rules.lift_min_gap_bays = 0
 	_people_tower()
 	check(state.build("lift", 24, -1, 2).is_ok(), "shaft inside the lobby")
 	var sim := TowerSim.new(state)

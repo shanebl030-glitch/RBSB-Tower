@@ -23,7 +23,9 @@ func _sample_state() -> TowerState:
 
 ## Rebuilds a valid save from a modified state dict (fresh checksum), to test semantic checks.
 func _doc_with_state(state_dict: Dictionary) -> String:
-	return JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": SaveCodec.SCHEMA_VERSION, "game_version": "0.2.0",
+	# The format the dict is written in: 9 carries the lift spacing record (U4), else 8.
+	var version := SaveCodec.SCHEMA_VERSION if state_dict.has("legacy_close_pairs") else SaveCodec.LOBBY_LAYER_VERSION
+	return JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": version, "game_version": "0.2.0",
 		"saved_at_unix": 1, "state": state_dict, "checksum": SaveCodec.checksum(state_dict)})
 
 

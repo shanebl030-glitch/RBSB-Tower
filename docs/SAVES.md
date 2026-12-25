@@ -45,7 +45,27 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   one belongs.
 - **Limit:** the previous build (format 7) cannot open a tower that still has a shaft inside a
   lobby. It refuses the file with "made by a newer version" and leaves it untouched.
-- UTF-8 JSON with `format`, `schema_version` (**7**, or **8** while a lift stands inside a lobby), `game_version`, `saved_at_unix`, the
+- **Lifts through rooms (U4, in development) and format 9.** Format **9** is written only while at
+  least one lift shaft passes through a room other than a lobby (a café, office or flat); a tower
+  whose shafts stand only in lobbies stays format 8, and any other tower format 7. Removing the
+  last such crossing makes the next save 8 or 7 again. No room field changes. Format 9 adds two
+  fields to `state`, covered by the checksum: `lift_gap_bays` (the lift spacing in force when it
+  was written, today 3) and `legacy_close_pairs` (shafts from older towers that stand closer than
+  that spacing: `[lower id, higher id, first floor, last floor]`, sorted, no repeats). On load the
+  list must match the layout exactly under the stored spacing; a file declaring 8 or older is
+  refused if a shaft passes through a non-lobby room, even with a recomputed checksum. Older files
+  have their close pairs worked out from the layout when they load (nothing is moved). If a later
+  version changes the spacing, the stored value is used to check the file and the pairs are
+  worked out again under the new spacing, so a valid save is not rejected for a policy change.
+- **Copy before the first format 9 save.** When a slot holds a valid format 8 (or older) save and
+  the game is about to replace it with a format 9 save, it first keeps a verified copy as
+  `slot_N.pre-9-K.rbsbsave`, under exactly the same rules as the `v7` copies above (never
+  overwritten, refused save if the copy fails, a new number for each later 8 → 9 step). A 7 → 9
+  step makes only the `pre-9` copy, which then holds the format 7 file. To go back to a build that
+  reads only format 8, remove the crossings and save, or copy the newest `pre-9` file over
+  `slot_N.rbsbsave` with the game closed. Builds before U4 refuse a format 9 file with "made by a
+  newer version" and leave it untouched.
+- UTF-8 JSON with `format`, `schema_version` (**7**, **8** while a lift stands inside a lobby, or **9** while a lift passes through another room), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the
   plot, the game clock, and lifetime operating income/expenses to the ledger). **3** = adds an optional

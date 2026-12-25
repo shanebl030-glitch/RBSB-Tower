@@ -230,7 +230,7 @@ func test_lighting_changes_no_behaviour_or_save() -> void:
 	plain.run(plain.day_start(3) - plain.now())
 	check_eq(JSON.stringify(plain.snapshot()).sha256_text(), lit_snapshot.sha256_text(), "identical simulation state with or without lighting")
 	check_eq(SaveCodec.encode(state, 1, plain).sha256_text(), lit_save.sha256_text(), "identical save")
-	check_eq(SaveCodec.SCHEMA_VERSION, 8, "no save format change in P3.2")
+	check_eq(SaveCodec.SCHEMA_VERSION, 9, "no save format change for lighting (format 9 is U4's lift spacing record)")
 
 
 # --- inspector ------------------------------------------------------------------------------------

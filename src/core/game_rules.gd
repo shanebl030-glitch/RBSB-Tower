@@ -15,6 +15,11 @@ const MAX_BASEMENT_FLOORS := 10
 const MAX_MONEY := 1_000_000_000_000 # Well inside the 2^53 exact-integer range of JSON numbers.
 
 var plot_width: int = 0
+## U4 (R1, approved by Shano 8054231587): clear bays required edge to edge between two lift
+## shafts on every floor they share. Optional in the rules file (default 3), 0..MAX_LIFT_GAP.
+var lift_min_gap_bays: int = DEFAULT_LIFT_GAP
+const DEFAULT_LIFT_GAP := 3
+const MAX_LIFT_GAP := 8
 ## Floors above ground including the ground floor (floors 0 .. floor_count - 1).
 var floor_count: int = 0
 ## Basement floors below ground (floors -1 .. -basement_floors).
@@ -66,6 +71,7 @@ func parse_dict(data: Dictionary) -> void:
 	plot_width = _read_int(plot, "width_bays", 8, MAX_PLOT_WIDTH)
 	floor_count = _read_int(plot, "floors", 1, MAX_FLOORS)
 	basement_floors = _read_int(plot, "basement_floors", 0, MAX_BASEMENT_FLOORS) if schema >= 2 else 0
+	lift_min_gap_bays = _read_int(data, "lift_min_gap_bays", 0, MAX_LIFT_GAP) if data.has("lift_min_gap_bays") else DEFAULT_LIFT_GAP
 	var economy: Dictionary = _read_dict(data, "economy")
 	starting_balance = _read_int(economy, "starting_balance", 0, MAX_MONEY)
 	refund_percent = _read_int(economy, "demolition_refund_percent", 0, 100)
@@ -129,6 +135,14 @@ func _parse_room(entry: Dictionary) -> void:
 					errors.append("Room '%s': max_height is below min_height." % id)
 		if kind != RoomType.KIND_ROOM and max_floor - min_floor + 1 < min_h:
 			errors.append("Room '%s': its floor range is too small for its height." % id)
+	var may_pass := false
+	if entry.has("shaft_may_pass"):
+		if typeof(entry["shaft_may_pass"]) != TYPE_BOOL:
+			errors.append("Room '%s': shaft_may_pass must be true or false." % id)
+		else:
+			may_pass = entry["shaft_may_pass"]
+			if may_pass and kind != RoomType.KIND_ROOM:
+				errors.append("Room '%s': only ordinary rooms can let a lift shaft pass." % id)
 	if not id.is_empty() and not id.is_valid_ascii_identifier():
 		errors.append("Room id '%s' must be a lowercase identifier." % id)
 	if _types.has(id):
@@ -154,6 +168,7 @@ func _parse_room(entry: Dictionary) -> void:
 	t.upkeep_per_floor = upkeep_floor
 	t.car_capacity = car_capacity
 	t.seconds_per_floor = seconds_per_floor
+	t.shaft_may_pass = may_pass
 	_types[id] = t
 	_type_order.append(id)
 

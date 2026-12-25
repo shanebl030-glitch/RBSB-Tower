@@ -22,6 +22,8 @@ class Entry:
 	var refunded: int = 0
 	## DEMOLISH only: every room removed (a whole connected lobby, or just `room`), sorted by bay.
 	var rooms: Array[RoomInstance] = []
+	## U4 §6.2: the grandfathered close-pair table before the action; undo restores it exactly.
+	var pairs: Dictionary[Vector2i, Vector2i] = {}
 
 	func _init(p_kind: Kind, p_room: RoomInstance, p_amount: int) -> void:
 		kind = p_kind
@@ -55,16 +57,21 @@ func redo_count() -> int:
 
 ## Builds through the history so the action can be undone.
 func build(state: TowerState, type_id: String, bay: int, floor_index: int, height: int = 0) -> ActionResult:
+	var pairs := state.close_pairs_snapshot()
 	var result := state.build(type_id, bay, floor_index, height)
 	if result.is_ok():
-		_push(Entry.new(Kind.BUILD, result.room.copy(), -result.money_delta))
+		var e := Entry.new(Kind.BUILD, result.room.copy(), -result.money_delta)
+		e.pairs = pairs
+		_push(e)
 	return result
 
 
 func demolish(state: TowerState, room_id: int) -> ActionResult:
+	var pairs := state.close_pairs_snapshot()
 	var result := state.demolish(room_id)
 	if result.is_ok():
 		var e := Entry.new(Kind.DEMOLISH, result.room.copy(), result.money_delta)
+		e.pairs = pairs
 		for r: RoomInstance in result.rooms:
 			e.rooms.append(r.copy())
 		if e.rooms.is_empty():
@@ -75,9 +82,11 @@ func demolish(state: TowerState, room_id: int) -> ActionResult:
 
 ## Extends or shortens a lift shaft through the history (undo restores size and money exactly).
 func resize(state: TowerState, room_id: int, new_bottom: int, new_height: int) -> ActionResult:
+	var pairs := state.close_pairs_snapshot()
 	var result := state.resize(room_id, new_bottom, new_height)
 	if result.is_ok():
 		var e := Entry.new(Kind.RESIZE, result.room.copy(), result.money_delta)
+		e.pairs = pairs
 		e.before = result.previous.copy()
 		e.spent = result.spent
 		e.refunded = result.refunded
@@ -92,11 +101,11 @@ func undo(state: TowerState) -> ActionResult:
 	var result: ActionResult
 	match entry.kind:
 		Kind.BUILD:
-			result = state.revert_build(entry.room, entry.amount)
+			result = state.revert_build(entry.room, entry.amount, entry.pairs)
 		Kind.DEMOLISH:
-			result = state.revert_demolish_group(entry.rooms, entry.amount)
+			result = state.revert_demolish_group(entry.rooms, entry.amount, entry.pairs)
 		_:
-			result = state.apply_resize(entry.room, entry.before, -entry.spent, -entry.refunded)
+			result = state.apply_resize(entry.room, entry.before, -entry.spent, -entry.refunded, entry.pairs)
 	if result.is_ok():
 		_undo.pop_back()
 		_redo.append(entry)

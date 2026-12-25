@@ -209,7 +209,7 @@ func test_load_order_handles_rooms_resting_on_a_shaft_that_spans_the_ground() ->
 	for order: int in 2:
 		var rooms: Array = d["rooms"]
 		rooms.reverse()
-		var doc := JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": SaveCodec.SCHEMA_VERSION,
+		var doc := JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": SaveCodec.LOBBY_LAYER_VERSION,
 			"game_version": "test", "saved_at_unix": 1, "state": d, "checksum": SaveCodec.checksum(d)})
 		var r := SaveCodec.decode(doc, rules)
 		check(r.ok, "loads in file order %d: %s" % [order, r.error])
@@ -249,7 +249,7 @@ func test_save_rejects_invalid_heights() -> void:
 	for label: String in mutate:
 		var d: Dictionary = base.duplicate(true)
 		mutate[label].call(d)
-		var doc := JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": SaveCodec.SCHEMA_VERSION,
+		var doc := JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": SaveCodec.LOBBY_LAYER_VERSION,
 			"game_version": "test", "saved_at_unix": 1, "state": d, "checksum": SaveCodec.checksum(d)})
 		var r := SaveCodec.decode(doc, rules)
 		check(not r.ok and r.state == null, "%s rejected" % label)

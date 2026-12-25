@@ -299,9 +299,11 @@ func _at_goal(p: Person) -> bool:
 		return network.lobby_points.has(here)
 	return state.get_room(p.room_id) != null and _room_point(p.room_id) == here
 
+## Where people arrive in a room: its centre, or (U4) the nearest uncovered stretch when a lift
+## shaft covers the centre (TowerState.arrival_point, shared with the drawing).
 func _room_point(room_id: int) -> Vector2i:
 	var r := state.get_room(room_id)
-	return Vector2i(r.floor_index, TransportNetwork.bay_center_x(r.bay, r.width))
+	return Vector2i(r.floor_index, state.arrival_point(r))
 
 
 ## Sets off for the room (from the street) or for the street (from where they are).
@@ -490,6 +492,13 @@ func sync() -> void:
 	_sync_cars()
 	_sync_population()
 	_sync_tenancy()
+	# U4: people at home or at work stand at their room's arrival point, which moves when a
+	# shaft is built over (or removed from) its centre. Drawing only: nobody re-plans.
+	for p: Person in people.values():
+		if p.state == Person.State.IN_ROOM and state.get_room(p.room_id) != null:
+			var pt := _room_point(p.room_id)
+			p.floor = pt.x
+			p.x = pt.y
 	var moving: Array[int] = []
 	for p: Person in people.values():
 		if p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS]:

@@ -262,8 +262,9 @@ func test_dragging_the_top_handle_previews_then_extends_as_one_undoable_step() -
 
 func test_a_unit_in_the_way_is_shown_before_release_and_nothing_changes() -> void:
 	await _tower()
-	var blocker := game.build_at("office", 24, 7).room # bays 24-31 on floor 7, over the shaft
-	check(blocker != null, "blocking office built")
+	# Stairs resting on the shaft top (an office no longer blocks a shaft since U4).
+	var blocker := game.build_at("stairs", 28, 7).room # bays 28-29 on floors 7-8
+	check(blocker != null, "blocking stairs built")
 	game.history.clear()
 	await _select_lift()
 	var before := _state_json()
@@ -271,13 +272,13 @@ func test_a_unit_in_the_way_is_shown_before_release_and_nothing_changes() -> voi
 	var plan := game.shaft_handles.plan
 	check(plan != null and not plan.changed, "preview says nothing can be added")
 	check_eq(plan.blocked_floor if plan != null else 0, 7, "first conflicting floor is 7")
-	check_eq(plan.blocker_id if plan != null else -1, blocker.id, "the office is highlighted")
+	check_eq(plan.blocker_id if plan != null else -1, blocker.id, "the stairs are highlighted")
 	var tip := game.hud.cursor_tip_text()
-	check(tip.contains("Office Suite on floor 7 is in the way"), "tip gives the reason before release: %s" % tip)
+	check(tip.contains("Stairs on floor 7 is in the way"), "tip gives the reason before release: %s" % tip)
 	_mouse_button(at, false)
 	await wait_frames(2)
 	check_eq(_state_json(), before, "nothing changed")
-	check(game.hud.toasts.latest_text().contains("Office Suite on floor 7 is in the way"), "the reason is also toasted")
+	check(game.hud.toasts.latest_text().contains("Stairs on floor 7 is in the way"), "the reason is also toasted")
 	check(not game.history.can_undo(), "no undo step recorded")
 
 
@@ -376,12 +377,12 @@ func test_space_drag_from_a_handle_pans_instead() -> void:
 
 func test_inspector_states_each_refusal_as_visible_text() -> void:
 	await _tower()
-	game.build_at("office", 24, 7)
+	game.build_at("stairs", 28, 7) # an office no longer blocks a shaft since U4
 	game.history.clear()
 	await _select_lift()
 	check(game.hud.lift_buttons["extend_up"].disabled, "Extend up disabled")
 	var text := game.hud.lift_reason_text()
-	check(text.contains("Extend up: Office Suite on floor 7 is in the way."), "visible reason for Extend up: %s" % text)
+	check(text.contains("Extend up: Stairs on floor 7 is in the way."), "visible reason for Extend up: %s" % text)
 	check(text.contains("Shorten top:"), "visible reason for Shorten top: %s" % text)
 	var plan := ShaftResizePlan.make(game.state, lift_id, ShaftResizePlan.End.TOP, 5)
 	check(text.contains(plan.reason), "same reason as the handle preview (%s)" % plan.reason)

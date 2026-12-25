@@ -50,6 +50,11 @@ var _rooms: Dictionary[int, RoomInstance] = {}
 var _cells: Dictionary[Vector2i, int] = {} # base layer: (bay, floor) -> room id (everything but lifts)
 var _shaft_cells: Dictionary[Vector2i, int] = {} # shaft layer: (bay, floor) -> lift shaft id
 var _next_id: int = 1
+## U4 §6.2: grandfathered lift pairs closer than rules.lift_min_gap_bays, found when an older
+## save was loaded. Vector2i(lower id, higher id) -> Vector2i(first floor, last floor) of the
+## floors they may share. Shrinks to the shared floors after every change, is pruned when the
+## pair stops sharing a floor or stops being close, and never grows except by undo.
+var _close: Dictionary[Vector2i, Vector2i] = {}
 
 
 func _init(p_rules: GameRules) -> void:
@@ -120,7 +125,16 @@ func is_occupied(bay: int, floor_index: int) -> bool:
 	return _cells.has(key) or _shaft_cells.has(key)
 
 
-## True when any shaft stands inside a lobby (the save then needs format 8).
+## True when a shaft passes through any room other than a lobby (the save then needs format 9).
+func has_room_crossing() -> bool:
+	for c: Vector2i in _shaft_cells:
+		var id: int = _cells.get(c, -1)
+		if id != -1 and _rooms[id].type_id != LOBBY_TYPE:
+			return true
+	return false
+
+
+## True when any shaft shares a cell with a room (the save then needs format 8 or 9).
 func has_overlap() -> bool:
 	for c: Vector2i in _shaft_cells:
 		if _cells.has(c):
@@ -263,7 +277,7 @@ const ENTRANCE_MIN_BAYS := 2
 ## (sim units) is where people arrive and leave. An uncovered centre keeps exactly today's point;
 ## otherwise the middle of the free run of at least 2 bays nearest the centre (ties go left).
 ## Bays 0 and x -1 when shafts leave no such run (the section then has no entrance).
-func _entrance_of(section: RoomInstance, removing: Dictionary, adding: Array[RoomInstance]) -> Vector3i:
+func _entrance_of(section: RoomInstance, removing: Dictionary, adding: Array[RoomInstance], min_bays: int = ENTRANCE_MIN_BAYS) -> Vector3i:
 	var f := section.floor_index
 	var centre := TransportNetwork.bay_center_x(section.bay, section.width)
 	var unit := TransportNetwork.X_UNITS_PER_BAY
@@ -279,7 +293,7 @@ func _entrance_of(section: RoomInstance, removing: Dictionary, adding: Array[Roo
 	var best := Vector3i(section.bay, 0, -1)
 	var best_distance := -1
 	for run: Vector2i in runs:
-		if run.y < ENTRANCE_MIN_BAYS:
+		if run.y < min_bays:
 			continue
 		# The centre point stays where it is when every bay it touches lies in this run.
 		var lo := (centre - 1) / unit if centre % unit == 0 else centre / unit
@@ -313,6 +327,265 @@ func entrance_span(section: RoomInstance) -> Vector2i:
 ## Where people arrive at and leave a lobby section (sim x units), or -1 when it has no entrance.
 func entrance_point(section: RoomInstance) -> int:
 	return _entrance_of(section, {}, [] as Array[RoomInstance]).z
+
+
+## U4 §5/§15: where people arrive at and leave a room (sim x units). A lobby section uses its
+## entrance; any other room its centre while uncovered, otherwise the middle of the uncovered
+## stretch nearest the centre (ties go left). The simulation and the drawing both use this.
+func arrival_point(room: RoomInstance) -> int:
+	if room.type_id == LOBBY_TYPE:
+		return entrance_point(room)
+	if rules.get_type(room.type_id).is_transport():
+		return TransportNetwork.bay_center_x(room.bay, room.width)
+	var x := _entrance_of(room, {}, [] as Array[RoomInstance], 1).z
+	return x if x >= 0 else TransportNetwork.bay_center_x(room.bay, room.width)
+
+
+## The uncovered stretches of a room on its floor: Vector2i(first bay, bays), left to right.
+func free_stretches(room: RoomInstance) -> Array[Vector2i]:
+	var runs: Array[Vector2i] = []
+	var start := -1
+	for b in range(room.bay, room.end_bay() + 1):
+		var free := b < room.end_bay() and shaft_at(b, room.floor_index) == null
+		if free and start == -1:
+			start = b
+		elif not free and start != -1:
+			runs.append(Vector2i(start, b - start))
+			start = -1
+	return runs
+
+
+## U4 §15.1: on the layout after removing `removing` and adding `adding`, every room a shaft may
+## pass (other than lobbies, which keep the entrance rule) keeps at least one uncovered bay.
+## Only the rooms the change touches are checked unless `all` is set.
+func _floor_space_check(removing: Dictionary, adding: Array[RoomInstance], all: bool = false) -> ActionResult:
+	var candidates: Array[RoomInstance] = []
+	var seen: Dictionary[int, bool] = {}
+	var consider := func(r: RoomInstance) -> void:
+		if r == null or removing.has(r.id) or seen.has(r.id) or r.type_id == LOBBY_TYPE:
+			return
+		if not rules.get_type(r.type_id).shaft_may_pass:
+			return
+		seen[r.id] = true
+		candidates.append(r)
+	if all:
+		for r: RoomInstance in _rooms.values():
+			consider.call(r)
+	for a: RoomInstance in adding:
+		var t := rules.get_type(a.type_id)
+		if t.is_lift():
+			for f in range(a.floor_index, a.top_floor() + 1):
+				for b in range(a.bay, a.end_bay()):
+					var id: int = _cells.get(Vector2i(b, f), -1)
+					if id != -1:
+						consider.call(_rooms[id])
+		else:
+			consider.call(a)
+	for r: RoomInstance in candidates:
+		var open := false
+		for b in range(r.bay, r.end_bay()):
+			if not _covered_by_shaft(b, r.floor_index, removing, adding):
+				open = true
+				break
+		if open:
+			continue
+		var shafts: Array[RoomInstance] = []
+		var ids: Dictionary[int, bool] = {}
+		for b in range(r.bay, r.end_bay()):
+			var sid: int = _shaft_cells.get(Vector2i(b, r.floor_index), -1)
+			if sid != -1 and not removing.has(sid) and not ids.has(sid):
+				ids[sid] = true
+				shafts.append(_rooms[sid])
+			for a: RoomInstance in adding:
+				if rules.get_type(a.type_id).is_lift() and a.spans_floor(r.floor_index) and b >= a.bay and b < a.end_bay() and not ids.has(a.id):
+					ids[a.id] = true
+					shafts.append(a)
+		var names := PackedStringArray()
+		for sh: RoomInstance in shafts:
+			names.append("%s (bays %d–%d)" % [rules.get_type(sh.type_id).display_name, sh.bay, sh.end_bay() - 1])
+		var refused: ActionResult
+		var room_is_new := adding.has(r)
+		var title := "%s (bays %d–%d)" % [rules.get_type(r.type_id).display_name, r.bay, r.end_bay() - 1]
+		if room_is_new:
+			refused = ActionResult.failure(ActionResult.Code.NO_FLOOR_SPACE,
+					"No floor space left: %s cover all of it." % " and ".join(names))
+			refused.blockers = shafts
+		else:
+			refused = ActionResult.failure(ActionResult.Code.NO_FLOOR_SPACE,
+					"This would leave %s with no floor space: a room needs at least 1 bay no lift covers." % title)
+			refused.blockers = [r] as Array[RoomInstance]
+		return refused
+	return ActionResult.success("")
+
+
+# --- lift spacing (U4 §4.2, R1 = 3 clear bays; grandfathered pairs §6.2) ------------------------
+
+## Clear bays between two structures edge to edge (-1 when their bays overlap).
+static func clear_bays(a: RoomInstance, b: RoomInstance) -> int:
+	if a.end_bay() <= b.bay:
+		return b.bay - a.end_bay()
+	if b.end_bay() <= a.bay:
+		return a.bay - b.end_bay()
+	return -1
+
+
+## The floors two structures share: Vector2i(first, last), or x > y when they share none.
+static func shared_floors(a: RoomInstance, b: RoomInstance) -> Vector2i:
+	return Vector2i(maxi(a.floor_index, b.floor_index), mini(a.top_floor(), b.top_floor()))
+
+
+static func _pair_key(a: int, b: int) -> Vector2i:
+	return Vector2i(mini(a, b), maxi(a, b))
+
+
+## The grandfathered close pairs, canonical: [lower id, higher id, first floor, last floor],
+## sorted by ids.
+func close_pairs() -> Array:
+	var keys: Array[Vector2i] = []
+	keys.assign(_close.keys())
+	keys.sort_custom(func(x: Vector2i, y: Vector2i) -> bool: return x.x < y.x or (x.x == y.x and x.y < y.y))
+	var out: Array = []
+	for k: Vector2i in keys:
+		out.append([k.x, k.y, _close[k].x, _close[k].y])
+	return out
+
+
+## A copy of the pair table, for the history (undo restores it exactly).
+func close_pairs_snapshot() -> Dictionary[Vector2i, Vector2i]:
+	return _close.duplicate()
+
+
+## Every other shaft that `shaft` (placed or planned; id -1 when new) would be too close to on a
+## floor they share, judged with the pair table `pairs`, by bay.
+func _too_close(shaft: RoomInstance, ignore_id: int, pairs: Dictionary[Vector2i, Vector2i], removing: Dictionary = {}) -> Array[RoomInstance]:
+	var out: Array[RoomInstance] = []
+	var gap := rules.lift_min_gap_bays
+	if gap <= 0:
+		return out
+	for other: RoomInstance in _rooms.values():
+		if other.id == ignore_id or other.id == shaft.id or removing.has(other.id) or not rules.get_type(other.type_id).is_lift():
+			continue
+		var shared := shared_floors(shaft, other)
+		if shared.x > shared.y:
+			continue
+		var clear := clear_bays(shaft, other)
+		if clear < 0 or clear >= gap:
+			continue # overlapping bays are the geometry check's business
+		if shaft.id > 0:
+			var k := _pair_key(shaft.id, other.id)
+			if pairs.has(k) and pairs[k].x <= shared.x and shared.y <= pairs[k].y:
+				continue # grandfathered, within its recorded floors
+		out.append(other)
+	out.sort_custom(func(x: RoomInstance, y: RoomInstance) -> bool: return x.bay < y.bay or (x.bay == y.bay and x.id < y.id))
+	return out
+
+
+func _gap_check(shaft: RoomInstance, ignore_id: int = -1, pairs: Variant = null, removing: Dictionary = {}) -> ActionResult:
+	var table: Dictionary[Vector2i, Vector2i] = _close
+	if pairs != null:
+		table = pairs
+	var near := _too_close(shaft, ignore_id, table, removing)
+	if near.is_empty():
+		return ActionResult.success("")
+	var other := near[0]
+	var shared := shared_floors(shaft, other)
+	var floors := "floor %s" % Floors.label(shared.x) if shared.x == shared.y else "floors %s–%s" % [Floors.label(shared.x), Floors.label(shared.y)]
+	var refused := ActionResult.failure(ActionResult.Code.LIFT_TOO_CLOSE,
+			"Too close to %s (bays %d–%d) on %s: needs %d clear bays, has %d." % [
+				rules.get_type(other.type_id).display_name, other.bay, other.end_bay() - 1, floors,
+				rules.lift_min_gap_bays, clear_bays(shaft, other)])
+	refused.blockers = near
+	return refused
+
+
+## Brings the pair table up to date with the layout: each range shrinks to the floors the pair
+## shares now; pairs that no longer share a floor, are no longer close, or lost a shaft go.
+func _normalise_close() -> void:
+	var gap := rules.lift_min_gap_bays
+	for k: Vector2i in _close.keys():
+		var a: RoomInstance = _rooms.get(k.x, null)
+		var b: RoomInstance = _rooms.get(k.y, null)
+		if a == null or b == null:
+			_close.erase(k)
+			continue
+		var shared := shared_floors(a, b)
+		var clear := clear_bays(a, b)
+		if shared.x > shared.y or clear < 0 or clear >= gap:
+			_close.erase(k)
+			continue
+		var r := _close[k]
+		var lo := maxi(r.x, shared.x)
+		var hi := mini(r.y, shared.y)
+		if lo > hi:
+			_close.erase(k)
+		else:
+			_close[k] = Vector2i(lo, hi)
+
+
+## Every pair of shafts on shared floors closer than the gap, with those floors (used on load:
+## older layouts are grandfathered as they are, §6.2).
+func grandfather_close_pairs() -> void:
+	_close.clear()
+	var gap := rules.lift_min_gap_bays
+	var lifts: Array[RoomInstance] = []
+	for r: RoomInstance in _rooms.values():
+		if rules.get_type(r.type_id).is_lift():
+			lifts.append(r)
+	for i in lifts.size():
+		for j in range(i + 1, lifts.size()):
+			var a := lifts[i]
+			var b := lifts[j]
+			var shared := shared_floors(a, b)
+			var clear := clear_bays(a, b)
+			if shared.x <= shared.y and clear >= 0 and clear < gap:
+				_close[_pair_key(a.id, b.id)] = shared
+
+
+## Validates a stored pair list (format 9) against the loaded layout and the gap that was in
+## force when it was written. Returns "" or the problem. The table itself is then rebuilt with
+## grandfather_close_pairs() under today's gap (the explicit migration of a changed policy, §15.3).
+func validate_close_pairs(list: Variant, stored_gap: int) -> String:
+	if typeof(list) != TYPE_ARRAY:
+		return "the lift spacing record is not a list"
+	var seen: Dictionary[Vector2i, bool] = {}
+	for entry: Variant in list:
+		if typeof(entry) != TYPE_ARRAY or (entry as Array).size() != 4:
+			return "a lift spacing entry is malformed"
+		var v: Array[int] = []
+		for item: Variant in entry:
+			var n := JsonInt.to_int(item)
+			if not n.ok:
+				return "a lift spacing entry is malformed"
+			v.append(n.value)
+		if v[0] >= v[1]:
+			return "a lift spacing entry is not in canonical order"
+		var k := Vector2i(v[0], v[1])
+		if seen.has(k):
+			return "a lift spacing entry is repeated"
+		seen[k] = true
+		var a: RoomInstance = _rooms.get(v[0], null)
+		var b: RoomInstance = _rooms.get(v[1], null)
+		if a == null or b == null or not rules.get_type(a.type_id).is_lift() or not rules.get_type(b.type_id).is_lift():
+			return "a lift spacing entry names a shaft that does not exist"
+		if v[2] > v[3] or not rules.has_floor(v[2]) or not rules.has_floor(v[3]):
+			return "a lift spacing entry has an invalid floor range"
+		var shared := shared_floors(a, b)
+		var clear := clear_bays(a, b)
+		if shared.x > shared.y or clear < 0 or clear >= stored_gap:
+			return "a lift spacing entry lists shafts that are not too close"
+		if shared.x < v[2] or shared.y > v[3]:
+			return "two lift shafts share floors beyond their recorded spacing exception"
+	for r: RoomInstance in _rooms.values():
+		if not rules.get_type(r.type_id).is_lift():
+			continue
+		for o: RoomInstance in _rooms.values():
+			if o.id <= r.id or not rules.get_type(o.type_id).is_lift():
+				continue
+			var shared := shared_floors(r, o)
+			var clear := clear_bays(r, o)
+			if shared.x <= shared.y and clear >= 0 and clear < stored_gap and not seen.has(_pair_key(r.id, o.id)):
+				return "two lift shafts are closer than %d bays without a recorded exception" % stored_gap
+	return ""
 
 
 ## U3-E on the layout that would result from removing the `removing` ids and adding `adding`
@@ -384,10 +657,10 @@ func _occupants_in_way(type_id: String, bay: int, floor_index: int, top: int, ig
 				if id == -1 or id == ignore_id or seen.has(id):
 					continue
 				var r: RoomInstance = _rooms[id]
-				if allow_layers and t.is_lift() and r.type_id == LOBBY_TYPE:
-					continue # a lift may stand in a lobby
-				if allow_layers and type_id == LOBBY_TYPE and rules.get_type(r.type_id).is_lift():
-					continue # a lobby may be laid around a lift
+				if allow_layers and t.is_lift() and rules.get_type(r.type_id).shaft_may_pass:
+					continue # a lift may pass through this room
+				if allow_layers and t.shaft_may_pass and rules.get_type(r.type_id).is_lift():
+					continue # this room may be laid around a lift
 				seen[id] = true
 				out.append(r)
 	out.sort_custom(func(x: RoomInstance, y: RoomInstance) -> bool:
@@ -551,11 +824,19 @@ func check_build(type_id: String, bay: int, floor_index: int, height: int = 0) -
 	var geometry := _check_geometry(type_id, bay, floor_index, height)
 	if not geometry.is_ok():
 		return geometry
+	var planned: Array[RoomInstance] = [RoomInstance.new(-1, type_id, bay, floor_index, t.width_bays, height)]
+	if t.is_lift():
+		var spacing := _gap_check(planned[0])
+		if not spacing.is_ok():
+			return spacing
 	if t.is_lift() or type_id == LOBBY_TYPE:
-		var planned: Array[RoomInstance] = [RoomInstance.new(-1, type_id, bay, floor_index, t.width_bays, height)]
 		var blocked := _entrance_check({}, planned)
 		if not blocked.is_ok():
 			return blocked
+	if t.is_lift() or t.shaft_may_pass:
+		var space := _floor_space_check({}, planned)
+		if not space.is_ok():
+			return space
 	var cost := t.cost_for(height)
 	if balance < cost:
 		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS,
@@ -602,9 +883,10 @@ func _check_geometry(type_id: String, bay: int, floor_index: int, height: int = 
 			shaft_id = -1 if shaft_id == ignore_id else shaft_id
 			if base_id == -1 and shaft_id == -1:
 				continue
-			# U3: the one shared cell allowed is a lift shaft over a lobby, in either build order.
-			var shared_ok := allow_layers and ((t.is_lift() and shaft_id == -1 and _rooms[base_id].type_id == LOBBY_TYPE)
-					or (type_id == LOBBY_TYPE and base_id == -1))
+			# U3/U4: the one shared cell allowed is a lift shaft over a room that lets shafts pass
+			# (lobby, café, office, flat), in either build order. Stairs and shafts never share.
+			var shared_ok := allow_layers and ((t.is_lift() and shaft_id == -1 and rules.get_type(_rooms[base_id].type_id).shaft_may_pass)
+					or (t.shaft_may_pass and base_id == -1))
 			if not shared_ok:
 				var occupant: RoomInstance = _rooms[base_id if base_id != -1 else shaft_id]
 				if t.is_lift() and shaft_id != -1:
@@ -679,7 +961,7 @@ func demolish(room_id: int) -> ActionResult:
 
 
 ## Reverses a build exactly: removes the room and returns the full construction cost.
-func revert_build(room: RoomInstance, cost: int) -> ActionResult:
+func revert_build(room: RoomInstance, cost: int, pairs: Variant = null) -> ActionResult:
 	var existing := get_room(room.id)
 	if existing == null or not existing.equals(room):
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: the room no longer matches.")
@@ -696,6 +978,8 @@ func revert_build(room: RoomInstance, cost: int) -> ActionResult:
 	if not limit.is_ok():
 		return limit
 	_erase(existing)
+	if pairs != null:
+		_close = (pairs as Dictionary[Vector2i, Vector2i]).duplicate()
 	balance += cost
 	total_spent -= cost
 	_after_mutation(true)
@@ -712,7 +996,8 @@ func revert_demolish(room: RoomInstance, refund: int) -> ActionResult:
 ## Reverses a demolition of one room or a whole connected lobby exactly: every room comes back
 ## with its id, and the summed refund is taken back. All rooms are validated before any is
 ## restored; if one cannot be, nothing changes.
-func revert_demolish_group(rooms: Array[RoomInstance], refund: int) -> ActionResult:
+## `pairs`: the close-pair table from before the demolition (restored exactly, §6.2).
+func revert_demolish_group(rooms: Array[RoomInstance], refund: int, pairs: Variant = null) -> ActionResult:
 	if rooms.is_empty():
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot undo: nothing recorded.")
 	for room: RoomInstance in rooms:
@@ -726,9 +1011,17 @@ func revert_demolish_group(rooms: Array[RoomInstance], refund: int) -> ActionRes
 		var geometry := _check_geometry(room.type_id, room.bay, room.floor_index, room.height)
 		if not geometry.is_ok():
 			return geometry
+	for room: RoomInstance in rooms:
+		if rules.get_type(room.type_id).is_lift():
+			var spacing := _gap_check(room, -1, pairs)
+			if not spacing.is_ok():
+				return spacing
 	var blocked := _entrance_check({}, rooms)
 	if not blocked.is_ok():
 		return blocked
+	var space := _floor_space_check({}, rooms)
+	if not space.is_ok():
+		return space
 	if balance < refund or total_refunded < refund:
 		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS, "Cannot undo: balance cannot cover the refund.")
 	var restored: Array[RoomInstance] = []
@@ -737,6 +1030,8 @@ func revert_demolish_group(rooms: Array[RoomInstance], refund: int) -> ActionRes
 		_insert(copy)
 		_next_id = maxi(_next_id, copy.id + 1)
 		restored.append(copy)
+	if pairs != null:
+		_close = (pairs as Dictionary[Vector2i, Vector2i]).duplicate()
 	balance -= refund
 	total_refunded -= refund
 	_after_mutation(true)
@@ -801,9 +1096,15 @@ func check_resize(room_id: int, new_bottom: int, new_height: int) -> ActionResul
 		return ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE,
 				"Cannot shorten: %d room(s) rest on or hang from the floors being removed." % dependents.size())
 	var resized: Array[RoomInstance] = [RoomInstance.new(room.id, room.type_id, room.bay, new_bottom, room.width, new_height)]
+	var spacing := _gap_check(resized[0], room.id)
+	if not spacing.is_ok():
+		return spacing
 	var blocked := _entrance_check(_only(room.id), resized)
 	if not blocked.is_ok():
 		return blocked
+	var space := _floor_space_check(_only(room.id), resized)
+	if not space.is_ok():
+		return space
 	var added := _count_added(room, new_bottom, new_top)
 	var removed_floors := _count_removed(room, new_bottom, new_top)
 	var spend := t.cost_per_floor * added
@@ -855,7 +1156,8 @@ func resize(room_id: int, new_bottom: int, new_height: int) -> ActionResult:
 ## Undo/redo of a resize: puts the shaft back to `target` and reverses (or re-applies) the
 ## exact ledger amounts. `spent_delta`/`refunded_delta` are added to the totals (negative to
 ## reverse). Fully validated; nothing changes on failure.
-func apply_resize(current: RoomInstance, target: RoomInstance, spent_delta: int, refunded_delta: int) -> ActionResult:
+## `pairs`: on undo, the close-pair table from before the change (restored exactly, §6.2).
+func apply_resize(current: RoomInstance, target: RoomInstance, spent_delta: int, refunded_delta: int, pairs: Variant = null) -> ActionResult:
 	var existing := get_room(current.id)
 	if existing == null or not existing.equals(current):
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot change the lift shaft: it no longer matches.")
@@ -872,9 +1174,15 @@ func apply_resize(current: RoomInstance, target: RoomInstance, spent_delta: int,
 	if not _dependents_on_cells(_only(current.id), removed).is_empty():
 		return ActionResult.failure(ActionResult.Code.SUPPORTS_ROOMS_ABOVE, "Cannot change the lift shaft: rooms depend on those floors.")
 	var resized: Array[RoomInstance] = [target]
+	var spacing := _gap_check(target, current.id, pairs)
+	if not spacing.is_ok():
+		return spacing
 	var blocked := _entrance_check(_only(current.id), resized)
 	if not blocked.is_ok():
 		return blocked
+	var space := _floor_space_check(_only(current.id), resized)
+	if not space.is_ok():
+		return space
 	var delta := refunded_delta - spent_delta
 	if total_spent + spent_delta < 0 or total_refunded + refunded_delta < 0:
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot change the lift shaft: ledger record mismatch.")
@@ -884,6 +1192,8 @@ func apply_resize(current: RoomInstance, target: RoomInstance, spent_delta: int,
 	if not limit.is_ok():
 		return limit
 	_replace(existing, target.copy())
+	if pairs != null:
+		_close = (pairs as Dictionary[Vector2i, Vector2i]).duplicate()
 	balance += delta
 	total_spent += spent_delta
 	total_refunded += refunded_delta
@@ -991,6 +1301,8 @@ func _replace(old_room: RoomInstance, new_room: RoomInstance) -> void:
 
 
 func _after_mutation(money: bool) -> void:
+	if not _close.is_empty():
+		_normalise_close()
 	revision += 1
 	if money:
 		money_changed.emit(balance)
@@ -1034,9 +1346,27 @@ func verify_integrity() -> PackedStringArray:
 	for c: Vector2i in _shaft_cells:
 		if _cells.has(c):
 			var base: RoomInstance = _rooms.get(_cells[c], null)
-			if base == null or base.type_id != LOBBY_TYPE:
-				problems.append("A lift shaft shares a cell with something other than a lobby.")
+			if base == null or not rules.get_type(base.type_id).shaft_may_pass:
+				problems.append("A lift shaft shares a cell with something a shaft may not pass.")
 				break
+	for r: RoomInstance in _rooms.values():
+		if rules.get_type(r.type_id) != null and rules.get_type(r.type_id).is_lift() and not _too_close(r, -1, _close).is_empty():
+			problems.append("Lift shaft %d is closer than %d bays to another without a recorded exception." % [r.id, rules.lift_min_gap_bays])
+			break
+	for k: Vector2i in _close:
+		var a: RoomInstance = _rooms.get(k.x, null)
+		var b: RoomInstance = _rooms.get(k.y, null)
+		if a == null or b == null or k.x >= k.y:
+			problems.append("A lift spacing exception names a missing shaft.")
+			break
+		var shared := shared_floors(a, b)
+		var clear := clear_bays(a, b)
+		if shared.x > shared.y or clear < 0 or clear >= rules.lift_min_gap_bays or _close[k] != shared:
+			problems.append("A lift spacing exception does not match the layout.")
+			break
+	var space := _floor_space_check({}, [] as Array[RoomInstance], true)
+	if not space.is_ok():
+		problems.append("A room has no floor space: %s" % space.message)
 	var entrances := _entrance_check({}, [] as Array[RoomInstance])
 	if not entrances.is_ok():
 		problems.append("A lobby has no entrance: %s" % entrances.message)

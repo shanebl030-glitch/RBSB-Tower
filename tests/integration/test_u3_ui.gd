@@ -156,6 +156,10 @@ func _group_rect(first_bay: int, end_bay: int) -> Rect2:
 ## two-lobby pair at 45-50 / 52-57 with a shaft over bays 50-52 bridging them across empty bay 51.
 func _u3_tower() -> Dictionary:
 	await _tower()
+	# U4: the inner shaft stands 1 bay from the main lift and the bridge 2 bays from a later shaft:
+	# layouts only older versions allowed (grandfathered). A 0-bay gap stands in for them here so
+	# the U3 behaviour on such towers stays tested; the 3-bay rule has its own U4 tests.
+	game.rules.lift_min_gap_bays = 0
 	var inner := game.build_at("lift", 24, -1, 2)
 	check(inner.is_ok(), "inner shaft: %s" % inner.message)
 	check(game.build_at("lobby", 45, 0).is_ok() and game.build_at("lobby", 52, 0).is_ok(), "two free lobbies")
@@ -504,15 +508,16 @@ func test_a_refused_placement_names_and_outlines_every_structure_in_the_way() ->
 	var office := game.state.base_at(26, 1)
 	var main_lift := game.state.shaft_at(28, 1)
 	game.set_tool("lift")
-	# Bays 26-28 on floor 1: an office (base layer) and the main lift (shaft layer).
+	# Bays 26-28 on floor 1: an office (base layer) and the main lift (shaft layer). Since U4 a
+	# shaft may pass the office, so only the lift is in the way.
 	game._update_hover(_place_screen(26, 3, 1))
 	check(not game.view.preview.target_valid(), "refused")
 	var rects := game.view.preview.blocker_rects()
-	check(rects.has(_rect_of(office)), "the office is outlined: %s" % [rects])
-	check(rects.has(_rect_of(main_lift)), "the lift shaft is outlined too: %s" % [rects])
-	check(game.hud.cursor_tip_text().contains("Office Suite"), "the tip names the office: %s" % game.hud.cursor_tip_text())
-	check(game.hud.cursor_tip_text().contains("In the way: Lift Shaft (floors G–6), Office Suite (floor 1), Office Suite (floor 2)"),
-			"and lists everything outlined: %s" % game.hud.cursor_tip_text())
+	check(not rects.has(_rect_of(office)), "the office is not outlined (U4): %s" % [rects])
+	check(rects.has(_rect_of(main_lift)), "the lift shaft is outlined: %s" % [rects])
+	check(not game.hud.cursor_tip_text().contains("Office Suite"), "the office is not named: %s" % game.hud.cursor_tip_text())
+	check(game.hud.cursor_tip_text().contains("Space is occupied by Lift Shaft"),
+			"and the tip names the one structure outlined: %s" % game.hud.cursor_tip_text())
 	# Stairs cannot stand in a lobby (D5): the lobby is the blocker.
 	game.set_tool("stairs")
 	game._update_hover(_place_screen(46, 2, 0))
@@ -525,15 +530,18 @@ func test_a_refused_placement_names_and_outlines_every_structure_in_the_way() ->
 	check(game.view.preview.blocker_rects().is_empty(), "a valid placement has no blockers")
 
 
-func test_a_shaft_in_a_lobby_extended_into_an_office_names_and_outlines_it() -> void:
-	# Regression guard (U2 path) for a shaft standing in a lobby.
+func test_a_shaft_in_a_lobby_extends_up_through_an_office_since_u4() -> void:
+	# Regression guard (U2 path) for a shaft standing in a lobby. Before U4 the office on floor 1
+	# stopped it; now the shaft passes through and the office is unchanged.
 	var t := await _u3_tower()
 	var inner: RoomInstance = t["inner"]
-	var plan := ShaftResizePlan.make(game.state, inner.id, ShaftResizePlan.End.TOP, 1)
-	check(not plan.changed, "the office on floor 1 stops it")
 	var office := game.state.base_at(24, 1)
-	check_eq(plan.blocker_id, office.id, "the office is the blocker")
-	check(plan.reason.contains("Office Suite"), "and is named: %s" % plan.reason)
+	var office_before := office.copy()
+	var plan := ShaftResizePlan.make(game.state, inner.id, ShaftResizePlan.End.TOP, 1)
+	check(plan.changed and plan.blocker_id == -1, "the office no longer stops it: %s" % plan.reason)
+	check(game.history.resize(game.state, inner.id, plan.bottom, plan.height).is_ok(), "the extension commits")
+	check(game.state.base_at(24, 1).equals(office_before), "the office is exactly as it was")
+	check(game.state.verify_integrity().is_empty(), "and the tower is valid")
 
 
 func test_select_hover_on_a_shared_cell_says_the_shaft_is_inside_the_lobby_12_5() -> void:
