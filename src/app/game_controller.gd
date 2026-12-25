@@ -91,6 +91,18 @@ func _ready() -> void:
 		print(SystemReport.build())
 		get_tree().quit.call_deferred()
 		return
+	# `-- --save-info=FILE [--save-info=FILE ...]`: describe save files (read only) and quit. Used
+	# by the package's save scripts, which run it with a throwaway data folder.
+	var infos: PackedStringArray = []
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--save-info="):
+			infos.append(a.trim_prefix("--save-info="))
+	if not infos.is_empty():
+		var info_rules := GameRules.load_default()
+		for f: String in infos:
+			print(SaveSummary.describe(f, info_rules))
+		get_tree().quit.call_deferred()
+		return
 	var qa := QaDriver.requested_scenario()
 	if qa != "":
 		# Each QA process gets its own folders so parallel runs never share files.

@@ -154,8 +154,23 @@ jobs:
           mkdir -p /tmp/owner-home/.local/share/RBSB-Tower/saves
           echo synthetic > /tmp/owner-home/.local/share/RBSB-Tower/saves/slot_1.rbsbsave
           HOME=/tmp/owner-home ./backup-my-saves.sh
-          HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh
+          HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --yes
           cmp /tmp/owner-home/.local/share/RBSB-Tower/saves/slot_1.rbsbsave test-profile/RBSB-Tower/saves/slot_1.rbsbsave
+          rm -rf test-profile
+          # The owner's case: the current tower is in an OLD build's test profile (a real v0.1.0
+          # save, described by this game), a stale one in the normal profile. Nothing is guessed.
+          OLD=/tmp/owner-home/Games/old-build
+          mkdir -p "$OLD/test-profile/RBSB-Tower/saves"
+          cp "$GITHUB_WORKSPACE/tests/fixtures/save_schema1_v0.1.0.json" "$OLD/test-profile/RBSB-Tower/saves/slot_1.rbsbsave"
+          HOME=/tmp/owner-home ./find-my-saves.sh | tee /tmp/find.txt
+          grep -q "slot_1.rbsbsave: OK - Day" /tmp/find.txt
+          grep -q "slot_1.rbsbsave: NOT READABLE" /tmp/find.txt
+          ! HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --yes
+          test ! -e test-profile/RBSB-Tower/saves
+          HOME=/tmp/owner-home ./backup-my-saves.sh --from "$OLD" | tee /tmp/backup.txt
+          grep -q "test profile of $OLD" /tmp/backup.txt
+          HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --from "$OLD" --yes
+          cmp "$OLD/test-profile/RBSB-Tower/saves/slot_1.rbsbsave" test-profile/RBSB-Tower/saves/slot_1.rbsbsave
           rm -rf test-profile
           python3 "$GITHUB_WORKSPACE/tools/asset_inventory_check.py" --root "$GITHUB_WORKSPACE" --package .
 

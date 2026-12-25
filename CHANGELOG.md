@@ -31,6 +31,35 @@ released, and these entries describe work in progress.
 - **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
   (U4d).
 
+### Upgrading from a build played with its test profile (James 8061732211, owner 8061782515)
+- **Found in review:** the backup and copy scripts only looked in the normal profile
+  (~/.local/share/RBSB-Tower). A tower played with an older build's `./play-test-profile.sh`
+  lives in that build's `test-profile/` instead, so the scripts could back up and copy a stale
+  tower without saying so. Fixed, with a regression that failed on the old scripts.
+- `find-my-saves.sh` (new; reads only): every place holding saves, newest first, each slot
+  with its game day and time, balance, rooms, people, format and when saved (read by the game
+  itself with a throwaway data folder, `-- --save-info=FILE`), and what each RBSB-Tower shortcut
+  or menu entry starts and which saves it opens.
+- `backup-my-saves.sh --from <folder>` and `copy-saves-to-test-profile.sh --from <folder>`: say
+  where the tower is (a build folder, its test-profile, or a saves folder). With saves in more
+  than one place and no `--from`, both refuse and list the places. Copying shows each slot and
+  asks for confirmation (`--yes` for scripts). The backup's name and MANIFEST record where it
+  came from and where to restore it.
+- `install-desktop-entry.sh --test-profile`: the menu entry starts `play-test-profile.sh`, so it
+  opens the same tower as a shortcut to that script; the installer says which saves an entry
+  opens.
+- TEST-NOTES rewritten for this path: find, back up and copy from the old build's test profile,
+  confirm day and balance before launch, keep the old build and shortcut, switch in the same
+  kind of place, restore into the folder the MANIFEST names.
+- Tests: `test_save_scripts.sh` (56 checks: the owner's layout with a stale normal profile,
+  refusals, `--from` forms, every file unchanged, shortcut report, throwaway data folder),
+  `test_desktop_entry.sh` (`--test-profile`), `test_save_summary` (3), CI smoke with a real
+  v0.1.0 save in an old build's test profile.
+- **Demolishing stairs under a rider (regression added):** `test_u4d_flight_live` now demolishes
+  a flight while someone riding the lift plans to walk to it, with and without another flight.
+  Both fail with the U4d rider fix disabled ("route walks where there is no floor"; the save is
+  refused) and pass with it, so the earlier "inferred" coverage is now tested.
+
 ### About & Credits (owner-approved, Issue #4; UI only)
 - **About & Credits** replaces About in the main and pause menus: "RBSB — Respect Between Solid
   Brothers", the motto *Quality. Honesty. Integrity.*, and the credits, with roles exactly as

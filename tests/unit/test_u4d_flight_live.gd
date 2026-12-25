@@ -229,3 +229,87 @@ func test_a_rider_heading_for_the_moved_flight_replans_and_the_save_loads() -> v
 
 func sim_morning() -> int:
 	return TowerSim.new(TowerState.new(rules)).day_start(1) + 7 * 3600 + 30 * 60
+
+
+## Finds someone riding the lift whose remaining route takes the given flight (-1 if nobody does
+## within 4 hours), at a moment when nobody is on or crossing it.
+func _rider_planning(flight_id: int) -> int:
+	for i in 4 * 3600:
+		if sim.people_on_flight(flight_id) == 0:
+			for p: Person in sim.people.values():
+				if p.state != Person.State.RIDING:
+					continue
+				for k in range(p.leg_index + 1, p.legs.size()):
+					if p.legs[k].kind == TransportNetwork.LegKind.STAIRS and p.legs[k].link_id == flight_id:
+						return p.id
+		sim.tick()
+	return -1
+
+
+## The same stale route, from DEMOLISHING the flight rather than moving it (James 8061732211 asked
+## for this directly; U4d had only inferred it). With a second flight to use, the rider re-plans
+## to it when they get off: every route fits, a save made then loads, nobody gives up.
+func test_a_rider_heading_for_a_demolished_flight_replans_and_the_save_loads() -> void:
+	for b in range(0, 42, 6):
+		_b("lobby", b, 0)
+	for f in [1, 2]:
+		for b in range(4, 36, 8):
+			_b("office", b, f)
+	_b("lift", 9, 0, 2)
+	var flight := _b("stairs", 36, 1)
+	var other := _b("stairs", 2, 1)
+	history.clear()
+	sim = TowerSim.new(state)
+	sim.stage_full_occupancy()
+	sim.run(sim_morning() - sim.now())
+	var found := _rider_planning(flight.id)
+	check(found >= 0, "someone rides up planning to take the flight at bay 36")
+	if found < 0:
+		return
+	check(history.demolish(state, flight.id).is_ok(), "demolished while they ride")
+	sim.ensure_synced()
+	var problems := sim.verify()
+	check(problems.is_empty(), "every route fits the tower after the demolition: %s" % problems)
+	var loaded := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
+	check(loaded.ok, "a save made now loads: %s" % loaded.error)
+	var abandoned := sim.book.abandoned
+	var used_other := false
+	for i in 1800:
+		sim.tick()
+		var p := sim.verify()
+		if not p.is_empty():
+			check(false, "tick %d: %s" % [i, p])
+			break
+		var rider: Person = sim.people.get(found)
+		if rider != null and rider.state == Person.State.ON_STAIRS and rider.current_leg().link_id == other.id:
+			used_other = true
+	check_eq(sim.book.abandoned, abandoned, "nobody gave up")
+	check(used_other, "the rider took the other flight instead")
+	check(SaveCodec.decode(SaveCodec.encode(state, 2, sim), rules).ok, "a save made later loads too")
+
+
+## With no other way up, demolishing the only flight still leaves a consistent tower: routes are
+## re-planned or dropped, every tick verifies and saves made then load. (People who can no longer
+## reach floor 2 may give up: that is the game's ordinary rule for an unreachable room.)
+func test_demolishing_the_only_flight_under_a_rider_never_breaks_routes_or_saves() -> void:
+	var flight := _tower(sim_morning())
+	var found := _rider_planning(flight.id)
+	check(found >= 0, "someone rides up planning to take the only flight")
+	if found < 0:
+		return
+	check(history.demolish(state, flight.id).is_ok(), "demolished while they ride")
+	sim.ensure_synced()
+	check(sim.verify().is_empty(), "every route fits: %s" % sim.verify())
+	check(SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules).ok, "a save made now loads")
+	for i in 1800:
+		sim.tick()
+		var p := sim.verify()
+		if not p.is_empty():
+			check(false, "tick %d: %s" % [i, p])
+			break
+	check(SaveCodec.decode(SaveCodec.encode(state, 2, sim), rules).ok, "a save made later loads")
+	check(history.undo(state).is_ok(), "undo puts the flight back")
+	sim.ensure_synced()
+	for i in 600:
+		sim.tick()
+	check(sim.verify().is_empty(), "and the tower runs on cleanly: %s" % sim.verify())

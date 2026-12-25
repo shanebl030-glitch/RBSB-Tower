@@ -6,8 +6,15 @@
 # extracted game folder; if you move the folder later, run it again.
 #
 # Usage:
-#   ./install-desktop-entry.sh            add or update the menu entry for this folder
-#   ./install-desktop-entry.sh --remove   remove the menu entry (the game and saves stay)
+#   ./install-desktop-entry.sh                 add or update the menu entry for this folder; it
+#                                              starts the game with your NORMAL profile
+#                                              (~/.local/share/RBSB-Tower)
+#   ./install-desktop-entry.sh --test-profile  the same, but the entry starts ./play-test-profile.sh,
+#                                              so it opens THIS folder's test-profile saves (use
+#                                              this if you play a beta from its test profile)
+#   ./install-desktop-entry.sh --remove        remove the menu entry (the game and saves stay)
+# There is one RBSB-Tower menu entry; running this again from any folder repoints it there.
+# It never touches shortcuts you made yourself (e.g. on the desktop).
 #
 # Writes $XDG_DATA_HOME/applications/rbsb-tower.desktop (default ~/.local/share/applications)
 # and copies the icon to $XDG_DATA_HOME/icons/hicolor/scalable/apps/rbsb-tower.svg.
@@ -43,7 +50,12 @@ if [[ "${1:-}" == "--remove" ]]; then
   [[ $removed == 1 ]] && echo "Removed the RBSB-Tower menu entry." || echo "No RBSB-Tower menu entry was installed."
   exit 0
 fi
-[[ -n "${1:-}" ]] && { echo "usage: $0 [--remove]" >&2; exit 1; }
+TEST_PROFILE=0
+case "${1:-}" in
+  "") ;;
+  --test-profile) TEST_PROFILE=1 ;;
+  *) echo "usage: $0 [--test-profile | --remove]" >&2; exit 1 ;;
+esac
 
 GAME_DIR="$(pwd -P)"
 BIN="$GAME_DIR/RBSB-Tower.x86_64"
@@ -55,6 +67,14 @@ if [[ -f "$ENTRY" ]] && ! grep -qx "$MARK" "$ENTRY"; then
   exit 1
 fi
 [[ -x "$BIN" ]] || chmod +x "$BIN"
+RUN="$BIN"
+NAME="RBSB-Tower"
+if [[ $TEST_PROFILE == 1 ]]; then
+  RUN="$GAME_DIR/play-test-profile.sh"
+  NAME="RBSB-Tower (test profile)"
+  [[ -f "$RUN" ]] || { echo "error: play-test-profile.sh is missing from $GAME_DIR" >&2; exit 1; }
+  [[ -x "$RUN" ]] || chmod +x "$RUN"
+fi
 
 # Desktop Entry Specification: an Exec argument is quoted, with \ " ` $ escaped inside the quotes
 # (and every \ doubled once more because the value is itself a string). Path is a plain string.
@@ -84,10 +104,10 @@ cat > "$tmp" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Version=1.5
-Name=RBSB-Tower
+Name=$NAME
 GenericName=Tower Building Game
 Comment=Build and run a living tower (offline, no account). Created By Shane BlackbuRn
-Exec=$(exec_quote "$BIN")
+Exec=$(exec_quote "$RUN")
 Path=$(string_escape "$GAME_DIR")
 Icon=rbsb-tower
 Terminal=false
@@ -102,5 +122,10 @@ trap - EXIT
 refresh
 echo "Added RBSB-Tower to the application menu (Games)."
 echo "  Entry: $ENTRY"
-echo "  Runs:  $BIN"
+echo "  Runs:  $RUN"
+if [[ $TEST_PROFILE == 1 ]]; then
+  echo "  Saves: this folder's test-profile ($GAME_DIR/test-profile/RBSB-Tower)"
+else
+  echo "  Saves: your normal profile (${XDG_DATA_HOME:-$HOME/.local/share}/RBSB-Tower)"
+fi
 echo "If you move or delete this folder, run ./install-desktop-entry.sh --remove (or run it again from the new folder)."

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Regression test for tools/package/backup-my-saves.sh and copy-saves-to-test-profile.sh, in
-# throwaway home folders with synthetic save files (never anyone's real saves).
+# Regression test for tools/package/backup-my-saves.sh, copy-saves-to-test-profile.sh and
+# find-my-saves.sh, in throwaway home folders with synthetic save files (never anyone's real
+# saves). Includes the owner's real situation (James 8061732211): the current tower lives in the
+# OLD build's test profile while an older, stale tower sits in the normal profile.
 # Checks: the real save folder is never changed (every file's SHA-256 and the file list before
 # and after), the backup holds every file byte for byte and can be restored, nothing is
 # overwritten, awkward folder names work, and the refusals are clean.
@@ -10,6 +12,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BACKUP="$ROOT/tools/package/backup-my-saves.sh"
 COPY="$ROOT/tools/package/copy-saves-to-test-profile.sh"
+FIND="$ROOT/tools/package/find-my-saves.sh"
+LIB="$ROOT/tools/package/save-locations.sh"
 WORK="$(mktemp -d)"
 trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 failures=0
@@ -28,9 +32,12 @@ make_saves() { # make_saves <data dir>
   printf 'log line\n' > "$d/logs/godot.log"
 }
 
-pkg() { # pkg <dir>: a fake extracted package folder holding the two scripts
-  mkdir -p "$1"
+pkg() { # pkg <dir>: a fake extracted package folder holding the scripts (no game: the scripts
+  mkdir -p "$1" # then describe saves by file date, which is what they do if the game cannot run)
   install -m 0755 "$BACKUP" "$COPY" "$1/"
+  [[ -f "$FIND" ]] && install -m 0755 "$FIND" "$1/"
+  [[ -f "$LIB" ]] && install -m 0644 "$LIB" "$1/"
+  return 0
 }
 
 echo "backup-my-saves.sh"
@@ -77,7 +84,7 @@ out="$(cd "$P" && HOME="$RO" XDG_DATA_HOME= TMPDIR="$T1" ./backup-my-saves.sh 2>
 [[ $code == 0 ]] && ok "works on a read-only save folder (reads only)" || bad "read-only source ($code): $out"
 [[ -z "$(ls -A "$T1")" ]] && ok "leaves no temporary files behind" || bad "temporary files left: $(ls -A "$T1")"
 P3="$WORK/pkg three"; pkg "$P3"
-out="$(cd "$P3" && HOME="$RO" XDG_DATA_HOME= TMPDIR="$T1" ./copy-saves-to-test-profile.sh 2>&1)"; code=$?
+out="$(cd "$P3" && HOME="$RO" XDG_DATA_HOME= TMPDIR="$T1" ./copy-saves-to-test-profile.sh --yes 2>&1)"; code=$?
 [[ $code == 0 ]] && ok "copies from a read-only save folder" || bad "read-only copy ($code): $out"
 unwritable="$(find "$P3/test-profile/RBSB-Tower/saves" ! -perm -u+w 2>/dev/null | head -1)"
 [[ -z "$unwritable" ]] && ok "the test-profile copies are writable, so the game can save there" || bad "read-only copy in the test profile: $unwritable"
@@ -89,24 +96,117 @@ H2="$WORK/home two"; mkdir -p "$H2"; make_saves "$H2/.local/share"
 before="$(tree_hash "$H2/.local/share/RBSB-Tower/saves")"
 P2="$WORK/pkg two"; pkg "$P2"
 out="$(cd "$P2" && HOME="$H2" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh 2>&1)"; code=$?
+[[ $code == 1 && ! -e "$P2/test-profile/RBSB-Tower/saves" ]] && echo "$out" | grep -q -- "--yes" \
+  && ok "with nobody to answer, it shows the tower and copies nothing until --yes" || bad "copied without confirmation ($code): $out"
+echo "$out" | grep -q "slot_1.rbsbsave" && ok "it lists the slots before asking" || bad "no slot list: $out"
+out="$(cd "$P2" && HOME="$H2" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --yes 2>&1)"; code=$?
 [[ $code == 0 ]] && ok "copy succeeds" || bad "copy failed ($code): $out"
 [[ "$(tree_hash "$H2/.local/share/RBSB-Tower/saves")" == "$before" ]] && ok "the real saves are unchanged" || bad "real saves changed"
 [[ "$(tree_hash "$P2/test-profile/RBSB-Tower/saves")" == "$before" ]] && ok "the test profile holds an exact copy" || bad "copy differs"
 [[ ! -e "$P2/test-profile/RBSB-Tower/settings.cfg" ]] && ok "only saves are copied (test settings stay separate)" || bad "copied settings too"
 printf 'changed in test\n' > "$P2/test-profile/RBSB-Tower/saves/slot_1.rbsbsave"
-out="$(cd "$P2" && HOME="$H2" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh 2>&1)"; code=$?
+out="$(cd "$P2" && HOME="$H2" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --yes 2>&1)"; code=$?
 [[ $code == 1 ]] && echo "$out" | grep -q "already has saves" && ok "refuses to overwrite test saves" || bad "overwrite refusal ($code): $out"
 grep -q "changed in test" "$P2/test-profile/RBSB-Tower/saves/slot_1.rbsbsave" && ok "and leaves them alone" || bad "test save overwritten"
-out="$(cd "$P2" && HOME="$H2" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --replace 2>&1)"; code=$?
+out="$(cd "$P2" && HOME="$H2" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --replace --yes 2>&1)"; code=$?
 [[ $code == 0 && "$(tree_hash "$P2/test-profile/RBSB-Tower/saves")" == "$before" ]] && ok "--replace copies afresh" || bad "--replace ($code): $out"
 shopt -s nullglob
 old=("$P2"/test-profile/RBSB-Tower/saves-replaced-*)
 [[ ${#old[@]} == 1 ]] && grep -rq "changed in test" "${old[0]}" && ok "the replaced test saves are kept aside" || bad "replaced test saves not kept"
 [[ "$(tree_hash "$H2/.local/share/RBSB-Tower/saves")" == "$before" ]] && ok "the real saves are still unchanged" || bad "real saves changed after --replace"
-out="$(cd "$P2" && HOME="$E" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh 2>&1)"; code=$?
-[[ $code == 1 ]] && echo "$out" | grep -q "No saves" && ok "no saves: refuses with a reason" || bad "empty copy ($code): $out"
+out="$(cd "$P2" && HOME="$E" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --yes 2>&1)"; code=$?
+[[ $code == 1 ]] && echo "$out" | grep -q "No RBSB-Tower saves" && ok "no saves: refuses with a reason" || bad "empty copy ($code): $out"
 out="$(cd "$P2" && ./copy-saves-to-test-profile.sh --bogus 2>&1)"; code=$?
 [[ $code == 1 ]] && ok "unknown option refused" || bad "bad option accepted"
+
+echo "owner upgrade: current tower in the OLD build's test profile, stale tower in the normal profile"
+# The owner starts the old beta with ./play-test-profile.sh, so the tower he plays is in
+# <old build>/test-profile; an earlier, stale tower is in ~/.local/share. Neither may be guessed.
+OH="$WORK/owner home"; mkdir -p "$OH"
+make_saves "$OH/.local/share"
+printf 'STALE tower from an early build\n' > "$OH/.local/share/RBSB-Tower/saves/slot_1.rbsbsave"
+touch -d '2026-12-01 10:00' "$OH"/.local/share/RBSB-Tower/saves/*
+OLD="$OH/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-candidate-b393040-linux-x86_64"
+NEW="$OH/Games/RBSB-Tower-builds/RBSB-Tower-0.2.0-dev-u4-beta-candidate-5a104d5c9cac-linux-x86_64"
+pkg "$OLD"; pkg "$NEW"
+make_saves "$OLD/test-profile"
+printf 'CURRENT tower, day 41\n' > "$OLD/test-profile/RBSB-Tower/saves/slot_1.rbsbsave"
+touch -d '2026-12-24 21:00' "$OLD"/test-profile/RBSB-Tower/saves/*
+normal_before="$(tree_hash "$OH/.local/share/RBSB-Tower")"
+old_before="$(tree_hash "$OLD/test-profile/RBSB-Tower")"
+old_saves="$(tree_hash "$OLD/test-profile/RBSB-Tower/saves")"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./backup-my-saves.sh 2>&1)"; code=$?
+[[ $code == 1 && ! -e "$OH/RBSB-Tower-backups" ]] && ok "backup without --from refuses to guess between the two and makes nothing" \
+  || bad "backup guessed ($code): $out"
+echo "$out" | grep -q "test profile of $OLD" && echo "$out" | grep -q "normal profile" \
+  && ok "and lists both places" || bad "places not listed: $out"
+[[ "$(echo "$out" | grep -n "test profile of\|normal profile" | head -1)" == *"test profile of"* ]] \
+  && ok "newest first (the old build's test profile)" || bad "order: $out"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./find-my-saves.sh 2>&1)"; code=$?
+[[ $code == 0 ]] && echo "$out" | grep -q "$OLD/test-profile/RBSB-Tower/saves" && echo "$out" | grep -q "$OH/.local/share/RBSB-Tower/saves" \
+  && ok "find-my-saves.sh lists both places" || bad "find-my-saves ($code): $out"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./backup-my-saves.sh --from "$OLD" 2>&1)"; code=$?
+arch=("$OH"/RBSB-Tower-backups/RBSB-Tower-saves-*.tar.gz)
+[[ $code == 0 && ${#arch[@]} == 1 ]] && ok "backup --from <old build folder> succeeds" || bad "backup --from ($code): $out"
+if [[ ${#arch[@]} == 1 ]]; then
+  R="$WORK/owner-restore"; mkdir -p "$R"; tar -xzf "${arch[0]}" -C "$R"
+  [[ "$(tree_hash "$R/RBSB-Tower")" == "$old_before" ]] && ok "the backup holds the CURRENT tower (old build's test profile), byte for byte" \
+    || bad "the backup is not the old build's test profile"
+  grep -q "CURRENT tower" "$R/RBSB-Tower/saves/slot_1.rbsbsave" && ok "not the stale normal-profile tower" || bad "backed up the stale tower"
+  grep -q "From: $OLD/test-profile/RBSB-Tower (test profile of $OLD)" "${arch[0]%.tar.gz}.MANIFEST.txt" \
+    && grep -q "Restore into: $OLD/test-profile" "${arch[0]%.tar.gz}.MANIFEST.txt" \
+    && ok "the manifest says where it came from and where to restore it" || bad "manifest: $(head -5 "${arch[0]%.tar.gz}.MANIFEST.txt")"
+  [[ "${arch[0]}" == *test-profile-of-RBSB-Tower-0.2.0-dev-candidate-b393040* ]] && ok "the archive name says which build it came from" || bad "archive name ${arch[0]}"
+fi
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --yes 2>&1)"; code=$?
+[[ $code == 1 && ! -e "$NEW/test-profile/RBSB-Tower/saves" ]] && ok "copy without --from refuses to guess and copies nothing" || bad "copy guessed ($code): $out"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --from "$OLD" 2>&1)"; code=$?
+[[ $code == 1 && ! -e "$NEW/test-profile/RBSB-Tower/saves" ]] && echo "$out" | grep -q "test profile of $OLD" \
+  && ok "copy --from shows the old build's tower and waits for confirmation" || bad "copy --from unconfirmed ($code): $out"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --from "$OLD" --yes 2>&1)"; code=$?
+[[ $code == 0 && "$(tree_hash "$NEW/test-profile/RBSB-Tower/saves")" == "$old_saves" ]] \
+  && ok "copy --from <old build folder> --yes copies the CURRENT tower exactly" || bad "copy --from --yes ($code): $out"
+for form in "$OLD/test-profile" "$OLD/test-profile/RBSB-Tower" "$OLD/test-profile/RBSB-Tower/saves"; do
+  N2="$WORK/new-$RANDOM"; pkg "$N2"
+  out="$(cd "$N2" && HOME="$OH" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --from "$form" --yes 2>&1)"; code=$?
+  [[ $code == 0 && "$(tree_hash "$N2/test-profile/RBSB-Tower/saves")" == "$old_saves" ]] \
+    && ok "--from also accepts ${form#"$OLD"/}" || bad "--from $form ($code): $out"
+done
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --from "$NEW" --yes 2>&1)"; code=$?
+[[ $code == 1 ]] && ok "refuses to copy a build's test profile onto itself" || bad "self copy ($code): $out"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./copy-saves-to-test-profile.sh --from "$WORK/no such folder" --yes 2>&1)"; code=$?
+[[ $code == 1 ]] && ok "refuses a folder that does not exist" || bad "missing --from ($code): $out"
+[[ "$(tree_hash "$OLD/test-profile/RBSB-Tower")" == "$old_before" ]] && ok "the old build's test profile is unchanged (every file)" || bad "OLD test profile changed"
+[[ "$(tree_hash "$OH/.local/share/RBSB-Tower")" == "$normal_before" ]] && ok "the normal profile is unchanged (every file)" || bad "normal profile changed"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./find-my-saves.sh 2>&1)"
+echo "$out" | grep -q "test profile of $NEW (THIS build)" && ok "find-my-saves.sh marks this build's own copy" || bad "THIS build not marked: $out"
+# What the owner's shortcuts start (read only): a hand-made desktop launcher for the old build's
+# play-test-profile.sh, and a menu entry that starts a game directly (normal profile).
+mkdir -p "$OH/Desktop" "$OH/.local/share/applications"
+printf '[Desktop Entry]\nType=Application\nName=RBSB Tower beta\nExec="%s/play-test-profile.sh"\n' "$OLD" > "$OH/Desktop/rbsb-beta.desktop"
+printf '[Desktop Entry]\nType=Application\nName=RBSB-Tower\nExec="%s/RBSB-Tower.x86_64"\nX-RBSB-Tower-Entry=1\n' "$OLD" > "$OH/.local/share/applications/rbsb-tower.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Other game\nExec=/usr/games/other\n' > "$OH/Desktop/other.desktop"
+launch_before="$(tree_hash "$OH/Desktop")$(tree_hash "$OH/.local/share/applications")"
+out="$(cd "$NEW" && HOME="$OH" XDG_DATA_HOME= ./find-my-saves.sh 2>&1)"
+echo "$out" | grep -A2 "rbsb-beta.desktop" | grep -q "test profile of $OLD" \
+  && ok "find-my-saves.sh shows the desktop shortcut opens the old build's test profile" || bad "shortcut report: $out"
+echo "$out" | grep -A2 "applications/rbsb-tower.desktop" | grep -q "normal profile" \
+  && ok "and that the menu entry opens the normal profile" || bad "menu entry report: $out"
+! echo "$out" | grep -q "other.desktop" && ok "other programs' shortcuts are not listed" || bad "listed another program's shortcut"
+[[ "$(tree_hash "$OH/Desktop")$(tree_hash "$OH/.local/share/applications")" == "$launch_before" ]] \
+  && ok "shortcuts and menu entries are only read" || bad "a shortcut changed"
+# The scripts describe saves with this build's game; it must run with a throwaway data folder.
+FG="$WORK/fake game"; pkg "$FG"
+cat > "$FG/RBSB-Tower.x86_64" <<'GAME'
+#!/usr/bin/env bash
+echo "$XDG_DATA_HOME" > "$(dirname "$0")/seen-data-home"
+for a in "$@"; do case "$a" in --save-info=*) f="${a#--save-info=}"; echo "$(basename "$f"): OK - Day 41 · 09:30, \$9,876,543, 77 rooms"; esac; done
+GAME
+chmod +x "$FG/RBSB-Tower.x86_64"
+out="$(cd "$FG" && HOME="$OH" XDG_DATA_HOME= ./find-my-saves.sh 2>&1)"
+echo "$out" | grep -q 'slot_1.rbsbsave: OK - Day 41 · 09:30, \$9,876,543, 77 rooms' && ok "slots are described by the game (day, time, balance, rooms)" || bad "game description missing: $out"
+seen="$(cat "$FG/seen-data-home" 2>/dev/null)"
+[[ -n "$seen" && "$seen" != "$OH"* && ! -e "$seen" ]] && ok "the game ran with a throwaway data folder, since removed" || bad "game ran with data home '$seen'"
 
 echo
 if [[ $failures == 0 ]]; then echo "save scripts: all checks passed"; exit 0; fi

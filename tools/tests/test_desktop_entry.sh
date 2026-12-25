@@ -44,6 +44,7 @@ PY
 make_game() { # make_game <dir>
   mkdir -p "$1"
   cp "$SCRIPT" "$1/install-desktop-entry.sh"
+  printf '#!/bin/sh\n' > "$1/play-test-profile.sh"; chmod +x "$1/play-test-profile.sh"
   printf '#!/bin/sh\n' > "$1/RBSB-Tower.x86_64"
   : > "$1/RBSB-Tower.pck"
   cp "$ROOT/packaging/rbsb-tower.svg" "$1/rbsb-tower.svg"
@@ -88,6 +89,30 @@ mkdir -p "$WORK/g3"; cp "$SCRIPT" "$WORK/g3/"
 "$WORK/g3/install-desktop-entry.sh" >/dev/null 2>&1 && bad "installed without the game" || ok "refuses when the game is not in the folder"
 [[ ! -e "$XDG_DATA_HOME/applications/rbsb-tower.desktop" ]] && ok "nothing written on refusal" || bad "wrote an entry on refusal"
 out=$("$WORK/g3/install-desktop-entry.sh" --remove 2>&1) && ok "--remove with nothing installed is fine" || bad "--remove nothing: $out"
+
+# --test-profile: the entry starts ./play-test-profile.sh, so the menu opens the same tower as a
+# shortcut to that script (the owner plays the beta from its test profile; James 8061732211).
+for name in "RBSB-Tower" 'odd $HOME "quoted" back\slash 100%'; do
+  echo "== --test-profile, folder: $name"
+  export HOME="$WORK/home" XDG_DATA_HOME="$WORK/home/.local/share"
+  rm -rf "$HOME"; mkdir -p "$HOME"
+  game="$WORK/tp/$name"; make_game "$game"
+  entry="$XDG_DATA_HOME/applications/rbsb-tower.desktop"
+  out=$("$game/install-desktop-entry.sh" --test-profile 2>&1) && ok "installs with --test-profile" || bad "--test-profile: $out"
+  [[ "$(decode_exec "$entry")" == "$(cd "$game" && pwd -P)/play-test-profile.sh" ]] \
+    && ok "Exec runs this folder's play-test-profile.sh" || bad "Exec decodes to: $(decode_exec "$entry")"
+  grep -qx "Name=RBSB-Tower (test profile)" "$entry" && ok "the menu name says test profile" || bad "name: $(grep ^Name= "$entry")"
+  echo "$out" | grep -q "test-profile" && ok "says which saves it will open" || bad "no profile message: $out"
+  if command -v desktop-file-validate >/dev/null; then
+    desktop-file-validate "$entry" && ok "desktop-file-validate passes" || bad "desktop-file-validate"
+  fi
+  out=$("$game/install-desktop-entry.sh" 2>&1)
+  [[ "$(decode_exec "$entry")" == "$(cd "$game" && pwd -P)/RBSB-Tower.x86_64" ]] && echo "$out" | grep -q "normal profile" \
+    && ok "without the option it goes back to the game itself and says it opens the normal profile" || bad "plain re-run: $out"
+done
+rm "$WORK/tp/RBSB-Tower/play-test-profile.sh"
+out=$("$WORK/tp/RBSB-Tower/install-desktop-entry.sh" --test-profile 2>&1) && bad "--test-profile without the launcher" || ok "--test-profile refuses when play-test-profile.sh is missing"
+out=$("$WORK/tp/RBSB-Tower/install-desktop-entry.sh" --bogus 2>&1) && bad "accepted --bogus" || ok "unknown option refused"
 
 echo
 if [[ $failures -eq 0 ]]; then echo "DESKTOP ENTRY TEST PASS"; else echo "DESKTOP ENTRY TEST FAIL ($failures)"; exit 1; fi
