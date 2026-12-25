@@ -1,0 +1,15 @@
+P3.2 red on a076242 (tests + neutral scaffold)
+  FAIL  test_p32_lighting::test_bedtimes_and_wake_times_are_spread_per_person_within_the_windows
+  FAIL  test_p32_lighting::test_daylight_is_a_gradual_curve_with_dawn_and_dusk
+  PASS  test_p32_lighting::test_lighting_changes_no_behaviour_or_save (156 checks)
+  FAIL  test_p32_lighting::test_no_room_is_lit_or_animated_without_a_present_person_who_explains_it
+  FAIL  test_p32_lighting::test_office_lights_go_out_at_spread_times_as_the_last_worker_leaves
+  FAIL  test_p32_lighting::test_residents_asleep_at_night_awake_in_the_evening_and_morning
+  FAIL  test_p32_lighting::test_the_flat_inspector_says_how_many_residents_are_asleep
+RESULT: 1 passed, 6 failed, 0 skipped, 324474 checks, 16.0s
+  FAIL  test_p32_view::test_a_paused_game_holds_its_lighting_still
+  FAIL  test_p32_view::test_dark_rooms_are_dimmed_more_at_night_and_lit_or_public_rooms_are_not
+  FAIL  test_p32_view::test_every_room_draws_the_lighting_state_of_the_simulation_through_a_day
+  FAIL  test_p32_view::test_people_asleep_in_a_dark_flat_are_drawn_dimmed_with_it
+  FAIL  test_p32_view::test_the_sky_and_street_follow_the_time_of_day
+RESULT: 0 passed, 5 failed, 0 skipped, 226 checks, 12.1s
