@@ -36,6 +36,8 @@ var badge_total: int = 0
 ## in their rooms (closer zoom).
 var inside_badge_total: int = 0
 var drawn_in_rooms: int = 0
+## U4b: landing passage plates drawn this frame (one per landing in view).
+var drawn_passages: int = 0
 var drawn_ids: Array[int] = []
 ## Diagnostic overlay (QA/review aid, never on by default): per car id, floor, direction, doors,
 ## aboard/capacity, getting off and waiting; per person (close zoom) a small id > destination tag.
@@ -61,6 +63,7 @@ func _draw() -> void:
 	badge_total = 0
 	inside_badge_total = 0
 	drawn_in_rooms = 0
+	drawn_passages = 0
 	drawn_ids.clear()
 	_tags.clear()
 	if state == null:
@@ -71,8 +74,10 @@ func _draw() -> void:
 	if sim != null:
 		_paint_vacancy(rec, view)
 	_paint_lifts(rec, view, zoom >= DETAIL_ZOOM, zoom >= FAR_ZOOM, zoom)
+	_paint_passages(rec, view)
 	if sim != null and zoom >= FAR_ZOOM:
 		_paint_people(rec, view, zoom >= DETAIL_ZOOM)
+		_paint_queue_counts(rec, view, zoom)
 	if sim != null and zoom < DETAIL_ZOOM:
 		_paint_inside_badges(rec, view, zoom)
 	_mesh = rec.build()
@@ -214,6 +219,33 @@ func _paint_lifts(rec: ArtMesh, view: Rect2, detail: bool, people_shown: bool, z
 			_tags.append([rect.position + Vector2(cr.position.x, cr.position.y - 12.0), _car_tag(car)])
 
 
+## U4 §7: the foreground passage. At every landing a slim floor plate spans the shaft's full width
+## at floor level, drawn in front of the car (which sinks behind it between floors) and behind
+## the people, so anyone walking along the floor crosses the core in front of it on the plate.
+func passage_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for r: RoomInstance in state.rooms():
+		var t := state.rules.get_type(r.type_id)
+		if t == null or not t.is_lift():
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+		for k in r.height:
+			out.append(Rect2(rect.position.x, rect.position.y + (k + 1) * WorldGrid.FLOOR_H - WorldGrid.SLAB, rect.size.x, WorldGrid.SLAB))
+	return out
+
+
+func _paint_passages(rec: ArtMesh, view: Rect2) -> void:
+	for p: Rect2 in passage_rects():
+		if not view.intersects(p):
+			continue
+		Paint.vgrad(rec, p, Color("50565e"), Color("343a42"))
+		rec.draw_line(Vector2(p.position.x, p.position.y + 0.5), Vector2(p.end.x, p.position.y + 0.5), Color("8a929b"), 1.0)
+		# Nosing strips where the plate meets the room floor either side.
+		rec.draw_rect(Rect2(p.position.x, p.position.y, 3, p.size.y), Color("23282f"))
+		rec.draw_rect(Rect2(p.end.x - 3, p.position.y, 3, p.size.y), Color("23282f"))
+		drawn_passages += 1
+
+
 ## Below DETAIL_ZOOM (riders are simple shapes, or not drawn below FAR_ZOOM): an exact "×N"
 ## count on the car, sized to stay readable.
 func _paint_badge(rec: ArtMesh, centre: Vector2, n: int, zoom: float) -> void:
@@ -223,19 +255,23 @@ func _paint_badge(rec: ArtMesh, centre: Vector2, n: int, zoom: float) -> void:
 
 ## A readable count badge: "×N" with an amber border (riders in a car), or the bare number with a
 ## teal border (people inside a room; a sign before the digits read as an extra "1" when small).
-func _paint_count(rec: ArtMesh, centre: Vector2, n: int, zoom: float, cross_sign: bool) -> void:
+## `plus`: "+N" with a grey-blue border (people waiting beyond a queue's cap, U4 §7).
+func _paint_count(rec: ArtMesh, centre: Vector2, n: int, zoom: float, cross_sign: bool, plus: bool = false) -> void:
 	var h := 11.0 / maxf(zoom, 0.01) # digit height: about 11 screen pixels
 	var text := str(n)
-	var lead := h * 0.65 if cross_sign else 0.0
+	var lead := h * 0.65 if cross_sign or plus else 0.0
 	var w := h * 0.5 + lead + SevenSeg.advance(h) * text.length() + h * 0.3
 	var box := Rect2(centre.x - w * 0.5, centre.y - h * 0.8, w, h * 1.6)
 	rec.draw_rect(box, Color(0.06, 0.08, 0.11, 0.92))
-	var edge := Color(1.0, 0.78, 0.35, 0.95) if cross_sign else Color(0.35, 0.85, 0.8, 0.95)
+	var edge := Color(1.0, 0.78, 0.35, 0.95) if cross_sign else (Color(0.62, 0.72, 0.9, 0.95) if plus else Color(0.35, 0.85, 0.8, 0.95))
 	rec.draw_rect(box, edge, false, h * 0.08)
 	var x0 := box.position.x + h * 0.25
 	var y0 := centre.y - h * 0.25
-	var ink := Color(1.0, 0.85, 0.5) if cross_sign else Color(0.75, 0.97, 0.93)
-	if cross_sign:
+	var ink := Color(1.0, 0.85, 0.5) if cross_sign else (Color(0.86, 0.91, 1.0) if plus else Color(0.75, 0.97, 0.93))
+	if plus:
+		rec.draw_line(Vector2(x0, y0 + h * 0.25), Vector2(x0 + h * 0.45, y0 + h * 0.25), ink, h * 0.12)
+		rec.draw_line(Vector2(x0 + h * 0.225, y0), Vector2(x0 + h * 0.225, y0 + h * 0.5), ink, h * 0.12)
+	elif cross_sign:
 		rec.draw_line(Vector2(x0, y0), Vector2(x0 + h * 0.45, y0 + h * 0.5), ink, h * 0.12)
 		rec.draw_line(Vector2(x0 + h * 0.45, y0), Vector2(x0, y0 + h * 0.5), ink, h * 0.12)
 	SevenSeg.draw_text(rec, text, Vector2(x0 + lead, centre.y - h * 0.5), h, ink)
@@ -369,6 +405,9 @@ func crossing_progress(car: LiftCar) -> float:
 ## jumping. Only queues of cars that match their shaft (not mid-edit).
 func queue_places() -> Dictionary:
 	var out: Dictionary = {}
+	var caps: Dictionary[Vector3i, int] = {}
+	_cap_of.clear()
+	_queue_of.clear()
 	for lid: int in sim.cars:
 		var car := sim.cars[lid]
 		var r := state.get_room(lid)
@@ -397,6 +436,63 @@ func queue_places() -> Dictionary:
 				if shuffling != 0 and f == car.floor_index() and (d >= 0) == (shuffling > 0):
 					place += 1.0 - k
 				out[pid] = place
+				var side := queue_side(d)
+				var key := Vector3i(lid, f, int(side))
+				if not caps.has(key):
+					caps[key] = queue_cap(r, f, side)
+				_cap_of[pid] = caps[key]
+				_queue_of[pid] = key
+	return out
+
+
+## Kept clear between the last queue place and the cap's limit (half a figure).
+const QUEUE_EDGE_MARGIN := 4.0
+## Each waiting person's cap and queue (lift id, floor, side), from the last queue_places().
+var _cap_of: Dictionary[int, int] = {}
+var _queue_of: Dictionary[int, Vector3i] = {}
+var _last_places: Dictionary = {}
+
+
+## U4 §7: how many places the queue on `side` (-1: left, people going up; 1: right, going down)
+## of lift `r` on floor `f` may draw: up to half the way to the nearest other core serving that
+## floor on that side, and no further than what is built on the floor. Places start QUEUE_START
+## from the lift centre, QUEUE_GAP apart.
+func queue_cap(r: RoomInstance, f: int, side: float) -> int:
+	var cx := x_to_world(TransportNetwork.lift_x(r))
+	var limit := INF
+	for o: RoomInstance in state.rooms():
+		if o.id == r.id or o.floor_index > f or o.top_floor() < f:
+			continue
+		var t := state.rules.get_type(o.type_id)
+		if t == null or not t.is_lift():
+			continue
+		var d := (x_to_world(TransportNetwork.lift_x(o)) - cx) * side
+		if d > 0.0:
+			limit = minf(limit, d * 0.5)
+	var b := r.bay if side < 0.0 else r.end_bay() - 1
+	var step := -1 if side < 0.0 else 1
+	while true:
+		var nb := b + step
+		if nb < 0 or nb >= state.rules.plot_width or (state.base_at(nb, f) == null and state.shaft_at(nb, f) == null):
+			break
+		b = nb
+	var edge := float(b if side < 0.0 else b + 1) * WorldGrid.BAY_W
+	limit = minf(limit, absf(edge - cx))
+	return maxi(0, floori((limit - QUEUE_EDGE_MARGIN - QUEUE_START) / QUEUE_GAP) + 1)
+
+
+## People beyond their queue's cap, counted per queue: Vector3i(lift id, floor, side) -> N. Each
+## is shown as "+N" at the end of that line.
+func queue_overflow() -> Dictionary:
+	return _overflow_of(queue_places())
+
+
+func _overflow_of(places: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for pid: int in places:
+		if (places[pid] as float) >= _cap_of.get(pid, 1 << 30):
+			var key: Vector3i = _queue_of[pid]
+			out[key] = int(out.get(key, 0)) + 1
 	return out
 
 
@@ -410,6 +506,26 @@ func _paint_people(rec: ArtMesh, view: Rect2, detail: bool) -> void:
 		var seat_h: float = e[6] if e.size() > 6 else 0.0
 		if _paint_one(rec, view, p, e[1], e[2], e[3], detail, e[4], sit, seat_h) and p.state == Person.State.IN_ROOM:
 			drawn_in_rooms += 1
+
+
+## "+N" over the end of every capped queue: the people waiting there who are not drawn (U4 §7).
+var overflow_total: int = 0
+
+
+func _paint_queue_counts(rec: ArtMesh, view: Rect2, zoom: float) -> void:
+	overflow_total = 0
+	var over := _overflow_of(_last_places) # the places the people painter just used
+	for key: Vector3i in over:
+		var r := state.get_room(key.x)
+		if r == null:
+			continue
+		var cap: int = queue_cap(r, key.y, float(key.z))
+		var off := QUEUE_START + maxf(cap - 1, 0) * QUEUE_GAP
+		var at := Vector2(x_to_world(TransportNetwork.lift_x(r)) + key.z * off, floor_surface_y(key.y) - 40.0)
+		if not view.has_point(at):
+			continue
+		overflow_total += int(over[key])
+		_paint_count(rec, at, int(over[key]), zoom, false, true)
 
 
 ## Below DETAIL_ZOOM (figures are simple shapes, or not drawn): an exact "N inside" count on every
@@ -563,6 +679,7 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 			front.append(entry)
 	out.append_array(front)
 	var places := queue_places()
+	_last_places = places
 	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car
 	for lid: int in sim.cars:
 		var car := sim.cars[lid]
@@ -577,6 +694,8 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 		if p.state != Person.State.WAITING:
 			continue
 		var place: float = places.get(pid, -1.0)
+		if place >= 0.0 and place >= _cap_of.get(pid, 1 << 30):
+			continue # beyond the cap: counted in the queue's "+N" (U4 §7)
 		var v: Variant = person_view(p, 0) if place < 0.0 else _queue_view(p, place)
 		if v != null:
 			var pv: Vector3 = v
@@ -633,6 +752,14 @@ func _sorted_room_people(view: Rect2 = Rect2()) -> Array[int]:
 ## per room and spot; each entry remembers the room it was made for, so a room id reused after an
 ## undo never serves a stale position.
 var _spot_cache: Dictionary = {}
+## Bumped whenever shafts change which rooms they cross (U4b), so cached spots are re-read.
+var _layout_rev: int = 0
+
+
+## The re-laid rooms changed (TowerView, after a shaft or room came or went).
+func layouts_changed() -> void:
+	_layout_rev += 1
+	queue_redraw()
 
 
 func _spot_world(room_id: int, spot: int) -> Array:
@@ -640,14 +767,14 @@ func _spot_world(room_id: int, spot: int) -> Array:
 	if r == null:
 		return []
 	var key := Vector2i(room_id, spot)
-	var tag := [r.type_id, r.bay, r.floor_index, r.width]
+	var tag := [r.type_id, r.bay, r.floor_index, r.width, _layout_rev]
 	var hit: Variant = _spot_cache.get(key)
 	if hit != null and (hit as Array)[0] == tag:
 		return (hit as Array)[1]
 	if _spot_cache.size() > 16384:
 		_spot_cache.clear()
 	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
-	var place := RoomArt.spot_place(r.type_id, rect.size, TowerView.seed_for(r), spot)
+	var place := RoomArt.spot_place(r.type_id, rect.size, TowerView.seed_for(r), spot, RoomLayout.for_room(state, r))
 	var out := [rect.position + (place[0] as Vector2), place[1], place[2], place[3]]
 	_spot_cache[key] = [tag, out]
 	return out

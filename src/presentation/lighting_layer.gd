@@ -13,6 +13,8 @@ const SIGN_GLOW := Color(0.35, 1.0, 0.55)
 
 var _darkness: Dictionary[int, float] = {}
 var _rects: Dictionary[int, Rect2] = {}
+## U4b: room id -> the spans of a room crossed by shafts that are not dimmed (the shafts).
+var _holes: Dictionary[int, Array] = {}
 var _signs: PackedVector2Array = PackedVector2Array()
 var _sign_alpha: float = 0.0
 var _windows: Array[Rect2] = []
@@ -25,11 +27,14 @@ const NIGHT_GLASS := Color(0.05, 0.08, 0.17)
 
 ## Replaces what is drawn. `darkness`: room id -> how dark (0-1); `rects`: room id -> world rect;
 ## `signs`: exit-sign centres (world); `sign_alpha`: the safety glow's strength.
-func set_lighting(darkness: Dictionary[int, float], rects: Dictionary[int, Rect2], signs: PackedVector2Array, sign_alpha: float) -> void:
-	if darkness == _darkness and rects == _rects and signs == _signs and is_equal_approx(sign_alpha, _sign_alpha):
+## `holes` (U4b): room id -> world rects inside the room left undimmed (the shafts crossing it).
+func set_lighting(darkness: Dictionary[int, float], rects: Dictionary[int, Rect2], signs: PackedVector2Array, sign_alpha: float,
+		holes: Dictionary[int, Array] = {}) -> void:
+	if darkness == _darkness and rects == _rects and signs == _signs and is_equal_approx(sign_alpha, _sign_alpha) and holes == _holes:
 		return
 	_darkness = darkness
 	_rects = rects
+	_holes = holes
 	_signs = signs
 	_sign_alpha = sign_alpha
 	queue_redraw()
@@ -75,12 +80,35 @@ func darkness_of(room_id: int) -> float:
 	return _darkness.get(room_id, 0.0)
 
 
-## The rectangles currently dimmed (tests).
+## The rectangles currently dimmed (tests): a room crossed by shafts gives one per uncovered
+## stretch.
 func dark_rects() -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for id: int in _rects:
 		if _darkness.get(id, 0.0) > 0.0:
-			out.append(_rects[id])
+			out.append_array(_pieces(id))
+	return out
+
+
+## Room `id`'s rect less its holes, as rects left to right.
+func _pieces(id: int) -> Array[Rect2]:
+	var r: Rect2 = _rects[id]
+	var out: Array[Rect2] = []
+	var cuts: Array = _holes.get(id, [])
+	if cuts.is_empty():
+		out.append(r)
+		return out
+	var spans: Array[Vector2] = []
+	for c: Rect2 in cuts:
+		spans.append(Vector2(c.position.x, c.end.x))
+	spans.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	var x := r.position.x
+	for sp: Vector2 in spans:
+		if sp.x > x:
+			out.append(Rect2(x, r.position.y, minf(sp.x, r.end.x) - x, r.size.y))
+		x = maxf(x, sp.y)
+	if x < r.end.x:
+		out.append(Rect2(x, r.position.y, r.end.x - x, r.size.y))
 	return out
 
 
@@ -96,7 +124,8 @@ func _draw() -> void:
 	for id: int in _darkness:
 		var a: float = _darkness[id]
 		if a > 0.0 and _rects.has(id):
-			draw_rect(_rects[id], Color(SHADE, a))
+			for piece: Rect2 in _pieces(id):
+				draw_rect(piece, Color(SHADE, a))
 	if _lamp_alpha > 0.0:
 		for p: Vector2 in _lamps:
 			Paint.light_cone(self, p + Vector2(0, 2), 8, 70, 84, Color(1.0, 0.86, 0.55, 0.16 * _lamp_alpha))

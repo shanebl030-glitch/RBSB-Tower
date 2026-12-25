@@ -140,7 +140,9 @@ static func room_state(sim: TowerSim, state: TowerState, room: RoomInstance) -> 
 			s.lit = cafe_open(sim.now()) or not holders.is_empty()
 			if s.lit:
 				s.steam |= 1
-			for i in cafe_tables(room.width):
+			# The tables drawn: fewer in a café re-laid around a shaft (U4b).
+			var lay := RoomLayout.for_room(state, room)
+			for i in (lay.tables if lay != null else cafe_tables(room.width)):
 				if holders.has(2 * i) or holders.has(2 * i + 1):
 					s.steam |= 1 << (1 + i)
 			s.animated = s.lit

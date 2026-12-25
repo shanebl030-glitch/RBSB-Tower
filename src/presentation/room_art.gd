@@ -38,8 +38,10 @@ class LobbyLayout:
 const ACCENTS: Array[Color] = [Color("e8a33d"), Color("3cb4a4"), Color("d9654f"), Color("6c8ed8"), Color("9fbf5a"), Color("c77dba")]
 
 
+## `room_layout` (U4b): the re-laid furniture of a room crossed by lift shafts (RoomLayout), or
+## null for the classic drawing.
 static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomNumberGenerator, joins: int = 0,
-		layout: LobbyLayout = null) -> void:
+		layout: LobbyLayout = null, room_layout: RoomLayout = null) -> void:
 	# Transport structures span several storeys and have their own artwork (no glass shell).
 	match type_id:
 		"lift":
@@ -48,6 +50,10 @@ static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomN
 		"stairs":
 			TransportArt.draw_stairs(ci, size, rng)
 			return
+	if room_layout != null:
+		_covered(ci, size, rng, room_layout)
+		_shell(ci, size, joins)
+		return
 	match type_id:
 		"lobby":
 			if layout != null:
@@ -68,7 +74,10 @@ static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomN
 ## `light` (P3.2): the room's lighting from RoomLighting; null draws it fully lit and active (the
 ## placement ghost and other previews).
 static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value: int, t: float, joins: int = 0,
-		layout: LobbyLayout = null, light: RoomLighting.LightState = null) -> void:
+		layout: LobbyLayout = null, light: RoomLighting.LightState = null, room_layout: RoomLayout = null) -> void:
+	if room_layout != null:
+		_covered_anim(ci, size, seed_value, t, light, room_layout)
+		return
 	match type_id:
 		"lobby":
 			if layout != null:
@@ -517,21 +526,27 @@ static func _office_anim(ci: Object, s: Vector2, seed_value: int, t: float, ligh
 	for i in desks.size():
 		var dx: float = desks[i][0]
 		var lift: float = desks[i][1]
-		var screen := Rect2(dx - 9, FLOOR_Y - lift - 33, 14, 9)
-		if light != null and (light.screens & (1 << i)) == 0:
-			ci.draw_rect(screen, Color("1b2026"))
-			ci.draw_line(screen.position + Vector2(2, 7), screen.position + Vector2(6, 2), Color(1, 1, 1, 0.08), 1.0)
-			continue
-		var hue := 0.52 + 0.05 * sin(seed_value + i)
-		ci.draw_rect(screen, Color.from_hsv(hue, 0.55, 0.55))
-		var scroll := fposmod(t * 3.0 + i * 1.3 + seed_value, 4.0)
-		for line in 4:
-			var ly := screen.position.y + 1.5 + fposmod(line * 2.5 - scroll, 9.0)
-			var lw := 4.0 + float((line * 7 + i * 3 + seed_value) % 9)
-			ci.draw_line(Vector2(screen.position.x + 1.5, ly), Vector2(screen.position.x + 1.5 + lw, ly), Color(1, 1, 1, 0.55), 0.8)
-		if fposmod(t * 2.0 + i * 0.5, 1.0) < 0.5:
-			ci.draw_rect(Rect2(screen.end.x - 3, screen.end.y - 3, 1.5, 2), Color.WHITE)
-		Paint.glow(ci, screen.get_center() + Vector2(0, 2), Vector2(14, 8), Color(0.55, 0.85, 1.0, 0.12), 10)
+		_office_screen(ci, Rect2(dx - 9, FLOOR_Y - lift - 33, 14, 9), i, seed_value, t, light == null or (light.screens & (1 << i)) != 0)
+
+
+## One desk monitor (`on`: showing work; off: dark with a faint reflection). The screen may be
+## smaller than the classic 14 x 9 (a compact desk, U4b); its contents keep inside it.
+static func _office_screen(ci: Object, screen: Rect2, i: int, seed_value: int, t: float, on: bool) -> void:
+	if not on:
+		ci.draw_rect(screen, Color("1b2026"))
+		ci.draw_line(screen.position + Vector2(2, 7) * screen.size.y / 9.0, screen.position + Vector2(6, 2) * screen.size.y / 9.0, Color(1, 1, 1, 0.08), 1.0)
+		return
+	var hue := 0.52 + 0.05 * sin(seed_value + i)
+	ci.draw_rect(screen, Color.from_hsv(hue, 0.55, 0.55))
+	var k := screen.size.y / 9.0
+	var scroll := fposmod(t * 3.0 + i * 1.3 + seed_value, 4.0)
+	for line in 4:
+		var ly := screen.position.y + (1.5 + fposmod(line * 2.5 - scroll, 9.0)) * k
+		var lw := minf((4.0 + float((line * 7 + i * 3 + seed_value) % 9)) * k, screen.size.x - 2.0 * k)
+		ci.draw_line(Vector2(screen.position.x + 1.5 * k, ly), Vector2(screen.position.x + 1.5 * k + lw, ly), Color(1, 1, 1, 0.55), 0.8)
+	if fposmod(t * 2.0 + i * 0.5, 1.0) < 0.5:
+		ci.draw_rect(Rect2(screen.end.x - 3 * k, screen.end.y - 3 * k, 1.5 * k, 2 * k), Color.WHITE)
+	Paint.glow(ci, screen.get_center() + Vector2(0, 2 * k), Vector2(14, 8) * k, Color(0.55, 0.85, 1.0, 0.12), 10)
 
 
 ## The open-plan span (x from, x to) of an office, matching _office's random meeting-room side.
@@ -602,7 +617,9 @@ static func cafe_seats(s: Vector2) -> Array:
 ## [feet Vector2, facing, seat height (0 = standing), shade]. The same numbering as RoomSpots;
 ## positions match the furniture drawn for the room (the same seed). Café spots past the seats
 ## are standing places along the counter, a little further back, repeating if very crowded.
-static func spot_place(type_id: String, s: Vector2, seed_value: int, spot: int) -> Array:
+static func spot_place(type_id: String, s: Vector2, seed_value: int, spot: int, room_layout: RoomLayout = null) -> Array:
+	if room_layout != null:
+		return room_layout.spot(spot)
 	match type_id:
 		"office":
 			var span := _office_open_span(s, seed_value)
@@ -755,3 +772,318 @@ static func _curtains(ci: Object, seed_value: int, t: float, moving: bool) -> vo
 			Vector2(x0 + 10 + sway, CEIL + 52), Vector2(x0 + sway, CEIL + 52)]), Color(0.96, 0.94, 0.9, 0.9))
 		ci.draw_line(Vector2(x0 + 5, CEIL + 9), Vector2(x0 + 5 + sway, CEIL + 51), Color(0, 0, 0, 0.07), 1.0)
 	ci.draw_line(Vector2(wx - 6, CEIL + 8), Vector2(wx + bay * 2.2 + 6, CEIL + 8), Color("5a5048"), 1.5)
+
+
+# --- U4b: rooms crossed by lift shafts ----------------------------------------------------------
+# The shaft is drawn in front of the room (TowerView.shafts_root), so walls, floor and ceiling run
+# the full width as usual; only the furniture is re-laid, unit by unit, in the uncovered
+# stretches (RoomLayout). Each unit is drawn at x = 0 in its own coordinates and mapped onto its
+# place and scale by _Scaled. Original artwork.
+
+## Forwards drawing calls, mapping a unit's own coordinates onto its RoomLayout.Item (scaled
+## about the unit's centre and the floor line).
+class _Scaled:
+	var ci: Object
+	var it: RoomLayout.Item
+
+	func _init(p_ci: Object, p_it: RoomLayout.Item) -> void:
+		ci = p_ci
+		it = p_it
+
+	func _p(v: Vector2) -> Vector2:
+		return RoomLayout.map(it, v)
+
+	func _w(width: float) -> float:
+		return maxf(width * it.scale, 1.0) if width > 0.0 else width
+
+	func draw_rect(r: Rect2, color: Color, filled: bool = true, width: float = -1.0, aa: bool = false) -> void:
+		var a := _p(r.position)
+		ci.draw_rect(Rect2(a, _p(r.end) - a).abs(), color, filled, _w(width), aa)
+
+	func draw_line(a: Vector2, b: Vector2, color: Color, width: float = -1.0, aa: bool = false) -> void:
+		ci.draw_line(_p(a), _p(b), color, _w(width), aa)
+
+	func draw_circle(c: Vector2, radius: float, color: Color, filled: bool = true, width: float = -1.0, aa: bool = false) -> void:
+		ci.draw_circle(_p(c), radius * it.scale, color, filled, _w(width), aa)
+
+	func draw_polyline(pts: PackedVector2Array, color: Color, width: float = -1.0, aa: bool = false) -> void:
+		ci.draw_polyline(_map(pts), color, _w(width), aa)
+
+	func add_triangles(indices: PackedInt32Array, pts: PackedVector2Array, colors: PackedColorArray) -> void:
+		if ci is CanvasItem:
+			RenderingServer.canvas_item_add_triangle_array((ci as CanvasItem).get_canvas_item(), indices, _map(pts), colors)
+		else:
+			ci.call("add_triangles", indices, _map(pts), colors)
+
+	func draw_style_box(sb: StyleBox, r: Rect2) -> void:
+		var a := _p(r.position)
+		ci.draw_style_box(sb, Rect2(a, _p(r.end) - a))
+
+	func _map(pts: PackedVector2Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		out.resize(pts.size())
+		for i in pts.size():
+			out[i] = _p(pts[i])
+		return out
+
+
+static func _covered(ci: Object, s: Vector2, rng: RandomNumberGenerator, l: RoomLayout) -> void:
+	match l.type_id:
+		"office":
+			_office_covered(ci, s, rng, l)
+		"cafe":
+			_cafe_covered(ci, s, rng, l)
+		"apartment":
+			_apartment_covered(ci, s, rng, l)
+	for n: Vector2 in l.niches:
+		var w := n.y - n.x - 2.0 * RoomLayout.MARGIN
+		if w >= RoomLayout.NICHE_MIN:
+			_plant(ci, Vector2((n.x + n.y) * 0.5, FLOOR_Y), clampf(w * 1.1, 20.0, 40.0), rng, Color("6f6a62"))
+	if l.entry_x >= 0.0:
+		_room_entry_sign(ci, l.entry_x)
+
+
+## The way in of a crossed room, where people really arrive and leave (U4 §15.1): a small lit sign
+## under the ceiling (a door outline with an arrow, original pictogram) and a mat on the floor.
+static func _room_entry_sign(ci: Object, cx: float) -> void:
+	var sign := Rect2(cx - 8, CEIL + 1, 16, 8)
+	Paint.box(ci, sign, Color("2f8f5b"), 2)
+	ci.draw_rect(Rect2(sign.position.x + 3, sign.position.y + 2, 4, 5), Color("f3f7f2"), false, 1.0)
+	ci.draw_line(Vector2(cx, sign.get_center().y), Vector2(sign.end.x - 3, sign.get_center().y), Color("f3f7f2"), 1.0)
+	ci.draw_rect(Rect2(cx - 9, FLOOR_Y - 1.2, 18, 1.2), Color(0.18, 0.2, 0.22, 0.8))
+
+
+static func _office_covered(ci: Object, s: Vector2, rng: RandomNumberGenerator, l: RoomLayout) -> void:
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("e3e8ec"), Color("cdd5dc"))
+	var accent := ACCENTS[rng.randi() % ACCENTS.size()]
+	ci.draw_rect(Rect2(0, CEIL + 18, s.x, 3), Color(accent, 0.65))
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 3, s.x, 3), Color("5f6c78"), Color("4c5761"))
+	if l.compact:
+		# The bench row: one long shared desk, a laptop and a stool at every place.
+		var u := l.usable(l.compact_stretch)
+		ci.draw_rect(Rect2(u.x, FLOOR_Y - 21, u.y - u.x, 2.5), Color("f4f4f2"))
+		ci.draw_line(Vector2(u.x + 1, FLOOR_Y - 19), Vector2(u.x + 1, FLOOR_Y), Color("4b5158"), 1.5)
+		ci.draw_line(Vector2(u.y - 1, FLOOR_Y - 19), Vector2(u.y - 1, FLOOR_Y), Color("4b5158"), 1.5)
+		for i in 6:
+			var x: float = (l.spot(i)[0] as Vector2).x
+			ci.draw_rect(Rect2(x - 3, FLOOR_Y - 27, 6, 5), Color("22272e"))
+			ci.draw_rect(Rect2(x - 2.5, FLOOR_Y - OFFICE_SEAT_H, 5, 2), Color("2e3640"))
+			ci.draw_line(Vector2(x, FLOOR_Y - OFFICE_SEAT_H + 2), Vector2(x, FLOOR_Y), Color("6b737c"), 1.0)
+	else:
+		for back in [false, true]:
+			for it: RoomLayout.Item in l.items:
+				var sc := _Scaled.new(ci, it)
+				_desk(sc, -10.5 if back else 10.5, OFFICE_BACK_RISE if back else 0.0, OFFICE_BACK_SHADE if back else 1.0, accent)
+	_ceiling_lights(ci, s, 54, Color("e9f3ff"), 0.12, false, false)
+
+
+static func _cafe_covered(ci: Object, s: Vector2, rng: RandomNumberGenerator, l: RoomLayout) -> void:
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("efe2cc"), Color("e3d1b3"))
+	var wain := Rect2(0, FLOOR_Y - 30, s.x, 30)
+	Paint.vgrad(ci, wain, Color("8d5b3a"), Color("6f442a"))
+	var px := 6.0
+	while px < s.x:
+		ci.draw_line(Vector2(px, wain.position.y), Vector2(px, wain.end.y), Color(0, 0, 0, 0.15), 1.0)
+		px += 12.0
+	ci.draw_rect(Rect2(0, wain.position.y - 2, s.x, 2), Color("5a3622"))
+	# Menu board over the widest stretch.
+	var widest := l.usable(0)
+	for i in l.stretches.size():
+		var u := l.usable(i)
+		if u.y - u.x > widest.y - widest.x:
+			widest = u
+	if widest.y - widest.x >= 40.0:
+		var bw := minf((widest.y - widest.x) * 0.6, 66.0)
+		var board := Rect2((widest.x + widest.y - bw) * 0.5, CEIL + 10, bw, 30)
+		Paint.box(ci, board, Color("2f3a34"), 2, Color("6f442a"), 2)
+		for i in 4:
+			var lw := (board.size.x - 22.0) * rng.randf_range(0.45, 0.9)
+			ci.draw_line(board.position + Vector2(6, 8 + i * 6), board.position + Vector2(6 + lw, 8 + i * 6), Color(0.95, 0.93, 0.85, 0.7), 1.0)
+			ci.draw_line(board.position + Vector2(board.size.x - 12, 8 + i * 6), board.position + Vector2(board.size.x - 6, 8 + i * 6), Color("f3c66b"), 1.0)
+	if l.compact:
+		# A standing ledge along the wall for every guest, with a small machine at its end.
+		var u := l.usable(l.compact_stretch)
+		ci.draw_rect(Rect2(u.x, FLOOR_Y - 34, u.y - u.x, 3), Color("ece9e4"))
+		ci.draw_rect(Rect2(u.x, FLOOR_Y - 31, u.y - u.x, 1), Color("5a3622"))
+	else:
+		var runs := l.counter_runs()
+		for r: Vector2 in runs:
+			var counter := Rect2(r.x, FLOOR_Y - 26, r.y - r.x, 26)
+			Paint.vgrad(ci, counter, Color("4a3021"), Color("38241a"))
+			ci.draw_rect(Rect2(counter.position.x - 1, counter.position.y - 3, counter.size.x + 2, 3), Color("ece9e4"))
+		var m := _cafe_machine(l)
+		if m.x >= 0.0:
+			var machine := Rect2(m.x - 9, FLOOR_Y - 26 - 17, 18, 14)
+			Paint.box(ci, machine, Color("b9c0c7"), 2)
+			ci.draw_rect(Rect2(machine.position.x + 3, machine.position.y + 3, 12, 3), Color("2a2f35"))
+			ci.draw_rect(Rect2(machine.position.x + 6, machine.end.y, 2, 3), Color("2a2f35"))
+		if not runs.is_empty() and runs[0].y - runs[0].x >= 64.0:
+			var case_r := Rect2(runs[0].y - 30, FLOOR_Y - 26 - 14, 26, 11)
+			ci.draw_rect(case_r, Color(0.8, 0.92, 1.0, 0.35))
+			ci.draw_rect(case_r, Color("d9dde2"), false, 1.0)
+			for i in 5:
+				ci.draw_circle(Vector2(case_r.position.x + 4 + i * 4.5, case_r.end.y - 3), 1.8, ACCENTS[rng.randi() % ACCENTS.size()].lightened(0.2), true, -1.0, true)
+		for it: RoomLayout.Item in l.items:
+			var sc := _Scaled.new(ci, it)
+			if it.kind == "table":
+				sc.draw_line(Vector2(0, FLOOR_Y - 18), Vector2(0, FLOOR_Y), Color("2b2b2b"), 1.5)
+				sc.draw_rect(Rect2(-9, FLOOR_Y - 20, 18, 2.5), Color("d8cfc2"))
+				sc.draw_rect(Rect2(-4, FLOOR_Y - 1, 8, 1), Color("2b2b2b"))
+				_chair_side(sc, Vector2(-14, FLOOR_Y), 1.0, Color("355e5a"))
+				_chair_side(sc, Vector2(14, FLOOR_Y), -1.0, Color("355e5a"))
+				sc.draw_rect(Rect2(-3, FLOOR_Y - 24, 5, 4), Color("f4f1ec"))
+			else:
+				sc.draw_rect(Rect2(-5, FLOOR_Y - STOOL_SEAT_H - 1, 10, 3), Color("355e5a"))
+				sc.draw_line(Vector2(0, FLOOR_Y - STOOL_SEAT_H + 2), Vector2(0, FLOOR_Y), Color("2b2b2b"), 1.5)
+				sc.draw_line(Vector2(-4, FLOOR_Y - 6), Vector2(4, FLOOR_Y - 6), Color("2b2b2b"), 1.0)
+				sc.draw_rect(Rect2(-4, FLOOR_Y - 1, 8, 1), Color("2b2b2b"))
+	_ceiling_lights(ci, s, 46, Color("ffc982"), 0.2, true, false)
+
+
+## The espresso machine's centre on the longest counter (x -1 when there is no room for it).
+static func _cafe_machine(l: RoomLayout) -> Vector2:
+	if l.compact:
+		var u := l.usable(l.compact_stretch)
+		return Vector2(-1, 0) if u.y - u.x < 24.0 else Vector2(u.x + 9.0, FLOOR_Y - 34 - 1)
+	var runs := l.counter_runs()
+	if runs.is_empty() or runs[0].y - runs[0].x < 20.0:
+		return Vector2(-1, 0)
+	return Vector2(runs[0].x + 10.0, FLOOR_Y - 26 - 18)
+
+
+static func _apartment_covered(ci: Object, s: Vector2, rng: RandomNumberGenerator, l: RoomLayout) -> void:
+	var palettes: Array[Array] = [
+		[Color("ede6da"), Color("dcd2c1"), Color("8a6a55")],
+		[Color("e4e9e1"), Color("d0d9cd"), Color("5b6f8a")],
+		[Color("efe0dc"), Color("dfcac4"), Color("6a7d5c")],
+	]
+	var pal: Array = palettes[rng.randi() % palettes.size()]
+	var sofa_c: Color = pal[2]
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), pal[0], pal[1])
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 3, s.x, 3), Color("a47d56"), Color("85613f"))
+	if l.compact:
+		# A studio: one sofa bed holding every resident's place.
+		var u := l.usable(l.compact_stretch)
+		var sofa := Rect2(u.x + 1, FLOOR_Y - 22, maxf(u.y - u.x - 2, 8.0), 18)
+		Paint.box(ci, Rect2(sofa.position.x, sofa.position.y - 8, sofa.size.x, 14), sofa_c.darkened(0.1), 3)
+		Paint.box(ci, sofa, sofa_c, 3)
+		_ceiling_lights(ci, s, 70, Color("ffe3b3"), 0.1, false, false)
+		return
+	# Partitions between neighbouring units in one stretch, with a door opening below each.
+	for i in range(1, l.items.size()):
+		var a := l.items[i - 1]
+		var b := l.items[i]
+		if a.stretch != b.stretch:
+			continue
+		var wx := (a.x + a.nominal * a.scale * 0.5 + b.x - b.nominal * b.scale * 0.5) * 0.5
+		ci.draw_rect(Rect2(wx - 1.5, CEIL, 3, FLOOR_Y - CEIL - 62), Color("bfb6a8"))
+		ci.draw_rect(Rect2(wx - 1.5, FLOOR_Y - 62, 3, 2), Color("a69c8c"))
+	for it: RoomLayout.Item in l.items:
+		var sc := _Scaled.new(ci, it)
+		match it.kind:
+			"living":
+				_window(sc, Rect2(-60, CEIL + 10, 70, 40))
+				sc.draw_rect(Rect2(-64, FLOOR_Y - 3, 100, 2), Color(sofa_c.lightened(0.45), 0.9))
+				var sofa := Rect2(-66, FLOOR_Y - 22, 62, 18)
+				Paint.box(sc, Rect2(sofa.position.x, sofa.position.y - 8, sofa.size.x, 14), sofa_c.darkened(0.1), 4)
+				Paint.box(sc, sofa, sofa_c, 4)
+				sc.draw_rect(Rect2(sofa.position.x + 3, sofa.end.y, 3, 4), Color("3a2e24"))
+				sc.draw_rect(Rect2(sofa.end.x - 6, sofa.end.y, 3, 4), Color("3a2e24"))
+				sc.draw_circle(Vector2(sofa.position.x + 12, sofa.position.y - 2), 4, ACCENTS[rng.randi() % ACCENTS.size()], true, -1.0, true)
+				sc.draw_rect(Rect2(2, FLOOR_Y - 11, 26, 3), Color("6b4a33"))
+				sc.draw_rect(Rect2(4, FLOOR_Y - 8, 2, 8), Color("6b4a33"))
+				sc.draw_rect(Rect2(24, FLOOR_Y - 8, 2, 8), Color("6b4a33"))
+				sc.draw_rect(Rect2(30, FLOOR_Y - 12, 38, 12), Color("3a3f46"))
+				sc.draw_rect(Rect2(33, FLOOR_Y - 42, 32, 20), Color("15181c"))
+			"kitchen":
+				sc.draw_rect(Rect2(-40, FLOOR_Y - 24, 58, 24), Color("f3f1ec"))
+				sc.draw_rect(Rect2(-41, FLOOR_Y - 26, 60, 2), Color("3b3f45"))
+				for i in 3:
+					var dx := -40.0 + 58.0 * (i + 1) / 3.0
+					sc.draw_line(Vector2(dx, FLOOR_Y - 23), Vector2(dx, FLOOR_Y - 1), Color(0, 0, 0, 0.12), 1.0)
+				sc.draw_rect(Rect2(-40, CEIL + 12, 58, 18), Color("f3f1ec"))
+				sc.draw_rect(Rect2(-40, CEIL + 30, 58, 1), Color(0, 0, 0, 0.12))
+				sc.draw_rect(Rect2(-32, FLOOR_Y - 28, 14, 2), Color("1e2226"))
+				sc.draw_rect(Rect2(-10, FLOOR_Y - 34, 8, 8), Color(sofa_c, 0.85))
+				var fridge := Rect2(20, FLOOR_Y - 60, 18, 60)
+				Paint.box(sc, fridge, Color("dfe3e7"), 2, Color("b7bec6"), 1)
+				sc.draw_line(Vector2(fridge.position.x, fridge.position.y + 22), Vector2(fridge.end.x, fridge.position.y + 22), Color("b7bec6"), 1.0)
+				sc.draw_line(Vector2(fridge.position.x + 3, fridge.position.y + 8), Vector2(fridge.position.x + 3, fridge.position.y + 16), Color("8a929b"), 1.5)
+			"bedroom":
+				_window(sc, Rect2(-30, CEIL + 10, 51, 36))
+				var bed := Rect2(-47, FLOOR_Y - 16, 66, 12)
+				sc.draw_rect(Rect2(bed.position.x - 4, FLOOR_Y - 34, 5, 34), Color("6b4a33"))
+				Paint.box(sc, bed, Color("f5f2ec"), 3)
+				Paint.box(sc, Rect2(bed.position.x + 22, bed.position.y - 2, bed.size.x - 22, 9), ACCENTS[rng.randi() % ACCENTS.size()].lightened(0.25), 3)
+				Paint.box(sc, Rect2(bed.position.x + 2, bed.position.y - 6, 16, 7), Color("ffffff"), 3)
+				sc.draw_rect(Rect2(bed.position.x, FLOOR_Y - 4, 66, 4), Color("6b4a33"))
+				sc.draw_rect(Rect2(25, FLOOR_Y - 14, 12, 14), Color("8a6447"))
+				sc.draw_line(Vector2(31, FLOOR_Y - 14), Vector2(31, FLOOR_Y - 21), Color("2d2d2d"), 1.0)
+				Paint.colored_polygon(sc, PackedVector2Array([Vector2(26, FLOOR_Y - 21), Vector2(36, FLOOR_Y - 21), Vector2(34, FLOOR_Y - 28), Vector2(28, FLOOR_Y - 28)]), Color("f1e3c6"))
+				var wardrobe := Rect2(39, FLOOR_Y - 64, 14, 64)
+				Paint.box(sc, wardrobe, Color("cbb79c"), 1, Color("a8916f"), 1)
+				sc.draw_line(Vector2(wardrobe.get_center().x, wardrobe.position.y + 2), Vector2(wardrobe.get_center().x, wardrobe.end.y - 2), Color("a8916f"), 1.0)
+	_ceiling_lights(ci, s, 70, Color("ffe3b3"), 0.1, false, false)
+
+
+## The moving details of a crossed room, from the same layout and the same lighting rules as the
+## classic drawing (P3.2).
+static func _covered_anim(ci: Object, s: Vector2, seed_value: int, t: float, light: RoomLighting.LightState, l: RoomLayout) -> void:
+	var lit := light == null or light.lit
+	match l.type_id:
+		"office":
+			if lit:
+				_ceiling_beams(ci, s, 54, Color("e9f3ff"), 0.12, false)
+			for i in 6:
+				var on := light == null or (light.screens & (1 << i)) != 0
+				if l.compact:
+					var x: float = (l.spot(i)[0] as Vector2).x
+					_office_screen(ci, Rect2(x - 3, FLOOR_Y - 27, 6, 4), i, seed_value, t, on)
+					continue
+				var col := l.find("desk", i % 3)
+				var back := i >= 3
+				var dx := -10.5 if back else 10.5
+				var lift := OFFICE_BACK_RISE if back else 0.0
+				var a := RoomLayout.map(col, Vector2(dx - 9, FLOOR_Y - lift - 33))
+				var b := RoomLayout.map(col, Vector2(dx + 5, FLOOR_Y - lift - 24))
+				_office_screen(ci, Rect2(a, b - a), i, seed_value, t, on)
+		"cafe":
+			if lit:
+				_ceiling_beams(ci, s, 46, Color("ffc982"), 0.2, true)
+			var m := _cafe_machine(l)
+			if m.x >= 0.0 and (light == null or (light.steam & 1) != 0):
+				_steam(ci, m, t, seed_value, 16.0)
+			for i in l.tables:
+				if light == null or (light.steam & (1 << (1 + i))) != 0:
+					var tb := l.find("table", i)
+					_steam(ci, RoomLayout.map(tb, Vector2(-0.5, FLOOR_Y - 25)), t + i * 0.7, seed_value + i, 10.0 * tb.scale)
+		"apartment":
+			if lit:
+				_ceiling_beams(ci, s, 70, Color("ffe3b3"), 0.1, false)
+			if l.compact:
+				return
+			var bed := l.find("bedroom", 0)
+			if lit and bed != null:
+				Paint.glow(ci, RoomLayout.map(bed, Vector2(31, FLOOR_Y - 22)), Vector2(14, 9) * bed.scale, Color(1.0, 0.85, 0.55, 0.3), 12)
+			var lv := l.find("living", 0)
+			if lv == null:
+				return
+			var moving := light == null or light.animated
+			var w := l.windows()[0]
+			var sway := sin(t * 0.8 + seed_value) * 1.5 if moving else 0.0
+			for side in 2:
+				var x0 := w.position.x - 4.0 if side == 0 else w.end.x - 6.0
+				var top := w.position.y - 2.0
+				var bottom := w.end.y + 2.0
+				Paint.colored_polygon(ci, PackedVector2Array([Vector2(x0, top), Vector2(x0 + 10 * lv.scale, top),
+					Vector2(x0 + 10 * lv.scale + sway, bottom), Vector2(x0 + sway, bottom)]), Color(0.96, 0.94, 0.9, 0.9))
+			ci.draw_line(Vector2(w.position.x - 6, w.position.y - 2), Vector2(w.end.x + 6, w.position.y - 2), Color("5a5048"), 1.5)
+			if light != null and (light.screens & 1) == 0:
+				return
+			var a := RoomLayout.map(lv, Vector2(34, FLOOR_Y - 41))
+			var b := RoomLayout.map(lv, Vector2(64, FLOOR_Y - 23))
+			var tv := Rect2(a, b - a)
+			var hue := fposmod(t * 0.05 + seed_value * 0.13, 1.0)
+			var flicker := 0.75 + 0.15 * sin(t * 7.3 + seed_value) + 0.1 * sin(t * 13.1)
+			ci.draw_rect(tv, Color.from_hsv(hue, 0.45, flicker * 0.85))
+			Paint.glow(ci, tv.get_center() + Vector2(0, 8 * lv.scale), Vector2(42, 20) * lv.scale, Color.from_hsv(hue, 0.4, 1.0, 0.12 * flicker), 14)

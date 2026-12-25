@@ -167,14 +167,21 @@ func _layout_for(r: RoomInstance) -> RoomArt.LobbyLayout:
 	return l
 
 
-## Joins and shared layouts of every lobby section, after a lobby or shaft was added or removed.
+## Joins and shared layouts of every lobby section, and the re-laid furniture of every room a
+## shaft crosses (U4b), after a lobby or shaft was added or removed.
 func _refresh_lobbies() -> void:
 	for id: int in _visuals:
 		var r := state.get_room(id)
-		if r != null and r.type_id == TowerState.LOBBY_TYPE:
-			var v := _visuals[id]
+		if r == null:
+			continue
+		var v := _visuals[id]
+		if r.type_id == TowerState.LOBBY_TYPE:
 			v.set_joins(_joins_for(r))
 			v.set_layout(_layout_for(r))
+		else:
+			v.set_room_layout(RoomLayout.for_room(state, r))
+	sim_layer.layouts_changed()
+	_lit_tick = -1
 
 
 func has_visual(room_id: int) -> bool:
@@ -192,6 +199,7 @@ func _add_visual(r: RoomInstance, animate: bool) -> void:
 	v.setup(r.type_id, r.bay, r.floor_index, r.width, seed_for(r), r.height)
 	v.joins = _joins_for(r)
 	v.layout = _layout_for(r)
+	v.room_layout = RoomLayout.for_room(state, r)
 	_visuals[r.id] = v
 	if animate and effects_enabled:
 		v.play_build_effect()
@@ -245,6 +253,7 @@ func refresh_lighting() -> void:
 	var shade := lerpf(DAY_DARKNESS, NIGHT_DARKNESS, 1.0 - d)
 	var darkness: Dictionary[int, float] = {}
 	var rects: Dictionary[int, Rect2] = {}
+	var holes: Dictionary[int, Array] = {}
 	var signs := PackedVector2Array()
 	var windows: Array[Rect2] = []
 	var glass := RoomArt.apartment_windows()
@@ -259,13 +268,18 @@ func refresh_lighting() -> void:
 		if not ls.lit and not ls.public:
 			darkness[r.id] = shade
 			rects[r.id] = v.world_rect()
+			if v.room_layout != null: # U4b: the shaft in front of the room is never dimmed
+				var cut: Array[Rect2] = []
+				for c: Vector2 in v.room_layout.cover:
+					cut.append(Rect2(v.position.x + c.x, v.position.y, c.y - c.x, v.size.y))
+				holes[r.id] = cut
 		if r.type_id == "apartment":
-			for g: Rect2 in glass:
+			for g: Rect2 in (v.room_layout.windows() if v.room_layout != null else glass):
 				windows.append(Rect2(v.position + g.position, g.size))
 		if r.type_id == "stairs":
 			for k in r.height:
 				signs.append(v.position + Vector2(11, k * WorldGrid.FLOOR_H + TransportArt.CEIL + 9.5))
-	lighting.set_lighting(darkness, rects, signs, 0.35 + 0.65 * (1.0 - d))
+	lighting.set_lighting(darkness, rects, signs, 0.35 + 0.65 * (1.0 - d), holes)
 	lighting.set_windows(windows, 0.85 * (1.0 - d))
 	lighting.set_street_lamps(GroundLayer.lamp_heads(state.rules.plot_width), clampf((1.0 - d) * 1.4 - 0.2, 0.0, 1.0))
 	ground.modulate = NIGHT_GROUND.lerp(Color.WHITE, d)
