@@ -2,347 +2,452 @@
 
 Created By Shane BlackbuRn
 
-**Status:** design only, for James's review and Shano's decisions and approval. No code has been
-written. Sources:
-- Shano's playtest of `b39304010d76`, reported by James in 8053243112. A lift preview was refused
-  at B1, bay 14 ("Space is occupied by Café").
+**Status:** design only, **revision 2**. It is for James's review and Shano's decisions. No code
+has been written.
+
+**Sources:**
+- Shano's playtest of `b39304010d76` (8053243112), where the lift preview was refused at B1, bay 14
+  ("Space is occupied by Café").
 - The owner limits and telemetry in 8052797204, 8052829488 and 8052927803.
-- The measurements in §2.
+- James's review of revision 1 (8054051052).
+- Shano's placement intent (8054141987).
+- **Shano's approved spacing: 3 clear bays (8054231587)**, which supersedes 4 bays (8054172264).
 
-Decisions for Shano are marked **[R1]–[R8]** and collected in §12, each with a recommendation.
+What revision 2 changes is listed in §14. Decisions are marked **[Rn]** and collected in §12.
 
-## 1. The problem
+## 1. The problem and the owner's intent
+- **The problem:** today a lift shaft may share cells only with a lobby (U3). Shano's tower has
+  reached the old limits (64 bays, G–29, B1–B3, all built), so it has no column where a new lift
+  can run from the lobby to the roof or into the basements without demolishing occupied rooms.
+- **Shano's intent (8054141987):** "allowing elevators to be constructed anywhere within the
+  tower, provided there is sufficient spacing between existing elevator shafts … the game should
+  automatically validate elevator placement and indicate whether the chosen location is
+  suitable."
+- **How this design applies it:** rooms are **never** a reason to refuse a lift. Only genuinely
+  necessary rules remain:
+  - bounds and span, and support;
+  - no overlap with stairs or another shaft;
+  - the approved 3-bay separation.
+- **Constraints carried over from the owner requirement:**
+  - no demolition or eviction;
+  - no loss of room identity, occupants, jobs or income accounting;
+  - journeys and saves handled correctly;
+  - the same rules on every action and in save validation;
+  - original, distinct art.
 
-Today a lift shaft may share cells only with a lobby (U3). Every other storey it spans must be
-empty, or the build is refused with "Space is occupied by …". Shano's tower has reached the old
-limits: 64 bays, G–29 and B1–B3, all built. It therefore has **no column** where a new lift can
-reach from the lobby to the roof or into the basements. His only options are demolishing occupied
-offices, flats or cafés, which loses tenants and income, or living with waits of about an hour.
+## 2. Measurements: capacity versus routing (headless, synthetic tower)
+**Evidence:** [transport-baseline](https://github.com/shanebl030-glitch/RBSB-Tower/tree/wip-screenshots/transport-baseline).
+It holds the scripts, the experiment diff, raw logs and `SUMMARY.md`. `REPRO.md` gives the base SHA
+`ea726c4` (game code identical to `b393040`), the engine, the commands, the fixture, the
+determinism note (there is no external seed; the simulation is hash-deterministic and runs A and B
+reproduced day for day), and `SHA256SUMS.txt`.
 
-**Owner requirement (8053243112):**
-- Place a lift in a lobby and drag it to the top, or down through basement facilities, without
-  demolishing occupied rooms.
-- Lifts must be sensibly separated.
-- No automatic demolition, eviction, or loss of room identity, occupants, jobs or income
-  accounting.
-- Save data and passenger journeys must be handled correctly.
-- The rules apply consistently on build, extend, shorten, remove, undo/redo and save validation.
-- The transport layer must be visually distinct from the room art, with original art.
+**Fixture:**
+- 64 bays, G–29 and B1–B3;
+- 9 lobbies, 54 offices, 80 flats and 27 basement cafés;
+- 564 people, staged full occupancy;
+- 4 days from day 1, 07:00, with no warm-up.
 
-## 2. Measurements first: capacity versus routing (headless, synthetic tower)
-
-James asked to "distinguish genuine capacity/congestion from routing/dispatch defects with
-instrumentation before changing policy". The synthetic tower used:
-- **Plot:** the eaaffed limits, 64 bays, G–29 and B1–B3.
-- **Lobbies:** 9 across the ground floor.
-- **Rooms:** offices on floors 1–9 (54 units), flats on floors 10–29 (80 units), 27 basement
-  cafés.
-- **Lifts:** two full-height B3–29 shafts at the edges.
-- **Load:** full occupancy, 564 people, 4 simulated days.
-
-Evidence: [transport-baseline](https://github.com/shanebl030-glitch/RBSB-Tower/tree/wip-screenshots/transport-baseline),
-with the scripts, raw logs and checksums.
-
-**It reproduces Shano's own figures** (day 108: 657 people, average wait 52 min, longest 6 h 06 m,
-ride 2 m 59 s, 1,080 café visitors). The synthetic tower gave an average wait of 47–57 min, a
-longest of 5.8–6.9 h, rides of 164–174 s, and 1,080 café visitors per day. So this fixture is a
-fair stand-in that never touches his save.
-
-| Config | Lifts | Routing | Avg wait (min) | Longest wait (h) | Avg trip (min) | Riders per lift (avg in car) |
+| Run | Total shafts | Routing | Avg wait (min) | Longest (h) | Avg trip (min) | Peak queue per lift (days 1–4) |
 |---|---|---|---|---|---|---|
-| A | 2 edge | today | 47.2–56.5 | 5.8–6.9 | 53.3–62.8 | L1 5.3, L2 1.1 |
-| B | 2 edge + 1 side (the only spot allowed today) | today | 45.3–57.5 | 5.7–7.0 | 52.7–63.4 | L1 5.3, L2 1.1, **new 0.0** |
-| C | 2 edge | queue-aware (experiment) | 33.1–40.8 | 5.0–6.2 | 44.6–53.8 | L1 4.4, L2 2.7 |
-| D | 2 edge + 1 side | queue-aware (experiment) | 31.2–37.8 | 4.9–6.0 | 42.6–51.4 | 4.3 / 1.2 / 0.9 |
-| E | 2 edge + **2 interior** (retrofit, experiment) | today | **12.4–15.2** | 3.0–3.6 | 16.2–19.3 | 0.8 / 2.4 / 2.3 / 0.2 |
-| F | 2 edge + 2 interior | queue-aware | 9.0–10.2 | 2.5–3.3 | 14.0–15.7 | 1.1 / 1.8 / 2.1 / 0.8 |
-| G | 2 edge + **4 interior** | today | 6.4–7.8 | 2.1–2.2 | 9.7–11.2 | edge L2 **0.0** |
-| H | 2 edge + 4 interior | queue-aware | **4.8–5.7** | **1.1–1.4** | 8.3–9.6 | 0.6 / 1.0 ×4 / 0.2 |
+| A | 2 (edges) | today | 47.2–56.5 | 5.8–6.9 | 53.3–62.8 | L1 382, 445, 434, 478; L2 8–11 |
+| B | 3 (+ side bay 60) | today | 45.3–57.5 | 5.7–7.0 | 52.7–63.4 | L3 **0** every day |
+| C | 2 | queue penalty (probe) | 33.1–40.8 | 5.0–6.2 | 44.6–53.8 | |
+| D | 3 | queue penalty (probe) | 31.2–37.8 | 4.9–6.0 | 42.6–51.4 | |
+| E | 4 (+ interior 21, 39) | today | 12.4–15.2 | 3.0–3.6 | 16.2–19.3 | |
+| F | 4 | queue penalty | 9.0–10.2 | 2.5–3.3 | 14.0–15.7 | |
+| G | 6 (+ interior 12, 24, 36, 48) | today | 6.4–7.8 | 2.1–2.2 | 9.7–11.2 | edge L2 **0** |
+| H | 6 | queue penalty | 4.8–5.7 | 1.1–1.4 | 8.3–9.6 | |
 
-"Experiment" rows ran on a scratch copy with experiment-only changes, which are **not proposed
-code**:
-- **Queue-aware:** boarding a lift costs its current queue length × 60 s when a route is planned.
-- **Interior:** shafts are allowed through any room.
+Corrections from revision 1:
+- The A peaks are now quoted from `run-A.log`; revision 1 quoted run B's lift 1 by mistake.
+- Total shafts include the interior ones. The script's `lifts=` line counts only edge and side
+  shafts.
+- B and D's side shaft at bay 60 is closer than the approved 3-bay gap, so it is a probe only.
 
-With both experiments switched off, the scratch copy reproduces the unmodified code day for day.
+**What the experiments are, and are not:**
+- Runs C–H ran on a scratch copy with two **probes**:
+  - boarding a lift costs its queue length × 60 s when a route is planned, with the route cache
+    off;
+  - shafts may share cells with any room. The tower's integrity check duly reports "A lift shaft
+    shares a cell with something other than a lobby."
+- All shafts are placed before the simulation starts, with counters restored. There is no live
+  construction, cost, re-routing during edits or migration.
+- **The probes prove none of U4's validity, costs, live re-routing or migration, and they are not
+  the T1 policy.**
+- 564 people is not Shano's 657. The figures are comparable in kind; **no particular improvement in
+  his tower is promised**.
+- Averages count completed trips only: people still waiting at the end of a day are missing, which
+  biases the figures low. T1 fixes the measurement (§10).
 
-**Findings**
-1. **A routing defect, separate from capacity.** Route choice uses a fixed 60 s wait estimate,
-   and routes are cached per origin and destination (`TransportNetwork.find_route`). Everyone
-   going to the same place takes the same lift for ever, whatever its queue.
-   - In A, lift 1 has peak queues of 371–459 people while lift 2 peaks at about 10.
-   - A third lift added where today's rules allow it (B) carries **nobody**.
-   - So adding lifts in today's game can do nothing. This is very likely part of what Shano sees.
-2. **Interior lifts are the biggest lever.** Two interior shafts cut the average wait about 4×
-   with today's routing; four interior shafts give about 7×. Retrofitting is therefore the
-   change that matters most to Shano's tower.
-3. **Queue-aware lift choice adds 25–40 %** and spreads the load. Without it, some lifts sit idle
-   (the edge lift in G).
-4. **The longest waits stay at hours even with six lifts.** That is not explained by average
-   capacity. It needs its own diagnosis before any policy change: wait percentiles, waits by
-   floor and direction, full cars passing by, and the collective-dispatch order. This belongs in
-   T1 (§11).
+**Findings:**
+1. **Route choice is load-blind.** It uses a fixed 60 s lift estimate, and routes are cached per
+   origin and destination. A lift added where today's rules allow carried nobody (B), and in G an
+   edge lift sat idle.
+2. **Interior lifts are the largest lever**: about 4× with two more, about 7× with four more,
+   on this fixture.
+3. **Queue-aware choice** adds roughly 25–40 % on this fixture.
+4. **Waits longer than 1 h remain even with six shafts (H).** Starvation is diagnosed separately
+   in T1 before any policy change.
 
 ## 3. Alternatives assessed
 
-| Option | What it means | Assessment |
-|---|---|---|
-| **A. Shaft layer through rooms** (recommended) | Generalise U3: a shaft may share cells with a lobby, café, office or flat, and later room types opt in. Rooms keep their id, footprint, type, occupants, spots, tenancy and accounts. They lose the floor space under the shaft for drawing only. | Meets every owner requirement. It builds on the existing two-layer model (`_cells`/`_shaft_cells`, U3), entrance rule and lobby free-span drawing. Moderate code change; no change to room records. |
-| B. Reserved "transport core" zones | The player marks a vertical core; rooms are re-shaped around it. | Changes room widths and positions, so identity, spots and rent change. Retrofits would need demolition-like edits. Rejected. |
-| C. Split rooms | A shaft splits a room into two rooms. | New ids, a split tenancy and ledger history, and evictions in effect. Rejected. |
-| D. Automatic relocation or eviction | The game moves or removes rooms in the way. | Explicitly forbidden. Rejected. |
-| E. Pass-through shafts without landings in rooms | The shaft crosses rooms but stops only at lobbies, or at sky lobbies later. | Useless for retrofits, because office and flat floors couldn't board. Kept for **express lifts in 0.4.0** as a per-floor "no stop" option. |
-| F. More lifts outside the footprint (side margins) | Already possible where there is space. | Doesn't scale. In a full plot there is no space, and finding 1 shows such lifts stay idle with today's routing. |
+| Option | Assessment |
+|---|---|
+| **A. Independent shaft and landing layer over rooms** (recommended) | Rooms are never a veto. A shaft may cross a lobby, café, office or flat (and opted-in future types). Room records, occupants, tenancy and accounts are untouched; only the room's **drawing** is re-laid around the shaft. Builds on the existing two-layer model (`_cells`/`_shaft_cells`), the U3 entrance logic and the lobby `_free_spans` drawing. |
+| B. Reserved core zones that reshape rooms | Changes room widths and positions, and therefore identity and spots. Rejected. |
+| C. Room splitting | New ids and effective eviction. Rejected. |
+| D. Automatic relocation or eviction | Forbidden. Rejected. |
+| E. Pass-through shafts without landings in rooms | Rooms couldn't board. Kept for express lifts in 0.4.0 as "no stop" floors. |
+| F. Side-margin lifts only | No space in a full plot, and finding 1 shows they sit idle with today's routing. |
+| *Revision 1's R7 (half width plus a 3-bay run)* | **Withdrawn.** It vetoed placements because of rooms, which the owner's intent rules out. Revision 1 called it unrestricted placement; it was not. |
 
-## 4. Rules (option A)
+## 4. Rules
 
 ### 4.1 What a shaft may share cells with
 
-| Base-layer occupant | Shaft may share? | Notes |
+| Base occupant | Shaft may share? | Why |
 |---|---|---|
-| Empty | yes (as today) | |
-| Lobby | yes (U3, unchanged) | The entrance rule U3-E still holds: 2 free adjacent bays per connected lobby. |
-| Café, office, flat (apartment) | **yes (new)** | The usable-space rule (§4.3) must hold for the room. |
-| Stairs | **no** | Stairs are transport; overlap would hide a flight and confuse routes. |
-| Another lift shaft | **no** (as today) | |
-| Future types | Opt in per type in `game_rules.json` (`shaft_may_pass: true`) | Default false, so a new type must decide. |
+| Empty, lobby (U3) | yes | unchanged |
+| Café, office, flat | **yes, with no room-size condition** | Rooms are re-drawn around it (§7); nothing about the room changes. |
+| Future room types | opt-in flag `shaft_may_pass` in `game_rules.json` (default false) | Each new type decides, so a type that truly cannot host one (e.g. a future machine room) is explicit. |
+| **Stairs** | **no** (R8, kept) | A flight occupies its 2 bays on 2 storeys. A shaft through it would hide the flight and cut its route. |
+| **Another shaft** | **no** | Two cars can't share a well. |
 
-**Both build orders are allowed [R5]**, as in U3. A café, office or flat may be built over or
-beside an existing shaft, under the same usable-space rule. The rules are the same whichever came
-first, so a room demolished next to a shaft can be rebuilt.
+**Both build orders work [R5].** A room may be built over or next to an existing shaft. The rules
+are the same either way, so a room demolished next to a shaft can always be rebuilt.
 
-### 4.2 Lift-to-lift separation [R1]
-- **Proposal: at least 2 clear bays between any two lift shafts that share a floor**, measured
-  edge to edge. Stairs and rooms don't count.
-- Configurable in `game_rules.json` as `lift_min_gap_bays`, validated to 0–8, default 2.
+### 4.2 Lift separation (R1, **approved by Shano: 3 clear bays**)
+- **The rule:** at least **3 clear bays edge to edge** between two lift shafts on any floor they
+  both span.
+- **Configuration:** `lift_min_gap_bays` in `game_rules.json`, validated to 0–8, default **3**.
+- **Capacity:** with 3-bay shafts, a 64-bay floor holds at most **11** parallel shafts
+  (11 × 3 + 10 × 3 = 63). Wider plots in 0.4.0 scale the same way.
+- **Shafts whose floor ranges don't overlap** (one in the basements, one above) have no gap
+  requirement.
+- **When it is checked:**
+  - **build**: on every floor of the new shaft;
+  - **extension**: on every added floor;
+  - **shortening or removal**: never creates a violation, so always allowed;
+  - **undo/redo**: replays use the same check. A redo that would conflict with something built
+    since is refused with the reason, and the history entry is kept;
+  - **save validation**: see §6.
+- **Lifts already closer than this [R2]:** grandfathered; see §6.2 for the exact rules. Nothing is
+  moved.
 
-Why 2:
-- it leaves a full entrance-width strip (U3-E) between cores, so rooms and lobbies keep usable
-  space;
-- each landing has room for the first queue places of both directions (queues start 34 px from
-  the doors, and 2 bays = 64 px);
-- the cores stay visually readable;
-- a 6-bay café can never be swallowed by two shafts.
+### 4.3 Placement feasibility and the one unavoidable exception
+With rooms no longer vetoing, a full-height shaft is refused only by the bounds, the span, the
+gap, stairs or another shaft. Here is a column sweep using exactly these rules, over the 62
+possible left bays of a 3-bay shaft; it is design arithmetic, and the script and output are in the
+evidence folder:
 
-Alternatives:
-- **1 bay:** denser lifts, but queues of neighbouring shafts overlap at once and rooms can be
-  cut to slivers.
-- **3 bays:** more room for queues, but fewer lifts fit in a 64-bay plot (about 10 instead of 12).
+| Fixture (2 edge shafts at bays 0 and 57, rooms everywhere) | Legal B3–29 columns | Extra full-height shafts that fit |
+|---|---|---|
+| Dense, no stairs | 46 / 62 | up to 8 |
+| Dense + one stacked stair column | 42 / 62 | up to 8 |
+| Stair flights staggered every 2 storeys | 26 / 62 | up to 6 |
+| A flight starting on **every** storey, staggered | **0 / 62** | **0** |
 
-**Applied consistently:**
-- **Build, and extending a shaft's floor range:** the gap must hold on every floor the new or
-  added cells occupy.
-- **Shortening or removal:** never creates a violation, so always allowed (subject to the other
-  rules).
-- **Undo/redo:** replays go through the same checks. A redo that would now break the gap (because
-  another lift was built since) is refused, with the reason, and the history entry is kept.
-- **Save validation:** see §6.
+**Stairs are the only room-like blocker kept, and in a heavily staggered stair layout they can
+leave no full-height column.** Usable alternatives (decision **R9**):
+1. **Tallest legal span.** While dragging, the preview shows how far the shaft can go from the
+   chosen start, stopping below the first blocked storey. Shano can build it and continue with
+   another shaft from a free column, transferring at that floor.
+2. **Nearest legal columns.** For the span being dragged, the preview marks the nearest legal left
+   bays on either side, for example "Nearest columns that fit B3–29: bays 22 and 28". Clicking a
+   marker moves the preview there.
+3. **Move a stair flight (recommended as part of U4).** A new action moves one flight to another
+   legal place on the same storeys, in a single undoable step.
+   - People on that flight finish the flight first.
+   - Routes re-plan.
+   - The cost is a fixed fee, not a demolish-and-rebuild loss (the fee amount is a decision for
+     Shano).
+   - It is refused, with the reason, where the new place breaks the stairs' own rules.
 
-**Existing close pairs [R2]:**
-- Older towers may already have lifts closer than 2 bays, since no gap rule existed.
-- **Recommendation: grandfather them.** When an older save is loaded, every close pair is
-  recorded with its shared floor range in `legacy_close_pairs`.
-- Such a pair may stay, be shortened or be removed. It may not be extended so that its shared
-  range grows.
-- The inspector shows "Closer than the 2-bay lift spacing (built before the rule)".
-- Nothing is moved or removed.
+   This turns "no column" into "move one or two flights".
+4. **Allowing shafts through stairs (reversing R8)** is assessed but not recommended: a hidden
+   flight and a route crossing a car well would confuse play.
 
-### 4.3 Usable space in a room crossed by shafts [R7]
-- **Proposal:** a café, office or flat must keep **at least half its width free** (rounded up),
-  and a **free run of at least 3 bays**.
-- What that allows:
-  - café (6 bays): at most one shaft;
-  - office (8): at most one shaft;
-  - flat (12): up to two shafts, with the gap rule.
-- The 3-bay run keeps space for the room's spots (6 desks, 3 home places, café seats), its door
-  and its furniture. The half-width minimum keeps the room recognisable.
-- **Lobbies keep their own rule** (U3-E entrance), unchanged.
-- **Shano's exact case passes.** At B1, bay 14, through two adjacent cafés at bays 9–14 and
-  15–20, the cafés keep 5 and 4 free contiguous bays. The two-café blocker list in his screenshot
-  becomes "passes through Café (B1) ×2".
+Shano's own tower may or may not have staggered stairs. His preview will show it at once, and the
+design never claims his requirement is met where the stairs leave no column. The B1 bay-14
+two-café case is legal under these rules: no stairs or shaft there, and the gap is kept from the
+lifts at bays 0 and 57.
 
-### 4.4 Everything else is unchanged
-- **Plot bounds** and the lift span limit: at most 33 storeys, B3 to 29 at today's limits.
+### 4.4 Unchanged rules
+- **Bounds and span:** at most 33 storeys, B3–29 at today's limits.
 - **Support:**
-  - a shaft above ground needs built bays beneath its bottom storey (shaft and room cells both
-    count);
-  - a basement shaft hangs from built space.
-- **No overlap with stairs or other shafts.**
-- **The lobby entrance rule** U3-E, and the L3 rule that a lobby can't be demolished while a shaft
-  stands in it.
+  - a shaft above ground needs built bays beneath its bottom storey, from room or shaft cells;
+  - a basement shaft hangs from built space;
+  - a shaft spanning the ground floor is anchored.
+- **Lobbies:** a connected lobby keeps an entrance of 2 adjacent free bays (U3-E). With 6-bay
+  lobby sections and a 3-bay gap between shafts, this can no longer refuse a placement: a section
+  keeps at least 3 free bays, so it always has a run of 2. It is kept as a safety check (and for a
+  smaller gap setting).
+- **L3:** a lobby is never demolished while a shaft stands in it.
 - **Money:**
-  - build and extension costs as today, with no retrofit surcharge [R4];
-  - refunds as today;
+  - costs and refunds as today, with no retrofit surcharge [R4];
   - the ledger identity is unchanged.
-- **Demolishing a room crossed by a shaft is allowed.** The shaft stays, and the usual support
-  rules decide what else may go. A shaft is never removed by demolishing a room.
-- **Demolishing or shortening the shaft** leaves the rooms exactly as they were.
+- **Demolishing a room a shaft crosses is allowed.** The shaft stays. Demolishing or shortening
+  the shaft leaves rooms exactly as they were.
 
-## 5. What happens to rooms, people and money
-- **Rooms:**
-  - nothing in a room's record changes (id, type, bay, width, floor, tenancy, move-in date);
-  - nobody is evicted, and rent and café takings are unchanged [R3];
-  - upkeep is unchanged.
-- **Spots (P3.1):**
-  - spot numbers are logical and stay with their holders;
-  - only their **drawn positions** move into the free bays (§7);
-  - nobody's spot changes, so the snapshot and save are unchanged.
-- **Walking:**
-  - room cells under a shaft stay walkable, as do lobby cells today, so corridors through a floor
-    still connect;
-  - people pass the shaft at floor level.
-- **New landings:**
-  - a retrofit shaft has a landing on every floor it spans, as every shaft does today;
-  - people board and alight inside the café, office or flat on that floor;
-  - the landing x is the shaft centre (as today).
-- **Journeys during a retrofit** (all existing mechanisms; tests in §9):
-  - building or extending changes the layout; the network is rebuilt, and people on their way
-    re-plan (`_replan`), counted in the day's `replans`;
-  - people in cars or queues of other lifts are unaffected;
-  - shortening or removal with riders uses the U2 live-transfer and removal handling: nobody is
-    lost; riders alight at the nearest served floor or re-plan, as today;
-  - a trip with no way on is abandoned and counted, never silently dropped.
+## 5. Rooms, people and money
+- **Room records never change:** id, type, bay, width, floor, tenancy, move-in date, rent,
+  takings and upkeep [R3]. Nobody is evicted.
+- **Spots (P3.1)** are logical and stay with their holders. Only their **drawn** positions are
+  re-laid into the uncovered parts of the room (§7).
+- **The arrival point inside a crossed room.**
+  - Today people walk to the room's centre (`_room_point`). If a shaft covers the centre, the
+    point moves to the centre of the nearest uncovered stretch, ties to the left. This is the
+    same rule U3 uses for a lobby entrance.
+  - Rooms not crossed keep exactly today's point, so towers without retrofits behave
+    identically.
+  - People already walking to a moved point re-plan, and the re-plan is counted.
+- **Walking:** room cells under a shaft stay walkable, so a floor's corridor still connects. People
+  cross in the foreground passage (§7).
+- **Landings:** every storey a shaft spans has a landing, as today, so people board and alight
+  inside cafés, offices and flats.
+- **Live edits:**
+  - **build or extend**: the network is rebuilt, people on the way re-plan (counted), and queues
+    and cars of other lifts are untouched;
+  - **shorten or remove with riders or queues**: the existing U2 live-transfer and removal paths
+    apply; nobody is lost, and a trip with no way on is abandoned and counted, never silently
+    dropped;
+  - **no queue is silently cleared, and arrival demand never changes** because of an edit.
 
-## 6. Saves (format 9) and compatibility
-- **Written only when needed.** Format **9** is written only while at least one shaft shares
-  cells with a café, office or flat. Otherwise the format is 8 (a shaft in a lobby) or 7, exactly
-  as today, so existing builds keep opening those files.
-- **Contents.** Format 9 adds no room fields. It adds `legacy_close_pairs` to the state, which the
-  checksum covers: an array of `[shaft id a, shaft id b, first floor, last floor]`.
+## 6. Saves (format 9), history and compatibility
+
+### 6.1 Format 9
+- **Written only while needed:** only while at least one shaft shares cells with a non-lobby room.
+  Otherwise the format is 8 (a shaft in a lobby) or 7, exactly as today.
+- **Contents:** no room fields change. The state gains `legacy_close_pairs`, which the checksum
+  covers (§6.2).
 - **Validation of a format 9 file:**
-  - every shared cell follows §4.1;
-  - every crossed room meets §4.3;
+  - every shared cell is allowed by §4.1;
+  - stairs and shafts never overlap;
   - every lobby keeps an entrance;
-  - every pair of shafts on a shared floor is either at least `lift_min_gap_bays` apart, or
-    listed in `legacy_close_pairs` with its shared range inside the recorded one;
-  - every listed pair exists and is genuinely close.
-- **A file that declares 8 or older** keeps its own format through validation, as U3 did. Any
-  shaft in a non-lobby room is refused, even with a recomputed checksum.
-- **Old saves:**
-  - On loading a format ≤ 8 save, close pairs are computed and grandfathered. They are written
-    into the file only if it is later saved as format 9.
-  - A format 8 save written again without retrofits needs no list: the in-game rule prevents
-    growth, and the list is recomputed at the next load.
-- **Before the first format 9 save** of a slot, the existing file is copied to
+  - every shaft pair on a shared floor is either at least `lift_min_gap_bays` apart, or a valid
+    listed pair within its recorded range;
+  - arrival points are derived, not stored.
+- **A file declaring 8 or older** keeps its format through validation (as in U3). Any shaft in a
+  non-lobby room is refused, even with a recomputed checksum.
+- **The pre-9 copy:** before the first format 9 save of a slot, the current file is copied to
   `slot_N.pre-9-K.rbsbsave`, read back and compared byte for byte. If that fails, the save is
-  refused. This is the generalised U3 rule, the same one the safe-updates design uses (§6.4
-  there).
-- **Old builds:**
-  - `b39304010d76` (Shano's current test build) and `eaaffed7d29f` read up to format 8 and 7
-    respectively.
-  - They refuse format 9 cleanly with "made by a newer version" and leave the file untouched.
-  - This is **tested with the real executables**, as in U3c.
-- **Going back to an older build** needs one of:
-  - the `pre-9` copy;
-  - a save with the retrofit shafts removed (written as 8 or 7 again);
-  - the updater's rollback plan (safe-updates design §6.5, which records `"9": ["shaft_in_room"]`
-    in `saves.reads`).
+  refused. This is the generalised U3 rule, shared with the safe-updates design §6.4.
+- **Going back down:** removing the last crossing makes the next save 8 or 7 again. The same copy
+  rule applies whenever a slot's format would go up again; a later 8 → 9 adds a new numbered copy.
+  **Old timelines are never overwritten.**
 
-## 7. Drawing and interface (original art)
-- **Shaft as a structural core:**
-  - drawn on the transport layer, in front of the room's back wall and furniture and behind
-    people at the landing;
-  - concrete side frames with cut wall returns where the room's wall meets the core;
-  - a slim landing vestibule (door surround, call panel, floor plate) on every floor;
-  - its own lighting: landing lamp and indicator always lit, independent of P3.2 room lighting.
-  - A faint vertical hatch on the frame distinguishes the core from room art at every zoom.
-- **Rooms crossed by a shaft:**
-  - furniture is laid out only in the free spans, generalising U3's `_free_spans` from lobbies to
-    cafés, offices and flats;
-  - desks, home places and café seats are re-laid in the free spans, in the same number;
-  - the door and sign sit in the largest free run;
-  - no person is ever drawn inside a shaft span unless they are in the car or crossing its doors.
-- **Queues** keep today's rules: up on the left, down on the right, with the far badge for long
-  queues. The 2-bay gap keeps neighbouring cores' first queue places apart.
-- **Preview while dragging:**
-  - every crossed room is outlined, with the line "Passes through: Café (B1) ×2, Office (floors
-    1–9)… they stay open";
-  - the room that would come closest to the usable-space limit is named: "Café (B1) keeps 4 of 6
-    bays".
-- **Refusal messages** name and outline the blocker:
-  - "Too close to Lift (bays 57–59): keep 2 clear bays between lifts";
-  - "Café (B1) would keep only 2 free bays; a café needs 3 together";
-  - "Cannot pass through Stairs";
-  - "Space is occupied by Lift".
+### 6.2 Grandfathered close pairs: exact rules
+- **Shape:** each entry is `[a, b, first, last]`, where `a < b` are shaft ids (canonical order) and
+  `first ≤ last` is the shared floor range at which the pair was found closer than the gap.
+  There are no duplicates, and entries are sorted by `(a, b)`.
+- **Validation:** both ids must be existing shafts; the pair must genuinely be closer than the
+  gap; the floors must lie within the plot; and the pair's **current** shared range must lie
+  inside `[first, last]`. A malformed, duplicated, contradictory or unnecessary entry rejects the
+  file.
+- **Created only when an older save is loaded.** Normal construction **never** creates a new
+  entry: a build or extension that would make a new close pair is refused.
+- **Shrinks when shortened.** After any change, each entry's range is reduced to the pair's
+  current shared range. An entry is **pruned** when the pair no longer shares a floor or is no
+  longer close, for example after a removal.
+- **Never grows by construction.** The single exception is **undo and redo within a session**:
+  the history entry carries the pair's previous range, so undoing a shortening restores exactly
+  the earlier layout and range, and redo re-applies it. History is not saved, so after a reload
+  the shrunk range is final.
+- **Format 7 and 8 files** don't store the list. It is recomputed on load, and it can only shrink
+  in play. If such a file is tampered to bring shafts closer, those pairs are simply
+  grandfathered again on load. That is a layout older builds could make anyway, so nothing is
+  gained.
+
+### 6.3 Old builds
+- `b39304010d76` (Shano's current test build) reads formats up to 8, and `eaaffed7d29f` up to 7.
+  Both refuse format 9 cleanly with "made by a newer version", leaving the file untouched. This is
+  **tested with the real executables**, as in U3c.
+- To go back to an older build:
+  - restore the `pre-9` copy;
+  - or remove the crossings and save, which writes 8 or 7;
+  - or use the updater's rollback plan (safe-updates §6.5, with `saves.reads` `"9":
+    ["shaft_in_room"]`).
+
+## 7. Drawing: an independent transport layer, coherent with walking
+- **The core:**
+  - drawn as a structural core: concrete side frames, cut wall returns where the room wall meets
+    it, and a faint vertical hatch;
+  - a landing vestibule on every storey: door surround, call panel and floor plate;
+  - its own lighting, always lit, independent of P3.2 room lighting;
+  - distinct from room art at every zoom; tested with screenshot checks at the near, mid and far
+    zoom levels.
+- **Layer order, back to front:**
+  1. room back wall and furniture (only in uncovered stretches);
+  2. the core frame and the car well (the car visible behind the doors);
+  3. the **foreground passage**: a slim floor plate across the core's full width at floor level,
+     drawn in front of the frame;
+  4. people.
+
+  A person walking across a floor passes **in front of** the core on that plate. They never clip
+  into the moving car, never disappear, and never jump. Boarding and alighting people use the
+  existing door-crossing painter.
+- **Re-laid room interiors:**
+  - **Every room's furniture is laid out over its uncovered stretches**, generalising U3's lobby
+    `_free_spans`.
+  - Desks, home places and café seats keep **their number**. They are distributed over the
+    stretches in proportion to width, at their normal size where they fit.
+  - **Where a stretch is narrow** (the narrowest possible is 1 bay, 32 px, for example a 6-bay café
+    with a centred shaft leaves 1 + 2 bays), items there are drawn **compact**: a narrower desk or
+    stool variant, at no less than 70 % scale.
+  - If a stretch is too narrow even for compact items, it holds a plant or service niche and no
+    spots; its spots move to the other stretches.
+  - Rooms crossed by a shaft may therefore look **more crowded**. That is honest: the room
+    keeps all its places in less drawn floor space.
+- **The door and sign** sit in the largest uncovered stretch, at the arrival point (§5).
+- **Queues** keep today's rules: up on the left, down on the right, 34 px from the doors, 11 px per
+  place.
+  - Between two cores 3 bays apart (192 px between centres), the up queue of one and the down
+    queue of the other meet after about 11 places each.
+  - Each queue is therefore **capped to its half of the space between cores** (or to the room or
+    lobby edge). Anyone beyond the cap joins a "+N" count at the end of that line, like today's
+    far badge.
+  - Queues of neighbouring cores, including grandfathered close pairs, **never draw over each
+    other** at any zoom.
+- **Preview** (green = legal, red = refused):
+  - the span, its cost and its legal range: "B3–29 · $… · can reach B3–29";
+  - the rooms passed through, outlined: "Passes through: Café (B1) ×2, Office (1–9) … they stay
+    open";
+  - refusals name the blocker and outline it, with what is needed:
+    - "Too close to Lift (bays 57–59) on floors 3–29: needs 3 clear bays, has 1";
+    - "Stairs on floor 12, bays 30–31";
+    - "Space is occupied by Lift";
+  - the nearest legal columns and the tallest legal span (§4.3).
+
+  This applies to both a new drag and a handle extension.
 - **Inspector:**
-  - a room shows "A lift passes through here (bays 14–16) · 4 of 6 bays free", with a link to the
-    shaft;
-  - a shaft lists the rooms it passes through, as links (like U3's lobby links).
-- **Help:** one new row, in the existing scrolling Help.
+  - a room shows "A lift passes through (bays 14–16)", with a link;
+  - a shaft lists the rooms it crosses and any grandfathered close neighbour ("closer than the
+    3-bay spacing; built before the rule");
+  - links work both ways.
+- **Help:** one new row, inside the existing scrolling Help (its fit test covers it).
 
 ## 8. Effects on other plans
-- **Safe updates design:**
+- **Safe updates:**
   - `saves.reads` gains `"9": ["shaft_in_room"]`;
-  - the rollback plan (§6.5 there) treats format 9 slots like format 8 slots going back to
-    eaaffed;
-  - the frozen eaaffed classifier and the real `b393040` reader both refuse format 9 (tested).
-  - Adopting Shano's **test-profile** save is covered there (§10 addition).
+  - the rollback plan treats format 9 like format 8 for older targets;
+  - the test-profile save adoption is already in that design (§10).
 - **Big Tower (0.4.0):**
-  - the same shaft layer is how sky lobbies and express shafts cross existing floors;
-  - option E (no-stop floors) is added there;
-  - the gap rule and the usable-space rule carry over unchanged.
+  - the same layer carries express shafts and sky lobbies;
+  - option E adds "no stop" storeys;
+  - the gap and stair rules carry over;
+  - the 11-shaft maximum per 64 bays grows with plot width.
 
-## 9. Tests (red first)
+## 9. Tests (red first; U4 rules only, no probe code)
 
 | Area | Cases |
 |---|---|
-| Overlap matrix | A shaft through a café, office or flat (each, centre and edges), a lobby (U3 unchanged), stairs (refused) and a shaft (refused); a room built over an existing shaft (both orders); a future type without the flag (refused). |
-| Usable space | Each room type at exactly half, under half, and a free run of 2 versus 3; two shafts in a flat with and without the gap; **Shano's B1 bay 14 two-café case** passes with the right preview text. |
-| Spacing | Gap 1 versus 2 versus 3 bays on a shared floor; no shared floor (allowed); extension into a too-close range refused; shortening and removal always allowed; redo refused after a conflicting build, with the history kept; `lift_min_gap_bays` limits validated; legacy close pairs loaded, kept, shortened, removed, extension refused, inspector note shown. |
-| Rooms unchanged | Before and after a retrofit and its removal: every room's record, tenancy, occupants, spots and day-book figures identical; no evictions; the ledger identity holds; refund and cost exact. |
-| Journeys | A retrofit built, extended, shortened and removed **at rush hour** on the dense fixture: no person lost; re-plans and abandoned trips counted; riders handled by the U2 paths; `verify()` clean every tick. |
-| Determinism | The same actions at the same ticks give identical snapshots; save and load before and after a retrofit, then continuing a day, equal continuing directly. |
-| Save | Format 9 only while a shaft crosses a non-lobby room, back to 8 or 7 after removal; `legacy_close_pairs` checksummed and validated (tampered list, fake pair, grown range refused); a file declaring 8 with a room crossing refused; `pre-9-K` copy made, verified, never overwritten, save refused if the copy fails; **real `b393040` and `eaaffed` executables refuse format 9 cleanly and leave the file untouched.** |
-| Drawing | No person drawn inside a shaft span (except boarding); furniture only in free spans; the same number of desks, places and seats; day and night stills; core distinct at every zoom (screenshot check). |
-| UI | Preview lists the crossed rooms; each refusal message and blocker outline; inspector links both ways; Help row fits (the Help test). |
-| Acceptance (James) | Synthetic dense G–29/B3 fixture (§2): the B1 café case; an interior **G-to-29** shaft and a **B3-to-29** shaft; spacing rejection; extension of existing shafts; several lifts with routes at full rush-hour capacity; **before and after the same workload**: waits, longest wait and throughput, compared with §2's table; QA stills of the interior shaft by day and night, with queues; a short clip. |
+| Overlap | A shaft through a café, office or flat at **every** offset, including centred splits such as 1 + 2 in a café; through a lobby (U3 unchanged); stairs refused; a shaft refused; a future type without the flag refused; both build orders. |
+| Spacing (R1 = 3) | **2 clear bays refused; 3 and 4 accepted**; floor ranges that don't overlap (allowed); extension into a too-close shared range refused; shortening and removal always allowed; undo/redo, including a redo refused after a conflicting build; `lift_min_gap_bays` bounds; an 11-shaft floor (63 bays) accepted and a 12th refused. |
+| Close pairs | Migration from 7 → in-memory → saved as 9, and 8 → 9; canonical order and deduplication; shrink, prune on removal, no regrowth except undo/redo, final after reload; a new crossing next to a close pair; malformed, duplicate, contradictory or unnecessary entries refused; the inspector note. |
+| Feasibility | The column sweep repeated **with the real rules in the game**: dense, stacked-stairs, staggered and every-storey-staggered fixtures give exactly §4.3's counts. **The B1 bay-14 two-café case**, a continuous **G→29** and a **B3→29** interior shaft, built by drag **and** by extension, in both build orders; the tallest-span and nearest-column preview; moving a stair flight. |
+| Live edits on the dense fixture **at rush hour** | Live build, extend, shorten and demolish through the real construction path, with costs paid. After each: **no room lost or changed**, no occupant or tenancy change, no orphaned support, every room still reachable, entered rooms accessible, exact ledger identity and cost/refund amounts, no person lost, queues intact, re-plans and abandonments counted, `verify()` clean every tick. |
+| Determinism and continuation | The same actions at the same ticks give identical snapshots. Save and load before and after a retrofit, then continue a day: identical to continuing directly. |
+| Saves | Format 9 only while a crossing exists, back to 8 or 7 after removal; the `pre-9` copy on every up-transition, verified, never overwritten, save refused if it fails; tampered files refused (declared 8 with a crossing, or a bad list); **real `b393040` and `eaaffed` executables refuse format 9** and leave the file untouched. |
+| Walking and drawing | People walk both ways across one core, two cores 3 bays apart and a grandfathered close pair, at near, mid and far zoom: always in front of the core, no frame-to-frame jump beyond walking speed, never inside a car span unless boarding. Opposite queues between neighbouring cores never overlap. Furniture lies only in uncovered stretches, with the same counts, compact variants at no less than 70 %. Entrances and arrival points correct after extension and removal. |
+| UI | Green/red preview with cost, legal span, rooms passed through, blocker with floor and needed clearance, nearest columns; inspector links; the Help row fits. |
 
-The owner's day-110 copied save is **not a test fixture**. It is not uploaded or used. The
-synthetic fixture stands in for it.
+**Acceptance (James):**
+- dense G–29/B3 fixtures, including the staggered stair variant;
+- several lifts with routes at full rush-hour capacity;
+- **the same workload before and after the retrofit**, measured with the T1-grade protocol where
+  available (§10), otherwise clearly labelled completed-trip figures;
+- WIP stills at U4b; day and night rush footage at U4c.
 
-## 10. Implementation slices (after approval; each tests first, with James's QA)
-- **U4a, core:**
-  - overlap matrix, usable-space rule, gap rule with legacy pairs;
-  - history and redo checks, simulation journeys;
-  - format 9 save with validation, the `pre-9` copy, old-executable refusal tests.
-- **U4b, presentation:**
-  - core drawing, free-span room layouts, spot positions;
-  - preview, messages, inspector links, Help.
-- **U4c, acceptance:**
-  - the dense-fixture before/after workload;
-  - QA stills and clip, suite and CI, review comment.
+**The owner's day-110 copy is not a test fixture.** It is never uploaded and never used without
+his explicit permission.
 
-## 11. Sequencing proposal [R6]
-1. **Now:** James's re-review of the safe-updates design (revision 2) continues, unchanged.
-2. **U4 (this proposal):** review, then U4a–U4c. This is the owner's priority, and the
-   measurements show it is the biggest gain for his tower.
-3. **T1, transport diagnostics and queue-aware lift choice** (a separate design, high priority,
-   straight after U4):
-   - diagnostics: per-lift load, queue by floor and direction, wait percentiles and distribution,
-     full-car pass-bys, shown in the finance and inspector panels;
-   - then a load-aware route-choice policy, proposed for review with determinism and save
-     implications (routes are saved in the sim block);
-   - and the diagnosis of the hours-long longest waits (finding 4).
-   - T1 is separate from U4 so each change is measured on its own.
-4. **Safe updates SU1–SU6**, then final integrated QA and the Beta 2 candidate, as already
-   planned.
+## 10. Measurement protocol and T1 gates
+Every before/after comparison, both U4's and T1's, uses:
+- the same fixture and starting state, the same demand (no change to arrivals or departures),
+  the same horizon and the same warm-up (1 day discarded);
+- several fixture variants, because there is no RNG seed to vary.
 
-Shano keeps playing interim test builds through an isolated test profile. The safe-updates
-design will adopt that profile's save explicitly (§8).
+It reports:
+- departures, arrivals, and completed **and still-pending** trips at the horizon;
+- **ages of people still waiting**, sampled every minute, so the figures don't only count
+  completed trips;
+- wait percentiles (p50, p90, p99, max) by floor and direction;
+- abandoned and re-planned trips;
+- **full-car pass-bys**;
+- throughput per lift per hour.
 
-**Trade-off:** putting U4 and T1 before the updater means interim builds stay manual
-(test-profile) for longer. The alternative is updater first, with U4 later, which leaves Shano's
-tower congested for longer.
+No old queue is silently dropped.
 
-## 12. Decisions for Shano
+The harness becomes committed test tooling in U4c, after review.
 
-| # | Decision | Recommendation |
+T1 (separate design, after U4) must provide:
+- **Deterministic, bounded, cost-aware lift choice:**
+  - queue and load terms bounded;
+  - ties broken by stable id;
+  - the route cache invalidated on change, not removed;
+  - no oscillation (hysteresis, re-plan only at defined points);
+  - no starvation (waiting age raises priority);
+  - save continuation exact.
+- **Diagnosis of the waits longer than 1 h** before any dispatch change.
+- **Real CPU and frame-time comparisons at 1×, 3× and 10×**, on the dense fixture and larger,
+  measured here and on Shano's hardware (he has thermal concerns).
+- U4 and T1 are measured separately, so each gain can be attributed.
+
+## 11. Slices and order
+- **U4a, core:** overlap layer, gap rule and close pairs, arrival points, stair-flight move
+  (if R9 is approved), history, live-edit journeys, format 9 with old-executable tests.
+- **U4b, drawing:** core layer, foreground passage, re-laid interiors, queue caps, preview and
+  inspector, Help, **WIP stills**.
+- **U4c, acceptance:** the measurement harness, before/after on fixed workloads, **day and night
+  rush footage**, suite, CI and the review comment.
+
+**Order (R6; James supports it):**
+1. U4.
+2. T1.
+3. Safe-update stages SU1–SU6.
+4. Final QA and the candidate.
+
+Meanwhile Shano can try interim builds only as isolated test-profile candidates, each with his
+approval and with verified migration. James's review of the safe-updates design stays open.
+
+## 12. Decisions
+
+| # | Decision | Status / recommendation |
 |---|---|---|
-| R1 | Lift-to-lift spacing | **2 clear bays** between shafts sharing a floor, configurable (0–8). |
-| R2 | Lifts already closer than the new rule | **Grandfather them:** they stay, can be shortened or removed, but not extended closer. Nothing moved. |
-| R3 | Rent and takings of a room crossed by a shaft | **Unchanged in Beta 2.** Revisit with satisfaction and noise in 0.3.0. |
-| R4 | Retrofit price | **No surcharge:** a shaft costs the same through rooms as through empty space. |
-| R5 | Rooms built over an existing shaft | **Allowed**, with the same rules, so both orders work as in U3. |
-| R6 | Order | **U4, then T1** (diagnostics and queue-aware lifts), then the updater stages. |
-| R7 | Usable space in a crossed room | At least **half the width free and a 3-bay free run**. |
-| R8 | Stairs | Shafts **cannot** pass through stairs. |
+| R1 | Lift separation | **Approved by Shano: 3 clear bays edge to edge on shared floors** (configurable, default 3). |
+| R2 | Lifts already closer | Grandfather them (§6.2): kept, can shrink or be removed, never grow closer; nothing moved. |
+| R3 | Rent and takings of crossed rooms | Unchanged in Beta 2; revisit with satisfaction in 0.3.0. |
+| R4 | Retrofit price | No surcharge. |
+| R5 | Rooms built over existing shafts | Allowed (both orders). |
+| R6 | Order | U4, then T1, then the safe-update stages. |
+| R7 | Room-size condition | **Withdrawn.** Rooms never veto; interiors are re-laid instead (§7). |
+| R8 | Shafts through stairs | Not allowed (kept). |
+| R9 | When stairs leave no column | Add **"Move stair flight"** to U4, plus the tallest-span and nearest-column preview. The flight-move fee is for Shano to set. |
+
+## 13. Owner-save protection
+- Shano's original save and his day-110 copy are never test targets, never uploaded and never
+  modified.
+- Every test uses synthetic fixtures. A private copy is used only if he explicitly supplies one,
+  and it stays out of the repository and the evidence branch.
+
+## 14. Revision 2 changes (8054051052, 8054141987, 8054231587)
+- **R1 set to Shano's approved 3 clear bays** throughout: rules, configuration default, preview
+  text and tests (2 refused; 3 and 4 accepted; 11 shafts per 64 bays). This supersedes the 4-bay
+  instruction.
+- **R7 withdrawn.** Rooms never veto, interiors are re-laid (§7), and the column sweep, the stairs
+  exception and its alternatives are covered (§4.3, R9).
+- **Evidence corrections:**
+  - A peaks quoted from `run-A.log`;
+  - total shafts per run;
+  - a reproducibility record (`REPRO.md`) with base SHA, engine, commands, fixture, determinism
+    and checksums;
+  - probe limits stated;
+  - no promised improvement for Shano's 657-person tower.
+- **Walking and rendering coherence:** a foreground passage in front of the core, a re-pointed
+  arrival point in crossed rooms, capped queues between cores, and walking and drawing tests.
+- **Save and history invariants** (§6.2): canonical, deduplicated, validated, shrink and prune,
+  no new exceptions, undo/redo only, `pre-9` copy on every up-transition, live-edit assertions.
+- **Measurement protocol and T1 gates** (§10): fixed demand, warm-up, pending trips and waiting
+  ages, percentiles, pass-bys, throughput; a bounded deterministic policy without
+  oscillation or starvation; CPU and frame time at 1×, 3× and 10×; U4 and T1 kept separate.

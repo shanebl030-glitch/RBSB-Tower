@@ -23,7 +23,8 @@ Created By Shane BlackbuRn
    lighting (`docs/P3-PROPOSAL.md` §6). Café hours, activities and P3.3–P3.6 stay separate
    staged work.
 5b. **U4 lift retrofits through occupied rooms** (owner priority, 8053243112): design in
-   `docs/RETROFIT-PROPOSAL.md`, awaiting review and Shano's decisions R1–R8. Proposed to run
+   `docs/RETROFIT-PROPOSAL.md` (revision 2: R1 = 3 clear bays approved by Shano; R7 withdrawn),
+   awaiting review and decisions R2–R6, R8, R9. Proposed to run
    before the updater implementation stages, followed by **T1** (transport diagnostics and
    queue-aware lift choice, separate design). Measurements showed today's route choice is
    load-blind: added lifts sit idle.
