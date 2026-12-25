@@ -22,6 +22,11 @@ Created By Shane BlackbuRn
 5. **P3.2** occupancy and activity lighting, with a real day/night cycle and public/safety
    lighting (`docs/P3-PROPOSAL.md` §6). Café hours, activities and P3.3–P3.6 stay separate
    staged work.
+5b. **U4 lift retrofits through occupied rooms** (owner priority, 8053243112): design in
+   `docs/RETROFIT-PROPOSAL.md`, awaiting review and Shano's decisions R1–R8. Proposed to run
+   before the updater implementation stages, followed by **T1** (transport diagnostics and
+   queue-aware lift choice, separate design). Measurements showed today's route choice is
+   load-blind: added lifts sit idle.
 6. **Safe beta updates** (8027620091; design proposal in `docs/SAFE-UPDATES-DESIGN.md` (revision 2), awaiting
    Shano's decisions D1–D8 and approval; nothing implemented):
    - a design for review first, covering update, backup, migration and rollback;

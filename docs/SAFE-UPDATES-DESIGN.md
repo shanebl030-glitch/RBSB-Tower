@@ -188,7 +188,7 @@ Fields of `manifest_version` 1:
 | `archive` | `name` (`^[A-Za-z0-9._-]{1,128}\.tar\.gz$`), `bytes`, `sha256`, `unpacked_bytes`, `entries`. Hard caps: archive ≤ 512 MiB, unpacked ≤ 1 GiB, entries ≤ 64. |
 | `top_dir` | `^[A-Za-z0-9._-]{1,128}$`. |
 | `files` | Array of `{path, bytes, sha256, mode}`. `path` matches `^[A-Za-z0-9._-]{1,96}$` (flat, no `/`), with no duplicates even when case is ignored. `mode` ∈ {`0644`, `0755`}. The game files must be present, and `RBSB-Tower.x86_64` is the only `0755` game file. |
-| `saves` | `reads`: the exact formats and feature constraints this version can open (e.g. `{"7":[], "8":["shaft_in_lobby"]}`). `writes`: the formats it may write. `check_save_mode`: whether the build supports the read-only `--check-save` (§6.3). |
+| `saves` | `reads`: the exact formats and feature constraints this version can open (e.g. `{"7":[], "8":["shaft_in_lobby"], "9":["shaft_in_room"]}`; format 9 is proposed in RETROFIT-PROPOSAL.md). `writes`: the formats it may write. `check_save_mode`: whether the build supports the read-only `--check-save` (§6.3). |
 | `updater` | Optional: the same file description for a new updater build (§4.3). |
 | `rotation` | Optional: a key rotation statement (§5.3). |
 | `legacy_builds` | Bootstrap manifest only: file hashes of imported legacy builds (§10). |
@@ -633,6 +633,22 @@ which it keeps.
 
 His format-7 saves are opened by the new version (which reads formats ≤ 8). Rolling back to the
 legacy build uses the frozen classifier and the plan in §6.5.
+
+**Adopting the test-profile save (James 8052927803).** Since 25 December Shano has also played a
+copy of his tower in `b39304010d76`, in an isolated test profile (its own `XDG_DATA_HOME`). The
+bootstrap must not silently fall back to his older tower:
+- It detects candidate data roots: the normal one and any test profiles he points it at. It shows
+  each slot's tower day and time, the game version that saved it and its format.
+- Shano chooses **per slot** which tower to adopt into the managed data root. The default is the
+  newest tower day where both copies are the same tower; otherwise nothing is chosen until he
+  picks.
+- **Both** roots are snapshotted (verified, read-only) before anything is copied. The slots not
+  adopted are kept in `set-aside/`, so either timeline can be restored later through §6.5.
+- The adopted test-profile slots are format 7 or 8, both readable by the new version. Rolling back
+  to `eaaffed` restores the format-7 snapshot for any format-8 slot, as in §6.5.
+- Neither source folder is changed: test profiles and the normal data root stay as they were.
+- Tests: T13 adds adopting a newer test-profile copy over an older normal root, a mixed per-slot
+  choice, and refusing to proceed without a choice when the towers differ.
 
 ## 11. Tools and dependencies
 - **`rbsb-sign`** (the updater build in a signing mode, run only on Shano's machine): it generates

@@ -44,6 +44,22 @@ benchmarks and Shano's approval before any code.
     transfers, queues and wayfinding, and nobody stranded by edits.
   - The inspector shows zones, transfers, queues, waits and accessibility.
   - Report practical supported limits measured on real Mint hardware.
+- **Big Tower acceptance case: Shano's old-limit tower (8052797204, 8052829488).**
+  - Shano reached the eaaffed limits on day 108: 64 bays, G–29, B1–B3, 657 people.
+  - Acceptance: a **copied**, densely occupied old-limit tower migrates **in place** into the
+    larger world, with all rooms, people, balance, lifts, routes, time and RNG preserved. It can
+    then build above the old roof, beyond the old side boundaries and below B3, without
+    restarting.
+  - First-class zoom-to-fit and navigation for huge towers.
+  - Traffic diagnostics and transport capacity at high population.
+  - Telemetry baseline from his finance panel (day 108):
+    - average lift wait 52 min, longest 6 h 06 m, ride 2 m 59 s, trip 58 min;
+    - 3,398 trips;
+    - net about $511k a day at about 98 % margin;
+    - the ledger reconciles exactly.
+  - A synthetic fixture reproduces these figures (`docs/RETROFIT-PROPOSAL.md` §2). Use it, or an
+    explicitly supplied private copy, never the live or a publicly uploaded owner save.
+  - Economy, satisfaction and progression tuning are evaluated in those stages, not in Beta 2.
 - **Progression and five-star framework.**
   - An original, configurable star rating driven by population, profitability, satisfaction,
     facilities and transport reliability, with sustained evaluation windows and grace periods.
