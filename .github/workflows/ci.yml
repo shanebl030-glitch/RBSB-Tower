@@ -135,6 +135,9 @@ jobs:
       - name: SU2b rename never copies across bind mounts (same device number, EXDEV)
         run: tools/tests/test_rename_bind_mount.sh
 
+      - name: SU2b snapshot on a nearly full disk (real tmpfs ENOSPC)
+        run: tools/tests/test_snapshot_low_space.sh
+
       - name: Package test candidates and checksums
         run: tools/package.sh
 

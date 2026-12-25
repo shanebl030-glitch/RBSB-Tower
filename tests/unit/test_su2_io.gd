@@ -104,6 +104,14 @@ func test_entry_kinds_are_read_without_locale_dependent_text() -> void:
 	check_eq(io.kind_of(DIR.path_join("none")), "", "missing")
 
 
+func test_sha256_of_empty_input_is_the_standard_value_without_engine_errors() -> void:
+	var empty := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	check_eq(RsaKey.sha256_hex(PackedByteArray()), empty, "empty bytes")
+	var io := UpdaterIO.new()
+	io.write_new(DIR.path_join("empty"), PackedByteArray())
+	check_eq(UpdaterIO.sha256_file(DIR.path_join("empty")), empty, "empty file")
+
+
 func test_syncs_are_recorded_and_a_persistent_failure_keeps_failing() -> void:
 	var io := UpdaterIO.new()
 	io.write_new(DIR.path_join("f"), _bytes("x"))

@@ -33,6 +33,8 @@ var kill_op := -1
 var fail_from := -1
 var fail_always_name := ""
 var synced: Array = []
+var fake_free_bytes := -1
+var before_op: Callable
 var killed := false
 var _names := PackedStringArray()
 var _uid := -2
@@ -49,6 +51,8 @@ func _gate(op: String) -> Dictionary:
 		return {"err": ERR_UNAVAILABLE, "torn": false}
 	ops += 1
 	_names.append(op)
+	if before_op.is_valid():
+		before_op.call(op, ops) # test hook: another writer acting at this exact point
 	if kill_op > 0 and ops >= kill_op:
 		killed = true
 		return {"err": ERR_UNAVAILABLE, "torn": true}
@@ -65,6 +69,41 @@ func device_of(path: String) -> String:
 	if OS.execute("stat", ["-c", "%d", path], out) != 0:
 		return ""
 	return (out[0] as String).strip_edges()
+
+
+## Free bytes for this user on the filesystem holding `dir` (`df`, numeric output only).
+func free_bytes(dir: String) -> int:
+	if fake_free_bytes >= 0:
+		return fake_free_bytes
+	var out: Array = []
+	if OS.execute("df", ["--output=avail", "-B1", "--", dir], out) != 0:
+		return -1
+	var lines := (out[0] as String).strip_edges().split("\n")
+	var last := lines[lines.size() - 1].strip_edges()
+	return int(last) if last.is_valid_int() else -1
+
+
+## Copies a regular file (never through a link) to a new path, keeping its mode and nanosecond
+## modification time (`cp --preserve=mode,timestamps`). The caller verifies the digest. A failed
+## copy is a short copy of half the bytes.
+func copy_file(src: String, dst: String) -> Error:
+	if kind_of(src) != "file" or exists_any(dst):
+		_gate("copy")
+		return ERR_FILE_CANT_OPEN if exists_any(dst) == false else ERR_ALREADY_EXISTS
+	var g := _gate("copy")
+	if g.err != OK and not g.torn:
+		return g.err
+	if g.err != OK:
+		var b := FileAccess.get_file_as_bytes(src)
+		var f := FileAccess.open(dst, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(b.slice(0, b.size() / 2))
+			f.close()
+		return g.err
+	var out: Array = []
+	if OS.execute("cp", ["--update=none", "--preserve=mode,timestamps", "--no-dereference", "--", src, dst], out, true) != 0:
+		return ERR_FILE_CANT_WRITE
+	return OK if kind_of(dst) == "file" and FileAccess.get_size(dst) == FileAccess.get_size(src) else ERR_FILE_CANT_WRITE
 
 
 ## Reads a whole regular file, checking the open, the length and the read. Returns

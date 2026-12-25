@@ -57,7 +57,8 @@ static func pem_of(p_der: PackedByteArray) -> String:
 static func sha256_raw(bytes: PackedByteArray) -> PackedByteArray:
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
-	h.update(bytes)
+	if not bytes.is_empty(): # HashingContext.update reports an engine error on empty input
+		h.update(bytes)
 	return h.finish()
 
 
