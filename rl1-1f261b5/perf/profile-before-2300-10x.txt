@@ -1,0 +1,16 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
+     at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:372)
+ERROR: Condition "status < 0" is true. Returning: ERR_CANT_OPEN
+   at: init_output_device (drivers/alsa/audio_driver_alsa.cpp:97)
+WARNING: All audio drivers failed, falling back to the dummy driver.
+     at: initialize (servers/audio/audio_server.cpp:258)
+OpenGL API 4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 20.1.2, 256 bits)
+
+PROF wide { "refresh_lighting": "n=900 avg=2.93ms total=2637ms", "sim_layer_draw": "n=904 avg=5.35ms total=4839ms", "light_change_anim": "n=72 avg=0.00ms total=0ms", "lighting_draw": "n=34 avg=1.10ms total=37ms" }
+ZOOM wide zoom=0.25 frames=900 ticks=4500 frame_ms avg=77.86 p95=93.12 | sim_ms avg=0.29 | render_cpu avg=52.21 gpu avg=60.17 | draw_calls avg=802 items avg=2491 | cpu busy { "cpu": 65.5, "cpu0": 65.3, "cpu1": 65.4, "cpu2": 66.0, "cpu3": 65.4 }
+PROF mid { "refresh_lighting": "n=900 avg=3.01ms total=2712ms", "anim_pass": "n=904 avg=0.10ms total=92ms", "sim_layer_draw": "n=904 avg=11.14ms total=10069ms", "light_change_anim": "n=72 avg=0.00ms total=0ms", "lighting_draw": "n=34 avg=1.16ms total=39ms" }
+ZOOM mid zoom=1.00 frames=900 ticks=4500 frame_ms avg=80.13 p95=95.38 | sim_ms avg=0.30 | render_cpu avg=44.04 gpu avg=54.61 | draw_calls avg=547 items avg=2145 | cpu busy { "cpu": 70.4, "cpu0": 71.0, "cpu1": 70.1, "cpu2": 69.8, "cpu3": 70.6 }
+PROF close { "refresh_lighting": "n=900 avg=3.12ms total=2807ms", "anim_pass": "n=904 avg=0.10ms total=92ms", "sim_layer_draw": "n=904 avg=3.36ms total=3038ms", "light_change_anim": "n=72 avg=0.00ms total=0ms", "lighting_draw": "n=34 avg=1.19ms total=41ms" }
+ZOOM close zoom=2.50 frames=900 ticks=4500 frame_ms avg=59.29 p95=71.90 | sim_ms avg=0.30 | render_cpu avg=33.30 gpu avg=43.41 | draw_calls avg=482 items avg=2022 | cpu busy { "cpu": 76.0, "cpu0": 76.0, "cpu1": 76.0, "cpu2": 75.5, "cpu3": 76.4 }
+QA zoom-compare: PASS

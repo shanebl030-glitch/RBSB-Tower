@@ -1,0 +1,16 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
+     at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:372)
+ERROR: Condition "status < 0" is true. Returning: ERR_CANT_OPEN
+   at: init_output_device (drivers/alsa/audio_driver_alsa.cpp:97)
+WARNING: All audio drivers failed, falling back to the dummy driver.
+     at: initialize (servers/audio/audio_server.cpp:258)
+OpenGL API 4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 20.1.2, 256 bits)
+
+PROF wide { "refresh_lighting": "n=900 avg=2.72ms", "paint_people": "n=904 avg=9.34ms", "sim_layer_draw": "n=904 avg=13.49ms" } people=312 inrooms=282
+ZOOM wide zoom=0.25 frames=900 ticks=4500 frame_ms avg=91.51 p95=106.80 | sim_ms avg=0.39 | render_cpu avg=56.05 gpu avg=65.12 | draw_calls avg=599 items avg=1291 | cpu busy { "cpu": 64.0, "cpu0": 64.0, "cpu1": 64.0, "cpu2": 64.0, "cpu3": 64.1 }
+PROF mid { "refresh_lighting": "n=900 avg=2.71ms", "paint_people": "n=904 avg=8.36ms", "sim_layer_draw": "n=904 avg=13.40ms" } people=4 inrooms=4
+ZOOM mid zoom=1.00 frames=900 ticks=4500 frame_ms avg=83.20 p95=94.80 | sim_ms avg=0.37 | render_cpu avg=44.30 gpu avg=56.27 | draw_calls avg=343 items avg=963 | cpu busy { "cpu": 71.7, "cpu0": 71.4, "cpu1": 71.7, "cpu2": 72.1, "cpu3": 71.6 }
+PROF close { "refresh_lighting": "n=900 avg=2.79ms", "paint_people": "n=904 avg=6.52ms", "sim_layer_draw": "n=904 avg=9.76ms" } people=1 inrooms=1
+ZOOM close zoom=2.50 frames=900 ticks=4500 frame_ms avg=66.85 p95=78.10 | sim_ms avg=0.39 | render_cpu avg=34.69 gpu avg=44.94 | draw_calls avg=277 items avg=870 | cpu busy { "cpu": 72.3, "cpu0": 72.4, "cpu1": 71.6, "cpu2": 72.8, "cpu3": 72.4 }
+QA zoom-compare: PASS

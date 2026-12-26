@@ -1,0 +1,415 @@
+{
+	"build_state_sha256": "91934727742edf76c0e55c9272818586961d203d0d352381edc2d009d0964c3d",
+	"built_by_mouse": 73,
+	"note": "Provisional artwork. Presentation only: activity is a pure function of person, place and time (no save or simulation change). Café lighting follows the interim visitor window until P3.4.",
+	"planned": 73,
+	"shots": [
+		{
+			"clock": "day 2 21:30",
+			"drawn_in_rooms": 21,
+			"drawn_people": 21,
+			"file": "rl1-01-flats-2130-evening-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 0,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 53,
+				"daylight": 0.0,
+				"lit_private": 10,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 8,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 21,
+				"drawn_lying": 0,
+				"drawn_people": 21,
+				"drawn_typing": 0
+			},
+			"screen_scale": 1.72499996423721,
+			"sky_top": "070c1c",
+			"tick": 163800
+		},
+		{
+			"clock": "day 2 21:30",
+			"drawn_in_rooms": 12,
+			"drawn_people": 12,
+			"file": "rl1-02-flat-close-2130-evening-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 0,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 53,
+				"daylight": 0.0,
+				"lit_private": 10,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 8,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 12,
+				"drawn_lying": 0,
+				"drawn_people": 12,
+				"drawn_typing": 0
+			},
+			"screen_scale": 3.60000014305115,
+			"sky_top": "070c1c",
+			"tick": 163800
+		},
+		{
+			"clock": "day 2 22:50",
+			"drawn_in_rooms": 21,
+			"drawn_people": 21,
+			"file": "rl1-03-flats-2250-bedtime-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 16,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 54,
+				"daylight": 0.0,
+				"lit_private": 9,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 0,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 21,
+				"drawn_lying": 11,
+				"drawn_people": 21,
+				"drawn_typing": 0
+			},
+			"screen_scale": 1.72499996423721,
+			"sky_top": "070c1c",
+			"tick": 168600
+		},
+		{
+			"clock": "day 2 22:50",
+			"drawn_in_rooms": 13,
+			"drawn_people": 13,
+			"file": "rl1-04-flat-close-2250-bedtime-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 16,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 54,
+				"daylight": 0.0,
+				"lit_private": 9,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 0,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 13,
+				"drawn_lying": 7,
+				"drawn_people": 13,
+				"drawn_typing": 0
+			},
+			"screen_scale": 3.60000014305115,
+			"sky_top": "070c1c",
+			"tick": 168600
+		},
+		{
+			"clock": "day 3 01:00",
+			"drawn_in_rooms": 21,
+			"drawn_people": 21,
+			"file": "rl1-05-flats-0100-asleep-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 30,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 63,
+				"daylight": 0.0,
+				"lit_private": 0,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 0,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 21,
+				"drawn_lying": 21,
+				"drawn_people": 21,
+				"drawn_typing": 0
+			},
+			"screen_scale": 1.72499996423721,
+			"sky_top": "070c1c",
+			"tick": 176400
+		},
+		{
+			"clock": "day 3 01:00",
+			"drawn_in_rooms": 13,
+			"drawn_people": 13,
+			"file": "rl1-06-flat-close-0100-asleep-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 30,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 63,
+				"daylight": 0.0,
+				"lit_private": 0,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 0,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 13,
+				"drawn_lying": 13,
+				"drawn_people": 13,
+				"drawn_typing": 0
+			},
+			"screen_scale": 3.60000014305115,
+			"sky_top": "070c1c",
+			"tick": 176400
+		},
+		{
+			"clock": "day 3 01:00",
+			"drawn_in_rooms": 30,
+			"drawn_people": 30,
+			"file": "rl1-07-tower-0100-far-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 30,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 63,
+				"daylight": 0.0,
+				"lit_private": 0,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 0,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 30,
+				"drawn_lying": 30,
+				"drawn_people": 30,
+				"drawn_typing": 0
+			},
+			"screen_scale": 0.629999980330467,
+			"sky_top": "070c1c",
+			"tick": 176400
+		},
+		{
+			"clock": "day 3 06:20",
+			"drawn_in_rooms": 12,
+			"drawn_people": 12,
+			"file": "rl1-08-flat-close-0620-waking-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 15,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 55,
+				"daylight": 0.376,
+				"lit_private": 8,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 0,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 12,
+				"drawn_lying": 8,
+				"drawn_people": 12,
+				"drawn_typing": 0
+			},
+			"screen_scale": 3.60000014305115,
+			"sky_top": "1d3155",
+			"tick": 195600
+		},
+		{
+			"clock": "day 3 07:30",
+			"drawn_in_rooms": 14,
+			"drawn_people": 17,
+			"file": "rl1-09-flats-0730-breakfast-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 0,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 53,
+				"daylight": 1.0,
+				"lit_private": 10,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 4,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 14,
+				"drawn_lying": 0,
+				"drawn_people": 17,
+				"drawn_typing": 0
+			},
+			"screen_scale": 1.72499996423721,
+			"sky_top": "2b5d8f",
+			"tick": 199800
+		},
+		{
+			"clock": "day 3 10:00",
+			"drawn_in_rooms": 192,
+			"drawn_people": 192,
+			"file": "rl1-10-offices-1000-work-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 0,
+				"cafes_lit": 13,
+				"cafes_lit_empty_open_hours": 13,
+				"dark_private": 4,
+				"daylight": 1.0,
+				"lit_private": 59,
+				"mismatches": 0,
+				"monitors_on": 240,
+				"public": 12,
+				"tvs_on": 1,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 192,
+				"drawn_lying": 0,
+				"drawn_people": 192,
+				"drawn_typing": 175
+			},
+			"screen_scale": 1.65000003576279,
+			"sky_top": "2b5d8f",
+			"tick": 208800
+		},
+		{
+			"clock": "day 3 10:00",
+			"drawn_in_rooms": 53,
+			"drawn_people": 53,
+			"file": "rl1-11-office-close-1000-typing-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 0,
+				"cafes_lit": 13,
+				"cafes_lit_empty_open_hours": 13,
+				"dark_private": 4,
+				"daylight": 1.0,
+				"lit_private": 59,
+				"mismatches": 0,
+				"monitors_on": 240,
+				"public": 12,
+				"tvs_on": 1,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 53,
+				"drawn_lying": 0,
+				"drawn_people": 53,
+				"drawn_typing": 50
+			},
+			"screen_scale": 3.60000014305115,
+			"sky_top": "2b5d8f",
+			"tick": 208800
+		},
+		{
+			"clock": "day 3 13:30",
+			"drawn_in_rooms": 7,
+			"drawn_people": 8,
+			"file": "rl1-12-flat-close-1330-home-by-day-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 0,
+				"cafes_lit": 13,
+				"cafes_lit_empty_open_hours": 2,
+				"dark_private": 4,
+				"daylight": 1.0,
+				"lit_private": 59,
+				"mismatches": 0,
+				"monitors_on": 240,
+				"public": 12,
+				"tvs_on": 2,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 7,
+				"drawn_lying": 0,
+				"drawn_people": 8,
+				"drawn_typing": 0
+			},
+			"screen_scale": 3.60000014305115,
+			"sky_top": "2b5d8f",
+			"tick": 221400
+		},
+		{
+			"clock": "day 3 15:00",
+			"drawn_in_rooms": 192,
+			"drawn_people": 198,
+			"file": "rl1-13-offices-1500-work-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 0,
+				"cafes_lit": 13,
+				"cafes_lit_empty_open_hours": 1,
+				"dark_private": 4,
+				"daylight": 1.0,
+				"lit_private": 59,
+				"mismatches": 0,
+				"monitors_on": 240,
+				"public": 12,
+				"tvs_on": 2,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 192,
+				"drawn_lying": 0,
+				"drawn_people": 198,
+				"drawn_typing": 184
+			},
+			"screen_scale": 1.65000003576279,
+			"sky_top": "2b5d8f",
+			"tick": 226800
+		},
+		{
+			"clock": "day 3 21:30",
+			"drawn_in_rooms": 23,
+			"drawn_people": 23,
+			"file": "rl1-14-tower-2130-far-1920x1080.png",
+			"inside_badge_total": 0,
+			"lighting": {
+				"asleep": 0,
+				"cafes_lit": 0,
+				"cafes_lit_empty_open_hours": 0,
+				"dark_private": 53,
+				"daylight": 0.0,
+				"lit_private": 10,
+				"mismatches": 0,
+				"monitors_on": 0,
+				"public": 12,
+				"tvs_on": 8,
+				"unexplained": 0
+			},
+			"rl1": {
+				"drawn_in_rooms": 23,
+				"drawn_lying": 0,
+				"drawn_people": 23,
+				"drawn_typing": 0
+			},
+			"screen_scale": 0.629999980330467,
+			"sky_top": "070c1c",
+			"tick": 250200
+		}
+	],
+	"verify": []
+}

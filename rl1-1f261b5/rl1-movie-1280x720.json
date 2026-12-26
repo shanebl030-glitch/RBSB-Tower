@@ -1,0 +1,33 @@
+{
+	"build_state_sha256": "91934727742edf76c0e55c9272818586961d203d0d352381edc2d009d0964c3d",
+	"segments": [
+		{
+			"end_frame": 1698,
+			"end_tick": 175200,
+			"start_frame": 498,
+			"start_tick": 163200,
+			"what": "10x: flats from evening to after midnight"
+		},
+		{
+			"end_frame": 2301,
+			"end_tick": 175800,
+			"start_frame": 1701,
+			"start_tick": 175200,
+			"what": "1x: one flat at bedtime"
+		},
+		{
+			"end_frame": 3024,
+			"end_tick": 200400,
+			"start_frame": 2304,
+			"start_tick": 193200,
+			"what": "10x: flats waking and leaving"
+		},
+		{
+			"end_frame": 3627,
+			"end_tick": 210600,
+			"start_frame": 3027,
+			"start_tick": 208800,
+			"what": "3x: an office at work"
+		}
+	]
+}
