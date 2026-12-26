@@ -1,0 +1,49 @@
+{
+ "mode": "crowd",
+ "ava": {
+  "max_slide_per_frame_mm": 2.98,
+  "lowest_contact_point_mm": -0.4,
+  "frames_with_slide_over_3mm": 0,
+  "worst": [],
+  "pelvis_vertical_range_mm": 23.9,
+  "pelvis_lateral_range_mm": 40.7,
+  "speed_m_s": 1.035,
+  "stride_m": 1.079,
+  "frames": 216
+ },
+ "ben": {
+  "max_slide_per_frame_mm": 2.07,
+  "lowest_contact_point_mm": -0.3,
+  "frames_with_slide_over_3mm": 0,
+  "worst": [],
+  "pelvis_vertical_range_mm": 35.6,
+  "pelvis_lateral_range_mm": 34.8,
+  "speed_m_s": 1.072,
+  "stride_m": 1.251,
+  "frames": 216
+ },
+ "dora": {
+  "max_slide_per_frame_mm": 2.29,
+  "lowest_contact_point_mm": -1.0,
+  "frames_with_slide_over_3mm": 0,
+  "worst": [],
+  "pelvis_vertical_range_mm": 15.9,
+  "pelvis_lateral_range_mm": 32.9,
+  "speed_m_s": 0.782,
+  "stride_m": 0.945,
+  "frames": 216
+ },
+ "chen": {
+  "max_slide_per_frame_mm": 2.55,
+  "lowest_contact_point_mm": -0.4,
+  "frames_with_slide_over_3mm": 0,
+  "worst": [],
+  "pelvis_vertical_range_mm": 28.6,
+  "pelvis_lateral_range_mm": 37.2,
+  "speed_m_s": 1.046,
+  "stride_m": 1.133,
+  "frames": 216
+ },
+ "solve_s": 4.4,
+ "render_s_per_frame": 2.76
+}

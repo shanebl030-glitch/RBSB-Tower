@@ -1,0 +1,15 @@
+{
+ "mode": "before",
+ "chen": {
+  "note": "checkpoint-1 walk, in-place cycle moved at its nominal 1.37*k m/s",
+  "frames": 96,
+  "max_slide_per_frame_mm": 0.0,
+  "frames_with_slide_over_3mm": 0
+ },
+ "camera_cx_dist": [
+  -0.7779,
+  7.3014
+ ],
+ "solve_s": 0.5,
+ "render_s_per_frame": 2.59
+}

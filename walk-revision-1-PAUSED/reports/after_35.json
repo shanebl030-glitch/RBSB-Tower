@@ -1,0 +1,19 @@
+{
+ "mode": "after",
+ "chen": {
+  "max_slide_per_frame_mm": 2.55,
+  "lowest_contact_point_mm": -0.9,
+  "frames_with_slide_over_3mm": 0,
+  "worst": [],
+  "pelvis_vertical_range_mm": 27.2,
+  "pelvis_lateral_range_mm": 37.7,
+  "speed_m_s": 1.055,
+  "stride_m": 1.143,
+  "frames": 326
+ },
+ "camera_cx_dist": [
+  -0.7779,
+  7.3014
+ ],
+ "solve_s": 1.8
+}
