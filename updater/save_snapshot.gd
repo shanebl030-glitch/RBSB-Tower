@@ -39,7 +39,7 @@ const DIGEST := "snapshot.json.sha256"
 const SNAPSHOT_VERSION := 1
 const SLOTS := [1, 2, 3]
 const MAX_HEADER_BYTES := 4 * 1024 * 1024
-const NAME_PATTERN := "^[0-9]{8}T[0-9]{6}Z-[0-9]{1,12}-[a-z0-9-]{1,32}$"
+const NAME_PATTERN := "^[0-9]{8}T[0-9]{6}Z-[0-9]{1,12}-[a-z0-9-]{1,35}$" # reason, plus "-k" on a retry
 
 const _CATEGORIES := [
 	["slot", "^slot_([0-9]{1,3})\\.rbsbsave$"],
@@ -152,11 +152,20 @@ static func take(io: UpdaterIO, data_root: String, backups: String, reason: Stri
 		return UpdaterResult.failure("low_space",
 				"Not enough free space for a backup of your saves: %d bytes needed, %d free. Nothing was changed." % [need, maxi(free, 0)])
 	var t := Time.get_datetime_dict_from_system(true)
-	var name := "%04d%02d%02dT%02d%02d%02dZ-%d-%s" % [t.year, t.month, t.day, t.hour, t.minute, t.second, sequence, reason]
+	# `<UTC>-<seq>-<reason>`, or the first free `-2`, `-3`, ... after it: a retry in the same second
+	# with the same sequence must not collide with the earlier snapshot, which is kept (CI run
+	# 51865531707). The no-replace rename at the end is still the real guarantee.
+	var base := "%04d%02d%02dT%02d%02d%02dZ-%d-%s" % [t.year, t.month, t.day, t.hour, t.minute, t.second, sequence, reason]
+	var name := ""
+	for k in range(1, 100):
+		var candidate := base if k == 1 else "%s-%d" % [base, k]
+		if not UpdaterIO.exists_any(backups.path_join(candidate)) and not UpdaterIO.exists_any(backups.path_join(candidate) + ".tmp"):
+			name = candidate
+			break
+	if name == "":
+		return UpdaterResult.failure("snapshot_exists", "Too many backups with that name already exist; they were left alone.")
 	var final := backups.path_join(name)
 	var tmp := final + ".tmp"
-	if UpdaterIO.exists_any(final) or UpdaterIO.exists_any(tmp):
-		return UpdaterResult.failure("snapshot_exists", "A backup with that name already exists; it was left alone.")
 	var r := _build(io, data_root, ps.value, tmp, final, backups, {"created_utc": name.substr(0, 16),
 			"missing_slots": ps.value.missing_slots, "operation": operation, "reason": reason, "sequence": sequence,
 			"snapshot_version": SNAPSHOT_VERSION, "version": version})

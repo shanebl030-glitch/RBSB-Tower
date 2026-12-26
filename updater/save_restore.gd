@@ -153,9 +153,17 @@ static func execute(io: UpdaterIO, ops: Array, p: Dictionary) -> UpdaterResult:
 	var out := {"aside_dir": "", "pre_snapshot": snap.value, "restored": [], "set_aside": asides}
 	if ops.is_empty():
 		return UpdaterResult.success(out)
-	var aside_dir := (p.aside_parent as String).path_join("%s-%d-from-%s-%s" % [_utc(), p.seq, p.version, (p.digest as String).left(8)])
-	if UpdaterIO.exists_any(aside_dir):
-		return UpdaterResult.failure("set_aside_exists", "The set-aside name is already taken; nothing was changed.")
+	# `<UTC>-<seq>-from-<version>-<digest8>`, or the first free `-2`, `-3`, ... after it: a folder
+	# kept from an earlier attempt in the same second is never reused or nested into.
+	var aside_base := (p.aside_parent as String).path_join("%s-%d-from-%s-%s" % [_utc(), p.seq, p.version, (p.digest as String).left(8)])
+	var aside_dir := ""
+	for k in range(1, 100):
+		var candidate := aside_base if k == 1 else "%s-%d" % [aside_base, k]
+		if not UpdaterIO.exists_any(candidate):
+			aside_dir = candidate
+			break
+	if aside_dir == "":
+		return UpdaterResult.failure("set_aside_exists", "Too many set-aside folders with that name exist; nothing was changed.")
 	var roots := _roots(p)
 	var j := Journal.new(io, p.journal, roots)
 	var e := j.begin("restore")

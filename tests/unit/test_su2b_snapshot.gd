@@ -246,3 +246,18 @@ func test_an_empty_data_root_gives_an_empty_snapshot() -> void:
 	var m: Dictionary = SaveSnapshot.verify(r.value).value
 	check_eq(m.files.size(), 0, "no files")
 	check_eq(m.missing_slots, [1, 2, 3], "every slot missing")
+
+
+## CI run 51865531707: a retry within the same second with the same sequence and reason must not
+## collide with the earlier snapshot, which is kept (snapshots are never deleted).
+func test_two_snapshots_with_the_same_second_sequence_and_reason_get_distinct_names() -> void:
+	_fixture()
+	var a := SaveSnapshot.take(UpdaterIO.new(), DATA, BACKUPS, "pre-restore", 2, "0.2.0-beta2", "restore")
+	var b := SaveSnapshot.take(UpdaterIO.new(), DATA, BACKUPS, "pre-restore", 2, "0.2.0-beta2", "restore")
+	var c := SaveSnapshot.take(UpdaterIO.new(), DATA, BACKUPS, "pre-restore", 2, "0.2.0-beta2", "restore")
+	check(a.ok and b.ok and c.ok, "all three taken: %s / %s / %s" % [a.error, b.error, c.error])
+	if a.ok and b.ok and c.ok:
+		check(a.value != b.value and b.value != c.value and a.value != c.value, "distinct names")
+		for s: String in [a.value, b.value, c.value]:
+			check(RegEx.create_from_string(SaveSnapshot.NAME_PATTERN).search(s.get_file()) != null, "%s matches the name pattern" % s.get_file())
+			check(SaveSnapshot.verify(s).ok, "%s verifies" % s.get_file())

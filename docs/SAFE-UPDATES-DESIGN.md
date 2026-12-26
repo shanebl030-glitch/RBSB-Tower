@@ -1141,6 +1141,9 @@ installs or migrates.
     final name, then synced again.
 - **Partial snapshots:** a partial `.tmp` is removed (`clean_partial`). Snapshots are never
   deleted automatically.
+- **Names:** `<UTC>-<seq>-<reason>`, then `-2`, `-3` and so on when a snapshot (or set-aside
+  folder) with that name is kept from an earlier attempt in the same second. Found by CI run
+  51865531707: a restore retried at once after a failure was refused with `snapshot_exists`.
 - **Tested:**
   - a kill or failure at every operation;
   - a writer during the copy;

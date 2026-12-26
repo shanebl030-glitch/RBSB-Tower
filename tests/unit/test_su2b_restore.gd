@@ -375,3 +375,25 @@ func test_tampered_restore_journals_are_refused_before_recovery_acts() -> void:
 			+ CanonicalJson.encode({"args": aside, "n": 1, "state": "intent", "step": "aside-file"}).value + "\n")
 	f2.close()
 	check_eq(SaveRestore.recover(UpdaterIO.new(), p).code, "journal_corrupt", "a set-aside target outside the roots is refused")
+
+
+## A set-aside folder with the name this restore would use (kept from an earlier attempt in the
+## same second) is never reused or nested into: the restore takes the next free name.
+func test_an_existing_set_aside_name_is_never_reused() -> void:
+	_fixture()
+	var taken := []
+	var now := int(Time.get_unix_time_from_system())
+	for dt in 4:
+		var t := Time.get_datetime_dict_from_unix_time(now + dt)
+		var n := "%04d%02d%02dT%02d%02d%02dZ-2-from-0.2.0-beta2-01234567" % [t.year, t.month, t.day, t.hour, t.minute, t.second]
+		DirAccess.make_dir_recursive_absolute(ASIDE.path_join(n).path_join("saves"))
+		var f := FileAccess.open(ASIDE.path_join(n).path_join("saves/slot_1.rbsbsave"), FileAccess.WRITE)
+		f.store_string("kept from an earlier attempt")
+		f.close()
+		taken.append(n)
+	var r := SaveRestore.execute(UpdaterIO.new(), _plan().ops, _paths(2))
+	check(r.ok, "restored: %s" % r.error)
+	if r.ok:
+		check(not taken.has(r.value.aside_dir.get_file()), "a new name: %s" % r.value.aside_dir.get_file())
+	for n: String in taken:
+		check_eq(FileAccess.get_file_as_string(ASIDE.path_join(n).path_join("saves/slot_1.rbsbsave")), "kept from an earlier attempt", "%s untouched" % n)
