@@ -1,0 +1,78 @@
+{
+ "px_per_m": 128,
+ "fps": 24,
+ "anims": {
+  "walk_side": {
+   "sheet": "sheet_walk_side.png",
+   "frame": [
+    141,
+    255
+   ],
+   "cols": 8,
+   "count": 24,
+   "crop_origin_in_room": [
+    314,
+    115
+   ],
+   "foot_in_frame": [
+    70.0,
+    247.3
+   ],
+   "place_m": [
+    3.0,
+    0.45,
+    0
+   ],
+   "loop": true,
+   "bytes": 563341
+  },
+  "walk_34": {
+   "sheet": "sheet_walk_34.png",
+   "frame": [
+    141,
+    255
+   ],
+   "cols": 8,
+   "count": 24,
+   "crop_origin_in_room": [
+    314,
+    115
+   ],
+   "foot_in_frame": [
+    70.0,
+    247.3
+   ],
+   "place_m": [
+    3.0,
+    0.45,
+    0
+   ],
+   "loop": true,
+   "bytes": 586905
+  },
+  "sit_eat": {
+   "sheet": "sheet_sit_eat.png",
+   "frame": [
+    140,
+    241
+   ],
+   "cols": 8,
+   "count": 48,
+   "crop_origin_in_room": [
+    509,
+    121
+   ],
+   "foot_in_frame": [
+    67.0,
+    228.3
+   ],
+   "place_m": [
+    4.7,
+    1.2,
+    0
+   ],
+   "loop": true,
+   "bytes": 901209
+  }
+ }
+}
