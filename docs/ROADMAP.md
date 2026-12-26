@@ -71,4 +71,46 @@ benchmarks and Shano's approval before any code.
   - A requirement applies only once its facility has shipped. Legacy saves get a defined
     starting rating.
 
+## Future environmental milestone: dynamic sky, weather, seasons and location (recorded 26 December 2026; not started)
+**Status:** future milestone only. Recorded at Shano's request (PR #3, 8080712722); the location
+and climate choice was approved for the roadmap in 8080761394. **Neither is permission to start.**
+- It does not interrupt SU2b, RL1, the numbered lifts or the current beta scope.
+- It advances only with Shano's explicit approval.
+- Detailed implementation, location options and performance targets are for later review.
+
+- **Sun and Moon:**
+  - smooth movement driven by in-game time, rising in the east and setting in the west on the
+    days that applies;
+  - physically consistent Moon phases and illuminated side;
+  - natural dawn, dusk and night lighting;
+  - an explicit viewing direction and geographic/seasonal model, never "screen-left is east";
+  - high-latitude exceptions where supported.
+- **Weather:**
+  - clear, partly cloudy, overcast, rain, thunderstorms, fog and snow, with believable
+    probabilities by climate and season;
+  - gradual transitions in cloud cover, sky colour, visibility, precipitation and light, never
+    abrupt switches.
+- **Environmental detail:**
+  - realistic layered drifting clouds (not overlapping circles), rainfall, occasional lightning
+    and balanced environmental audio;
+  - original art direction with CGI-like depth that keeps the tower readable;
+  - original or properly licensed audio and assets, with documented provenance and Shano's
+    approval for any sample.
+- **Seasons:** varying day length and weather patterns.
+- **Location and climate (approved for the roadmap, 8080761394):**
+  - players choose a geographical location and climate when starting a new tower;
+  - daylight, Sun and Moon paths, seasons and weather follow that location;
+  - draws on lessons from RBSB-Weather (realistic skies, astronomical accuracy, smooth
+    transitions), using only original or appropriately licensed assets and compatible code;
+    other RBSB projects are never altered.
+- **Approach (James's recommendation):**
+  - presentation first, deterministic from in-game time and a seeded weather state where needed;
+  - efficient rendering with adjustable weather detail;
+  - performance tested on large towers at 1×, 3× and 10×;
+  - graceful pause, save and reload;
+  - incremental day, night and weather screenshots and video for review.
+- **Gameplay effects:** any effect on gameplay (for example visitor demand or utilities) is a
+  separate design decision and is never introduced implicitly. The "weather effects" listed
+  under 0.5.0 above fall under this rule.
+
 For every milestone record decisions, testing, screenshots and actual limitations in GitHub. Shano can adjust the scope in collaboration with the development and review team.
