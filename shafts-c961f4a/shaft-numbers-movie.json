@@ -1,0 +1,32 @@
+{
+	"segments": [
+		{
+			"end_frame": 254,
+			"end_tick": 29340,
+			"start_frame": 14,
+			"start_tick": 29100,
+			"what": "morning, close-up following the car"
+		},
+		{
+			"end_frame": 494,
+			"end_tick": 30240,
+			"start_frame": 254,
+			"start_tick": 30000,
+			"what": "morning, normal zoom"
+		},
+		{
+			"end_frame": 734,
+			"end_tick": 62520,
+			"start_frame": 494,
+			"start_tick": 61800,
+			"what": "evening, whole shaft at 3x"
+		},
+		{
+			"end_frame": 974,
+			"end_tick": 81840,
+			"start_frame": 734,
+			"start_tick": 81600,
+			"what": "night, close-up following the car"
+		}
+	]
+}
