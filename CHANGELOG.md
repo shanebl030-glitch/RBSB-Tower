@@ -29,6 +29,14 @@ released, and these entries describe work in progress.
 - **Journal hardening (James 8077934920):** stricter record checks, no clean-up of folders the
   transaction did not create, symlinked folders refused, and folders flushed to disk before the
   journal is discarded. Renames can no longer turn into copies across bind mounts.
+- **Hardening (James 8080338494):**
+  - a save reader's answer is trusted only with the exit status its protocol gives, and only when
+    it gives exactly one clear verdict;
+  - a tower and its `.bak` always come from the same timeline (an orphan `.bak` is set aside, never
+    paired with another tower);
+  - a restore never removes or adopts a file it did not make, even one with identical bytes (it is
+    kept and reported);
+  - a move that reports failure is never trusted.
 - **Not yet:** there is no menu for this yet. Test fixtures only; nothing touches real saves,
   installs or migrates. The session lock (SU3) and key custody (SU4) are still to come.
 

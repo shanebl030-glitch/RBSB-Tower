@@ -1100,8 +1100,7 @@ James's SU1 review (8076232906) asked for it next. It is therefore split:
   Before the fix it became 0700. A folder that is placed new is private (0700).
 
 **Untested, and limits that still apply:**
-- `mv` exiting non-zero after an apparent move has no test (I could not provoke it without a fake
-  `mv`).
+- `mv` exiting non-zero after an apparent move: tested from SU2b hardening on (§14.8).
 - Injected faults are not real power loss.
 - The SU3 session lock and pre-launch verification remain mandatory.
 
@@ -1234,13 +1233,62 @@ installs or migrates.
 **Untested, and limits that still apply:**
 - **Plans and restores are an engine, with no user interface yet.** The Versions & backups dialog,
   consent binding (§7.2) and the terminal commands are later stages.
-- `mv` exiting non-zero after an apparent move is still untested (it would need a fake `mv`).
 - Injected faults and tmpfs ENOSPC are not real power loss or a real failing disk.
 - The **SU3 session lock** (which keeps the game from writing during an operation), the health
   gate and pre-launch verification, and **SU4 owner key custody**, all remain mandatory before
   anything runs on Shano's machine.
 - Frozen classifiers for b393040 and eaaffed are not built (D6 adds them only if Shano wants those
   builds as rollback targets).
+
+### 14.8 SU2b hardening (revision 8; James 8080338494, Shano 8080466753)
+Targeted fixes for James's three findings, each test written first and seen to fail.
+
+**1. Reader verdicts follow the reader's protocol.** A verdict counts only when it is the single
+well-formed verdict line and the exit status matches what that reader's protocol gives:
+
+| Reader | Verdict lines | Openable | Damaged |
+|---|---|---|---|
+| `--check-save` (this build) | exactly one line starting `RBSB-CHECK-SAVE` | `ok …` with exit 0 | `refused …` with exit 1 |
+| `--save-info` (6526a9b, frozen) | exactly one line starting `<file>:` | `OK - …` with exit 0 | `NOT READABLE - …` with exit 0 (that build always quits with 0) |
+
+Anything else is `unreadable`: another status (42, 1 after ok, a crash), no verdict, two verdicts,
+contradictory or duplicate verdicts, or a malformed one. A 19-case fake-reader table covers these
+cases and the normal outcomes. The corpus agreement script now also requires every real refusal to
+be a conforming `damaged`, never `unreadable`. Both real readers pass (17/17 each).
+
+**2. A tower and its `.bak` never cross timelines.** Backups are paired after every slot is
+decided, because a tower moved to a free slot fills another slot:
+- a slot that receives a tower (restore, swap, bring back, `to_slot:M`) first sets aside whatever
+  `.bak` it holds, then gets that tower's own `.bak` (same source, same source slot), or none;
+- a slot whose tower is set aside sends its `.bak` with it;
+- otherwise the `.bak` stays, and an orphan is reported as one.
+
+Consent rows say which happens ("not paired, kept aside"). Tests cover this with and without an
+incoming `.bak` and a destination orphan, including the alternate slot, and one executed restore
+checks it end to end.
+
+**3. Ownership is a recorded identity, never identical content.**
+- `restore-file` records the staging file's identity (device, inode, birth time) in a
+  journal-folder marker, synced before the no-replace rename. A rename keeps the inode.
+- Replay treats the destination as done, and rollback removes it, only if it provably carries that
+  identity and the restored bytes.
+- Someone else's file, even with identical bytes, is refused, never adopted, never removed. Rollback
+  keeps it, and the failure and recovery results list it under `preserved`.
+- The inode alone is not enough: measured on ext4, a freed inode number is reused at once.
+- On a filesystem without birth times an identity never proves ownership, so such files are kept
+  and reported.
+
+New tests:
+- a same-bytes foreign writer before our rename (failed no-replace), before a crash (recovery) and
+  after our rename (rollback); all three fail on the pre-fix code;
+- an identity without a birth time never proves ownership.
+
+**Also closed:** a fake `mv` first on `PATH` that really moves the file and exits 1. The move is
+rejected, the restore is not reported as done, and recovery leaves a whole state. With the guard
+temporarily removed, the test fails: the restore reported success with mixed data.
+
+**Still mandatory (SU3 gates):** consent binding, revalidation just before running, the session
+lock, the pre-launch health gate. Shano's real saves stay untouched.
 
 ## 15. Revision 2 changes (James's review 8052513162)
 
@@ -1301,6 +1349,14 @@ installs or migrates.
 | Protected set and verified snapshots with original modes and nanosecond times | §14.7, §6.2 |
 | `--check-save` in the game; `SaveClassifier` with the real readers (6526a9b `--save-info`); corpus agreement in CI | §14.7, §6.3 |
 | Save plans for every §6.5 row, including both timelines; journaled restores with set-aside, pre-operation snapshot, kill/failure matrices and real low space | §14.7, §6.5 |
+
+## 21. Revision 8 changes (SU2b hardening, James 8080338494, Shano 8080466753)
+| Change | Where |
+|---|---|
+| Reader verdicts need the protocol's exit status and exactly one well-formed verdict | §14.8, §6.3 |
+| Explicit tower/`.bak` pairing; orphan `.bak` set aside, never paired; `to_slot` brings the tower's own `.bak` | §14.8, §6.5 |
+| Restore ownership by recorded device/inode/birth-time identity; same-bytes foreign files preserved and reported | §14.8 |
+| Fake non-zero `mv` exit tested | §14.8 |
 
 Created By Shane BlackbuRn
 

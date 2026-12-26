@@ -513,3 +513,38 @@ func test_an_identity_without_a_birth_time_never_proves_ownership() -> void:
 	DirAccess.remove_absolute(f)
 	_put("saves/x.rbsbsave", "x")
 	check(not JournalSteps._owned(io, f, id), "a new file with the same bytes (maybe the same inode number) is not ours")
+
+
+## A `mv` that really moves the file but exits non-zero (a fake first on PATH) is an error, never a
+## clean rename; a restore that meets it fails and recovers to a whole state.
+func _with_fake_mv(body: Callable) -> void:
+	var bin := DIR.path_join("fakebin")
+	DirAccess.make_dir_recursive_absolute(bin)
+	var f := FileAccess.open(bin.path_join("mv"), FileAccess.WRITE)
+	f.store_string("#!/bin/sh\n/usr/bin/mv \"$@\"\nexit 1\n")
+	f.close()
+	FileAccess.set_unix_permissions(bin.path_join("mv"), 493) # 0755
+	var old := OS.get_environment("PATH")
+	OS.set_environment("PATH", bin + ":" + old)
+	body.call()
+	OS.set_environment("PATH", old)
+
+
+func test_a_move_that_exits_non_zero_is_never_trusted() -> void:
+	var a := SAVES.path_join("a")
+	var b := SAVES.path_join("b")
+	_put("saves/a", "x")
+	_with_fake_mv(func() -> void:
+		check_eq(UpdaterIO.new().rename_noreplace(a, b), ERR_FILE_CANT_WRITE, "moved but mv said it failed: an error"))
+	check(not FileAccess.file_exists(a) and FileAccess.file_exists(b), "(the fake really moved it)")
+	var golden := _golden_after()
+	_fixture()
+	var before := _state()
+	var plan := _plan()
+	var res := [null]
+	_with_fake_mv(func() -> void:
+		res[0] = SaveRestore.execute(UpdaterIO.new(), plan.ops, _paths(2)))
+	var r: UpdaterResult = res[0]
+	check(not r.ok, "the restore is not reported as done: %s" % r.error)
+	var out := {"before": before, "rec": SaveRestore.recover(UpdaterIO.new(), _paths(2))}
+	check(_check_whole("fake mv", out, golden) != "", "recovery leaves a whole state")
