@@ -1,6 +1,11 @@
 # Lift shaft floor numbering (owner-approved design; next beta)
 
-**Status:** recorded 26 Dec 2026; **implemented for review** 26 Dec 2026 (James 8080338494 and
+**Status:** recorded 26 Dec 2026; implemented 26 Dec 2026 (`c961f4a`); **accepted as presented**
+by Shano (8084387051) on James's review (8084286428). James's carry-forward:
+- keep the car's door animation, queues and passengers readable;
+- test on owner hardware with the next approved candidate.
+
+Originally (James 8080338494 and
 Shano 8080466753 asked for it as a separate visible deliverable). See "As implemented" below.
 - Shano approved the concept (PR #3, 8075448700: "Perfect… exactly what I want in the next beta
   version").

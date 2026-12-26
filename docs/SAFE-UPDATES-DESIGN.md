@@ -1287,6 +1287,16 @@ New tests:
 rejected, the restore is not reported as done, and recovery leaves a whole state. With the guard
 temporarily removed, the test fails: the restore reported success with mixed data.
 
+**Accepted (26 Dec 2026):** James recommended SU2b acceptance as a standalone engine milestone
+(8084286428), and Shano approved it (8084387051). SU3 may proceed through its gates.
+
+James's carry-forward for SU3 (8084286428):
+- the session lock must be held throughout classify, consent, revalidate, apply and recovery;
+- identity and hash checks alone cannot make an arbitrary external writer's check-and-unlink
+  race atomic;
+- keep conservative preservation and reporting;
+- test contention with an active game.
+
 **Still mandatory (SU3 gates):** consent binding, revalidation just before running, the session
 lock, the pre-launch health gate. Shano's real saves stay untouched.
 
