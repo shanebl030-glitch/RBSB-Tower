@@ -1,0 +1,10 @@
+{
+ "walk": {
+  "frames": 24,
+  "s_per_frame": 2.02
+ },
+ "sit_type": {
+  "frames": 48,
+  "s_per_frame": 2.87
+ }
+}

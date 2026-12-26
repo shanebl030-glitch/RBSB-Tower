@@ -1,0 +1,11 @@
+{
+ "build_s": 1.6,
+ "views": {
+  "front": 8.5,
+  "three_quarter": 8.9,
+  "side": 5.7,
+  "back": 8.2
+ },
+ "samples": 64,
+ "px_per_m": 256.0
+}
