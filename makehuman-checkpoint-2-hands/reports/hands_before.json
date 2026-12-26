@@ -1,0 +1,62 @@
+{
+ "pose": {
+  "arm_out": 0.16,
+  "wrist_out": 0.03
+ },
+ "variant": "before",
+ "targets": {},
+ "stature_m": 1.819,
+ "L": {
+  "hand_length_mm": 202,
+  "hand_length_pct_stature": 11.1,
+  "middle_finger_mm": 96,
+  "middle_finger_pct_hand": 47.4,
+  "palm_width_at_knuckles_mm": 94,
+  "palm_width_pct_hand": 46.6,
+  "palm_thickness_at_knuckles_mm": 34,
+  "hand_verts": 1787,
+  "worst_at": [
+   "finger3-3.L",
+   [
+    0.171,
+    -0.017,
+    0.763
+   ],
+   [
+    0.194,
+    -0.01,
+    0.764
+   ],
+   1677
+  ],
+  "hand_vs_clothes_min_mm": -23.9,
+  "hand_verts_inside_clothes": 190
+ },
+ "R": {
+  "hand_length_mm": 202,
+  "hand_length_pct_stature": 11.1,
+  "middle_finger_mm": 96,
+  "middle_finger_pct_hand": 47.4,
+  "palm_width_at_knuckles_mm": 94,
+  "palm_width_pct_hand": 46.6,
+  "palm_thickness_at_knuckles_mm": 34,
+  "hand_verts": 1787,
+  "worst_at": [
+   "finger3-3.R",
+   [
+    -0.171,
+    -0.017,
+    0.763
+   ],
+   [
+    -0.199,
+    -0.021,
+    0.765
+   ],
+   1684
+  ],
+  "hand_vs_clothes_min_mm": -28.3,
+  "hand_verts_inside_clothes": 220
+ },
+ "note": "Bone-based lengths (wrist joint to middle fingertip; knuckle joint to fingertip) are not the same landmarks as anthropometric surveys (wrist crease, finger crease), so compare before/after, not survey tables."
+}
