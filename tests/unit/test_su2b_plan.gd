@@ -181,3 +181,49 @@ func test_rows_describe_the_chosen_action_not_the_default() -> void:
 	check_eq(back.action, "restore_aside", "bringing a tower back shown")
 	for r: Dictionary in [row, sw, mv, back]:
 		check(r.has("choice"), "the row records the choice")
+
+
+# --- James 8080338494 #2: a tower and its .bak always come from the same timeline ---
+
+func test_bringing_a_tower_back_into_a_slot_with_an_orphan_bak() -> void:
+	var cur := {S1: _ok("Day 15 11:00"), S2 + ".bak": {}}
+	var with_bak := _plan(cur, {}, "newer", {S2: _ok("Day 19 09:00"), S2 + ".bak": {}}, {2: "restore_aside"})
+	check(with_bak.ok, with_bak.error)
+	check_eq(_ops(with_bak.value), ["aside saves/slot_2.rbsbsave.bak", "restore saves/slot_2.rbsbsave <- aside:saves/slot_2.rbsbsave",
+			"restore saves/slot_2.rbsbsave.bak <- aside:saves/slot_2.rbsbsave.bak"], "the orphan .bak is set aside; the tower's own .bak comes with it")
+	check(_row(with_bak.value, S2 + ".bak").text.contains("aside"), _row(with_bak.value, S2 + ".bak").text)
+	var no_bak := _plan(cur, {}, "newer", {S2: _ok("Day 19 09:00")}, {2: "restore_aside"})
+	check_eq(_ops(no_bak.value), ["aside saves/slot_2.rbsbsave.bak", "restore saves/slot_2.rbsbsave <- aside:saves/slot_2.rbsbsave"],
+			"without an incoming .bak the orphan is still set aside, never paired with the wrong tower")
+	var row := _row(no_bak.value, S2 + ".bak")
+	check_eq(row.action, "set_aside", "shown as set aside")
+	check(row.text.contains("not paired"), "says why: %s" % row.text)
+
+
+func test_restoring_a_deleted_slot_from_the_snapshot_with_an_orphan_bak() -> void:
+	var r := _plan({S3 + ".bak": {}}, {S3: _ok("Day 7 10:00")}, "older", {}, {3: "restore"})
+	check(r.ok, r.error)
+	check_eq(_ops(r.value), ["aside saves/slot_3.rbsbsave.bak", "restore saves/slot_3.rbsbsave <- snapshot:saves/slot_3.rbsbsave"],
+			"the orphan .bak goes aside; S has no .bak to bring")
+
+
+func test_moving_a_tower_to_a_free_slot_brings_its_own_bak() -> void:
+	var cur := {S1: _ok("Day 15 11:00"), S1 + ".bak": {}, S3 + ".bak": {}}
+	var aside := {S1: _ok("Day 19 09:00"), S1 + ".bak": {}}
+	var r := _plan(cur, {}, "newer", aside, {1: "to_slot:3"})
+	check(r.ok, r.error)
+	check_eq(_ops(r.value), ["aside saves/slot_3.rbsbsave.bak", "restore saves/slot_3.rbsbsave <- aside:saves/slot_1.rbsbsave",
+			"restore saves/slot_3.rbsbsave.bak <- aside:saves/slot_1.rbsbsave.bak"],
+			"slot 3's orphan .bak set aside; the moved tower's .bak becomes slot 3's; slot 1 and its .bak untouched")
+	check_eq(_row(r.value, S1 + ".bak").action, "keep", "slot 1's own .bak stays with slot 1")
+	var r2 := _plan({S1: _ok("Day 15 11:00")}, {}, "newer", {S1: _ok("Day 19 09:00")}, {1: "to_slot:3"})
+	check_eq(_ops(r2.value), ["restore saves/slot_3.rbsbsave <- aside:saves/slot_1.rbsbsave"], "no .bak anywhere: none invented")
+
+
+func test_an_orphan_bak_with_nothing_placed_stays_and_is_reported() -> void:
+	var r := _plan({S1: _ok("Day 15 11:00"), S2 + ".bak": {}}, {}, "older")
+	check(r.ok, r.error)
+	check_eq(_ops(r.value), [], "nothing moves")
+	var row := _row(r.value, S2 + ".bak")
+	check_eq(row.action, "keep", "kept")
+	check(row.text.contains("no tower"), "reported as an orphan: %s" % row.text)

@@ -397,3 +397,38 @@ func test_an_existing_set_aside_name_is_never_reused() -> void:
 		check(not taken.has(r.value.aside_dir.get_file()), "a new name: %s" % r.value.aside_dir.get_file())
 	for n: String in taken:
 		check_eq(FileAccess.get_file_as_string(ASIDE.path_join(n).path_join("saves/slot_1.rbsbsave")), "kept from an earlier attempt", "%s untouched" % n)
+
+
+## James 8080338494 #2, executed: moving a kept-aside tower into a free slot that holds an orphan
+## .bak, with and without the tower's own .bak.
+func test_a_tower_moved_to_a_free_slot_takes_its_own_bak_and_the_orphan_is_kept_aside() -> void:
+	for with_bak: bool in [true, false]:
+		before_each()
+		_put("saves/slot_1.rbsbsave", _save(9, 15))
+		_put("saves/slot_1.rbsbsave.bak", _save(9, 14))
+		_put("saves/slot_3.rbsbsave.bak", "orphan from an old tower")
+		var src := ASIDE.path_join("20261225T000000Z-1-from-0.3.0-b-01234567")
+		DirAccess.make_dir_recursive_absolute(src.path_join("saves"))
+		for pair: Array in [["slot_1.rbsbsave", _save(10, 19)], ["slot_1.rbsbsave.bak", _save(10, 18)]]:
+			if pair[0].ends_with(".bak") and not with_bak:
+				continue
+			var f := FileAccess.open(src.path_join("saves").path_join(pair[0]), FileAccess.WRITE)
+			f.store_string(pair[1])
+			f.close()
+		var slot1: String = _state().get("saves/slot_1.rbsbsave")
+		var slot1_bak: String = _state().get("saves/slot_1.rbsbsave.bak")
+		var plan := _plan({1: "to_slot:3"}, "newer", 10, src)
+		var r := SaveRestore.execute(UpdaterIO.new(), plan.ops, _paths(5, src))
+		var label := "with its .bak" if with_bak else "without a .bak"
+		check(r.ok, "%s: executed: %s" % [label, r.error])
+		if not r.ok:
+			continue
+		check_eq(FileAccess.get_file_as_string(DATA.path_join("saves/slot_3.rbsbsave")), _save(10, 19), "%s: the tower is in slot 3" % label)
+		if with_bak:
+			check_eq(FileAccess.get_file_as_string(DATA.path_join("saves/slot_3.rbsbsave.bak")), _save(10, 18), "%s: its own .bak came with it" % label)
+		else:
+			check(not FileAccess.file_exists(DATA.path_join("saves/slot_3.rbsbsave.bak")), "%s: no .bak paired with it" % label)
+		check_eq(FileAccess.get_file_as_string(r.value.aside_dir.path_join("saves/slot_3.rbsbsave.bak")), "orphan from an old tower", "%s: the orphan is kept aside" % label)
+		check_eq(_state().get("saves/slot_1.rbsbsave"), slot1, "%s: slot 1 untouched" % label)
+		check_eq(_state().get("saves/slot_1.rbsbsave.bak"), slot1_bak, "%s: slot 1's .bak untouched" % label)
+		check(FileAccess.file_exists(src.path_join("saves/slot_1.rbsbsave")), "%s: the source stays kept aside" % label)

@@ -22,6 +22,9 @@
 ## | missing, openable set-aside copy (re-update) | ask: leave_empty | restore_aside |
 ##
 ## Also:
+## - a `.bak` never crosses timelines: a slot that receives a tower sets aside the `.bak` it has
+##   and gets that tower's own `.bak` (same source, same source slot) or none; a slot whose tower
+##   is set aside sends its `.bak` with it; otherwise the `.bak` stays, an orphan reported as such;
 ## - `.tmp` is always set aside;
 ## - `.v7-K`, `pre-F-K` and unknown files are never moved;
 ## - settings are restored from S on a switch to an older version, with the current settings set
@@ -85,7 +88,6 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 	var taken_free := {}
 	for n: int in slot_list:
 		var file := "saves/slot_%d.rbsbsave" % n
-		var bak := file + ".bak"
 		var c: Dictionary = (cur as Dictionary).get(file, {})
 		var s: Dictionary = (snap as Dictionary).get(file, {})
 		var a: Dictionary = (aside as Dictionary).get(file, {})
@@ -93,7 +95,6 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 		var s_ok: bool = s.get("status", "") == "openable"
 		var a_ok: bool = a.get("status", "") == "openable"
 		var row := {"file": file, "slot": n, "action": "", "default": "", "options": [], "text": ""}
-		var slot_action := "" # what happens to the slot's .bak: "aside", "restore_snapshot", "restore_aside", ""
 		var choice: Variant = choices.get(n, null)
 		match cs:
 			"openable":
@@ -110,7 +111,6 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 					if pick == "swap":
 						asides.append(file)
 						restores.append([file, "aside", file])
-						slot_action = "swap"
 						row.merge({"action": "swap", "text": "slot %d: %s opens; %s kept aside" % [n, a.get("day_time", "?"), c.get("day_time", "?")]}, true)
 					elif pick.begins_with("to_slot:"):
 						var m := int(pick.trim_prefix("to_slot:"))
@@ -127,10 +127,8 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 				asides.append(file)
 				if s_ok:
 					restores.append([file, "snapshot", file])
-					slot_action = "restore_snapshot"
 					row.merge({"action": "restore", "text": "restore %s (%s); newer %s kept aside" % [s.get("day_time", "?"), label, c.get("day_time", "?") if c.has("day_time") else "tower"]}, true)
 				else:
-					slot_action = "aside"
 					row.merge({"action": "set_aside", "text": "tower made in a newer version kept aside; it opens again after updating"}, true)
 			"damaged", "unreadable", "empty":
 				var opts2: Array = ["leave", "restore_from_backup"] if s_ok else ["leave"]
@@ -142,7 +140,6 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 				if pick2 == "restore_from_backup":
 					asides.append(file)
 					restores.append([file, "snapshot", file])
-					slot_action = "restore_snapshot"
 					row.merge({"action": "restore", "text": "restore %s (%s); the %s file is kept aside" % [s.get("day_time", "?"), label, cs]}, true)
 			"missing":
 				if s_ok:
@@ -153,7 +150,6 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 							"text": "slot %d was deleted in the newer version; %s (%s) can be restored, or the slot left empty" % [n, s.get("day_time", "?"), label]}, true)
 					if pick3 == "restore":
 						restores.append([file, "snapshot", file])
-						slot_action = "restore_snapshot"
 						row.merge({"action": "restore", "text": "restore %s (%s) into slot %d" % [s.get("day_time", "?"), label, n]}, true)
 				elif a_ok:
 					var pick4: String = choice if choice != null else "leave_empty"
@@ -163,7 +159,6 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 							"text": "slot %d is empty; %s kept aside can be brought back" % [n, a.get("day_time", "?")]}, true)
 					if pick4 == "restore_aside":
 						restores.append([file, "aside", file])
-						slot_action = "restore_aside"
 						row.merge({"action": "restore_aside", "text": "bring back %s into slot %d (it stays kept aside too)" % [a.get("day_time", "?"), n]}, true)
 				else:
 					if choice != null:
@@ -173,20 +168,52 @@ static func build(request: Dictionary, choices: Dictionary = {}) -> UpdaterResul
 		row["choice"] = str(choice) if choice != null else ""
 		if row.action != "none" or (cur as Dictionary).has(file):
 			rows.append(row)
-		# The slot's .bak follows the slot.
+	# Backups (.bak) never cross timelines (James 8080338494 #2). Decided after every slot, because
+	# a tower moved to a free slot fills another slot:
+	# - a slot that receives a tower first sets aside whatever .bak it has (it belongs to the tower
+	#   that left, or to none), then gets the incoming tower's own .bak from the same source and
+	#   source slot, if that tower has one;
+	# - a slot whose tower is only set aside sends its .bak with it;
+	# - otherwise the .bak stays (an orphan .bak with no tower is reported as such).
+	var fills := {} # destination slot -> [source ("snapshot"/"aside"), source slot]
+	for r: Array in restores:
+		if _slot_of(r[0]) > 0 and SaveSnapshot.category_of((r[0] as String).get_file()) == "slot":
+			fills[_slot_of(r[0])] = [r[1], _slot_of(r[2])]
+	var set_aside := {}
+	for f: String in asides:
+		if _slot_of(f) > 0 and SaveSnapshot.category_of(f.get_file()) == "slot":
+			set_aside[_slot_of(f)] = true
+	var bak_slots := fills.duplicate()
+	for rel: String in (cur as Dictionary):
+		if SaveSnapshot.category_of(rel.get_file()) == "bak":
+			bak_slots[_slot_of(rel)] = true
+	var bak_list := bak_slots.keys()
+	bak_list.sort()
+	for d: int in bak_list:
+		var bak := "saves/slot_%d.rbsbsave.bak" % d
 		var has_bak := (cur as Dictionary).has(bak)
-		var bak_action := "keep"
-		if slot_action in ["aside", "restore_snapshot", "swap"] and has_bak:
-			asides.append(bak)
-			bak_action = "set_aside"
-		if slot_action == "restore_snapshot" and (snap as Dictionary).has(bak):
-			restores.append([bak, "snapshot", bak])
-			bak_action = "restore"
-		elif slot_action in ["swap", "restore_aside"] and (aside as Dictionary).has(bak):
-			restores.append([bak, "aside", bak])
-			bak_action = "restore"
-		if has_bak or bak_action == "restore":
-			rows.append({"file": bak, "slot": n, "action": bak_action, "default": "", "options": [], "text": ".bak follows slot %d" % n})
+		var brow := {"file": bak, "slot": d, "action": "keep", "default": "", "options": [], "choice": "", "text": ""}
+		if fills.has(d) or set_aside.has(d):
+			if has_bak:
+				asides.append(bak)
+				brow.action = "set_aside"
+				brow.text = ".bak of slot %d kept aside with the tower it belongs to" % d if set_aside.has(d) \
+						else ".bak in slot %d belongs to no tower placed there; not paired, kept aside" % d
+			if fills.has(d):
+				var from: String = fills[d][0]
+				var src_bak := "saves/slot_%d.rbsbsave.bak" % int(fills[d][1])
+				var src: Dictionary = snap if from == "snapshot" else aside
+				if src.has(src_bak):
+					restores.append([bak, from, src_bak])
+					brow.action = "restore"
+					brow.text = ".bak from the same tower (%s slot %d) comes with it%s" % [label if from == "snapshot" else "kept-aside", int(fills[d][1]),
+							"; the old .bak is kept aside" if has_bak else ""]
+				elif not has_bak:
+					continue # nothing to show: no .bak before or after
+		else:
+			brow.text = ".bak stays with slot %d" % d if (cur as Dictionary).has("saves/slot_%d.rbsbsave" % d) \
+					else ".bak with no tower in slot %d; left as it is" % d
+		rows.append(brow)
 	for rel: String in (cur as Dictionary):
 		if rel == "settings.cfg" or _slot_of(rel) > 0 and (rel.ends_with(".rbsbsave") and SaveSnapshot.category_of(rel.get_file()) == "slot" or rel.ends_with(".bak")):
 			continue
