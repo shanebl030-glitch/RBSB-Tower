@@ -14,6 +14,11 @@
 ##                                   structure, rooms, anim, ui) to measure what each costs
 ##   --qa-vsync=off|on               benchmark: vsync during measurement (default off = uncapped)
 ##   --qa-max-fps=<n>                benchmark: frame-rate cap during measurement (default 0 = none)
+##   --qa=rl1-life | rl1-movie        RL1 room life (docs/ROOM-LIFE-INVESTIGATION.md): flats in the
+##                                   evening, at bedtime, asleep, waking and by day, offices at work,
+##                                   at close, normal and far zoom; the movie mode films 10x, 1x and 3x
+##   --qa-at=HH:MM                    zoom-compare: the time of day measured (default 08:00); with it
+##                                   the mid and close views look at the flats
 ##   --qa=shaft-numbers | shaft-numbers-movie   numbered lift shafts (docs/SHAFT-FLOOR-NUMBERS.md):
 ##                                   stills by day and night at close, normal and far zoom with the
 ##                                   basements; the movie mode films the moving car (run with
@@ -34,6 +39,8 @@ static var current_step: String = "startup"
 var scenario: String = ""
 var out_dir: String = ""
 var tag: String = ""
+## zoom-compare: seconds of the day to measure at (-1: 08:00).
+var qa_at: int = -1
 ## --qa-overlay: the diagnostic overlay is shown for the whole run.
 var overlay: bool = false
 var minutes: float = 30.0
@@ -80,6 +87,10 @@ func _ready() -> void:
 			bench_max_fps = clampi(a.trim_prefix("--qa-max-fps=").to_int(), 0, 1000)
 		elif a.begins_with("--qa-hide="):
 			hide_layers = a.trim_prefix("--qa-hide=").split(",", false)
+		elif a.begins_with("--qa-at="):
+			var hm := a.trim_prefix("--qa-at=").split(":")
+			if hm.size() == 2:
+				qa_at = clampi(hm[0].to_int(), 0, 23) * 3600 + clampi(hm[1].to_int(), 0, 59) * 60
 		elif a.begins_with("--qa-tag="):
 			tag = a.trim_prefix("--qa-tag=")
 		elif a == "--qa-overlay":
@@ -142,6 +153,10 @@ func _run() -> void:
 			await _u4_movie()
 		"u4d-move":
 			await _u4d_move()
+		"rl1-life":
+			await _rl1(false)
+		"rl1-movie":
+			await _rl1(true)
 		"shaft-numbers":
 			await _shaft_numbers(false)
 		"shaft-numbers-movie":
@@ -3521,7 +3536,7 @@ func _zoom_compare() -> void:
 		return
 	var sim := TowerSim.new(s)
 	sim.stage_full_occupancy()
-	sim.run(sim.day_start(2) + 8 * 3600 - sim.now())
+	sim.run(sim.day_start(2) + (8 * 3600 if qa_at < 0 else qa_at) - sim.now())
 	var text := SaveCodec.encode(s, 1, sim)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bench_vsync else DisplayServer.VSYNC_DISABLED)
 	var vp_rid := get_viewport().get_viewport_rid()
@@ -3529,8 +3544,8 @@ func _zoom_compare() -> void:
 	var area := game.hud.world_rect()
 	var views := [
 		["wide", clampf(minf(area.size.x / (64.0 * WorldGrid.BAY_W), area.size.y / (34.0 * WorldGrid.FLOOR_H)), CameraController.MIN_ZOOM, 1.0), Vector2(32.0, 13.0)],
-		["mid", 1.0, Vector2(24.0, 4.0)],
-		["close", 2.5, Vector2(25.5, 0.6)],
+		["mid", 1.0, Vector2(24.0, 4.0) if qa_at < 0 else Vector2(24.0, 14.5)],
+		["close", 2.5, Vector2(25.5, 0.6) if qa_at < 0 else Vector2(25.5, 14.5)],
 	]
 	var results: Array = []
 	var hashes: PackedStringArray = []
@@ -3753,3 +3768,96 @@ func _shaft_numbers(movie: bool) -> void:
 			await _frames(20)
 			await _shot(shot[0])
 	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
+
+
+# --- RL1 room life (docs/ROOM-LIFE-INVESTIGATION.md §3) -----------------------------------------
+
+## What the painter drew in the last frame: people in rooms, lying asleep and typing (0 for the
+## last two in builds before RL1, which draw neither).
+func _rl1_counts() -> Dictionary:
+	var layer := game.view.sim_layer
+	var lying: Variant = layer.get("drawn_lying")
+	var typing: Variant = layer.get("drawn_typing")
+	return {"drawn_in_rooms": layer.drawn_in_rooms, "drawn_lying": 0 if lying == null else lying,
+		"drawn_typing": 0 if typing == null else typing, "drawn_people": layer.drawn_people}
+
+
+func _rl1_shot(file_name: String) -> Dictionary:
+	var rec := await _p32_shot(file_name)
+	rec["rl1"] = _rl1_counts()
+	return rec
+
+
+## RL1 review captures (day 2 to day 3 of the p2-queue tower, everyone moved in on their own):
+## flats in the evening, at bedtime, asleep, waking, at breakfast and by day; offices at work; at
+## close, normal and far zoom. The movie mode films 10x through the evening and the morning, a 1x
+## close-up of bedtime and a 3x close-up of an office.
+func _rl1(movie: bool) -> void:
+	var tower := await _p32_tower()
+	if not tower["ok"]:
+		return
+	var label := _provisional_label("RL1 room life review capture · presentation only · cafés on interim hours until P3.4")
+	var whole := func() -> void: _frame_world(31.0, 5.0, minf(0.42, minf(0.9 * game.hud.world_rect().size.y / (12.5 * WorldGrid.FLOOR_H), 0.95 * game.hud.world_rect().size.x / (64.0 * WorldGrid.BAY_W))))
+	if movie:
+		var segs: Array = []
+		# [what, day, time of day, frame (bay, floor, zoom), speed, frames at 30 fps]
+		for seg: Array in [
+				["10x: flats from evening to after midnight", 2, 21 * 3600 + 20 * 60, Vector3(7.0, 4.0, 1.15), SimClock.Speed.FASTEST, 1200],
+				["1x: one flat at bedtime", 2, 22 * 3600 + 30 * 60, Vector3(6.0, 4.5, 2.4), SimClock.Speed.NORMAL, 600],
+				["10x: flats waking and leaving", 3, 5 * 3600 + 40 * 60, Vector3(7.0, 4.0, 1.15), SimClock.Speed.FASTEST, 720],
+				["3x: an office at work", 3, 10 * 3600, Vector3(25.0, 4.5, 2.2), SimClock.Speed.FAST, 600]]:
+			game.set_speed(SimClock.Speed.PAUSED)
+			_p32_to(seg[1], seg[2])
+			var fr: Vector3 = seg[3]
+			_frame_world(fr.x, fr.y, fr.z)
+			_move(Vector2(5, 5))
+			await _frames(3)
+			var f0 := Engine.get_frames_drawn()
+			var t0 := game.state.clock.seconds
+			game.set_speed(seg[4])
+			await _frames(seg[5])
+			game.set_speed(SimClock.Speed.PAUSED)
+			segs.append({"what": seg[0], "start_frame": f0, "end_frame": Engine.get_frames_drawn(), "start_tick": t0, "end_tick": game.state.clock.seconds})
+		_p32_audit()
+		label.queue_free()
+		_expect(game.sim.verify().is_empty(), "Simulation consistent after the capture")
+		_write_json("rl1-movie%s.json" % _suffix(), {"build_state_sha256": tower["build_hash"], "segments": segs})
+		return
+	var shots: Array = []
+	# [file, day, time of day, frame (bay, floor, zoom) or null for the whole tower]
+	for t: Array in [
+			["rl1-01-flats-2130-evening", 2, 21 * 3600 + 1800, Vector3(7.0, 4.0, 1.15)],
+			["rl1-02-flat-close-2130-evening", 2, 21 * 3600 + 1800, Vector3(6.0, 4.5, 2.4)],
+			["rl1-03-flats-2250-bedtime", 2, 22 * 3600 + 50 * 60, Vector3(7.0, 4.0, 1.15)],
+			["rl1-04-flat-close-2250-bedtime", 2, 22 * 3600 + 50 * 60, Vector3(6.0, 4.5, 2.4)],
+			["rl1-05-flats-0100-asleep", 3, 3600, Vector3(7.0, 4.0, 1.15)],
+			["rl1-06-flat-close-0100-asleep", 3, 3600, Vector3(6.0, 4.5, 2.4)],
+			["rl1-07-tower-0100-far", 3, 3600, null],
+			["rl1-08-flat-close-0620-waking", 3, 6 * 3600 + 20 * 60, Vector3(6.0, 4.5, 2.4)],
+			["rl1-09-flats-0730-breakfast", 3, 7 * 3600 + 1800, Vector3(7.0, 4.0, 1.15)],
+			["rl1-10-offices-1000-work", 3, 10 * 3600, Vector3(36.0, 4.0, 1.1)],
+			["rl1-11-office-close-1000-typing", 3, 10 * 3600, Vector3(25.0, 4.5, 2.4)],
+			["rl1-12-flat-close-1330-home-by-day", 3, 13 * 3600 + 1800, Vector3(6.0, 4.5, 2.4)],
+			["rl1-13-offices-1500-work", 3, 15 * 3600, Vector3(36.0, 4.0, 1.1)],
+			["rl1-14-tower-2130-far", 3, 21 * 3600 + 1800, null]]:
+		_p32_to(t[1], t[2])
+		if t[3] == null:
+			whole.call()
+		else:
+			var fr: Vector3 = t[3]
+			_frame_world(fr.x, fr.y, fr.z)
+		await _frames(4)
+		shots.append(await _rl1_shot(t[0]))
+	# Paused: nothing moves.
+	game.set_speed(SimClock.Speed.PAUSED)
+	_frame_world(6.0, 4.5, 2.4)
+	await _frames(4)
+	var before := JSON.stringify(game.view.sim_layer.people_layout())
+	await _frames(30)
+	_expect(JSON.stringify(game.view.sim_layer.people_layout()) == before, "Paused: everyone in the rooms holds still")
+	label.queue_free()
+	_expect(game.sim.verify().is_empty(), "Simulation consistent at the end: %s" % [game.sim.verify()])
+	_write_json("rl1-life%s.json" % _suffix(), {"build_state_sha256": tower["build_hash"],
+		"built_by_mouse": tower["built"], "planned": tower["planned"], "shots": shots,
+		"note": "Provisional artwork. Presentation only: activity is a pure function of person, place and time (no save or simulation change). Café lighting follows the interim visitor window until P3.4.",
+		"verify": Array(game.sim.verify())})

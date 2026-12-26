@@ -105,12 +105,19 @@ func test_people_in_crossed_rooms_sit_at_relaid_places_never_under_the_shaft() -
 			if lay == null:
 				continue
 			var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
+			# RL1: a settled person is at their current activity's re-laid place (P3.1/U4 had the
+			# fixed spot); every place they can use must avoid the shaft.
+			var seg := RoomActivity.for_person(game.sim, game.state, p)
 			var want := rect.position + (lay.spot(p.spot)[0] as Vector2)
+			if seg != null:
+				want = rect.position + (RoomActivity.place(seg.act, p.spot, r.type_id, rect.size, TowerView.seed_for(r), lay)[0] as Vector2)
 			var v: Variant = layer.room_view(p)
 			check(v != null, "person %d drawn" % p.id)
-			if p.room_since < 0 or game.sim.now() - p.room_since > 200:
-				if v != null and p.next_tick - game.sim.now() > 200:
-					check(((v as Array)[0] as Vector2).distance_to(want) < 0.01, "person %d settled at their re-laid place" % p.id)
+			var now := game.sim.now()
+			if (p.room_since < 0 or now - p.room_since > 200) and p.next_tick - now > 200 \
+					and (seg == null or (now - seg.start > 200 and seg.stop - now > 200)):
+				if v != null:
+					check(((v as Array)[0] as Vector2).distance_to(want) < 0.01, "person %d settled at their re-laid activity place" % p.id)
 			for s: Rect2 in shafts:
 				if s.has_point(Vector2(want.x, s.get_center().y)) and want.y > s.position.y and want.y < s.end.y:
 					check(false, "person %d's place %.0f is under the shaft %s" % [p.id, want.x, s])

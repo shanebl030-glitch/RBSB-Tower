@@ -58,8 +58,10 @@ static func look_for(person_id: int, kind: Person.Kind) -> Look:
 ## a simplified figure for far zoom. `shade` < 1 darkens (people further back in a lift car).
 ## `sit` 0..1 lowers them onto a seat `seat_h` above `foot` (P3.1: desks, café seats, sofa), the
 ## hips over `foot`, knees forward and feet on the floor; 0 is standing.
+## RL1: `typing` >= 0 (seated at a desk) brings the arms forward to the keyboard, the near hand
+## moving a little with `typing` (a phase in radians).
 static func draw_person(ci: Object, foot: Vector2, facing: float, look: Look, phase: float, walking: bool,
-		detail: bool = true, shade: float = 1.0, sit: float = 0.0, seat_h: float = 0.0) -> void:
+		detail: bool = true, shade: float = 1.0, sit: float = 0.0, seat_h: float = 0.0, typing: float = -1.0) -> void:
 	var h := look.height
 	var top := look.top.darkened(1.0 - shade)
 	var bottom := look.bottom.darkened(1.0 - shade)
@@ -92,9 +94,13 @@ static func draw_person(ci: Object, foot: Vector2, facing: float, look: Look, ph
 		ci.draw_rect(Rect2(far_foot.x - 1.5 + facing * 1.5 - 1.5, far_foot.y - 2.5, 5, 2.5), look.shoes.darkened(0.2))
 	# Far arm behind the body.
 	var arm_len := h * 0.33
+	var typing_now := typing >= 0.0 and sit >= 1.0
 	var far_hand := Vector2(foot.x - facing * 0.5 + swing * 4.0 * facing, shoulder_y + 2 + arm_len)
-	_limb(ci, Vector2(foot.x - facing * 1.0, shoulder_y + 2), Vector2(foot.x + swing * 2.0 * facing, shoulder_y + arm_len * 0.5 + 2),
-			far_hand, top.darkened(0.3), 2.8)
+	var far_elbow := Vector2(foot.x + swing * 2.0 * facing, shoulder_y + arm_len * 0.5 + 2)
+	if typing_now:
+		far_elbow = Vector2(foot.x + facing * 2.5, shoulder_y + arm_len * 0.62)
+		far_hand = Vector2(foot.x + facing * 8.0, hip.y - 0.5 + 0.4 * sin(typing * 1.7 + 1.3))
+	_limb(ci, Vector2(foot.x - facing * 1.0, shoulder_y + 2), far_elbow, far_hand, top.darkened(0.3), 2.8)
 	if sit <= 0.0:
 		_limb(ci, hip, near_knee, near_foot - Vector2(0, 1.5), bottom, 3.8)
 		ci.draw_rect(Rect2(near_foot.x - 1.5 + facing * 1.5 - 1.5, near_foot.y - 2.5, 5, 2.5), look.shoes)
@@ -124,13 +130,56 @@ static func draw_person(ci: Object, foot: Vector2, facing: float, look: Look, ph
 	_hair(ci, head_c, head_r, facing, look, shade)
 	# Near arm in front, with the hand (and a bag for some).
 	var near_hand := Vector2(foot.x + facing * 0.5 - swing * 4.0 * facing, shoulder_y + 2 + arm_len)
-	_limb(ci, Vector2(foot.x + facing * 1.0, shoulder_y + 2), Vector2(foot.x - swing * 2.0 * facing + facing * 0.8, shoulder_y + arm_len * 0.5 + 2),
-			near_hand, top.darkened(0.08), 3.0)
+	var near_elbow := Vector2(foot.x - swing * 2.0 * facing + facing * 0.8, shoulder_y + arm_len * 0.5 + 2)
+	if typing_now:
+		near_elbow = Vector2(foot.x + facing * 3.0, shoulder_y + arm_len * 0.65)
+		near_hand = Vector2(foot.x + facing * (9.0 + 0.5 * sin(typing * 0.9)), hip.y - 1.0 + 0.6 * sin(typing))
+	_limb(ci, Vector2(foot.x + facing * 1.0, shoulder_y + 2), near_elbow, near_hand, top.darkened(0.08), 3.0)
 	ci.draw_circle(near_hand + Vector2(0, 0.6), 1.5, skin)
-	if look.bag:
+	if look.bag and not typing_now:
 		var bag_col := Color("5a3b26") if look.suit else Color("b5835a")
 		ci.draw_rect(Rect2(near_hand.x - 3.0, near_hand.y + 1.0, 6.0, 5.0), bag_col.darkened(1.0 - shade))
 		ci.draw_line(near_hand + Vector2(-2, 1.5), near_hand + Vector2(0, -0.5), bag_col.darkened(0.3), 0.8)
+
+
+## RL1: a person lying asleep, head at `head` and body along +x for `length` px, under covers:
+## the bed's duvet (`cover`) or, on a sofa bed, their own blanket. Eyes closed. `detail` false
+## draws the far-zoom simplified figure.
+static func draw_lying(ci: Object, head: Vector2, length: float, look: Look, shade: float, detail: bool, cover: Color) -> void:
+	var skin := look.skin.darkened(1.0 - shade)
+	var cov := cover.darkened(1.0 - shade)
+	var r := look.height * 0.092
+	if not detail:
+		ci.draw_rect(Rect2(head.x + r, head.y - r * 0.6, length - r, r * 1.6), cov)
+		ci.draw_rect(Rect2(head.x - r, head.y - r, r * 2, r * 2), skin)
+		return
+	# Shoulders in their nightwear between the pillow and the covers.
+	ci.draw_rect(Rect2(head.x + r * 0.6, head.y - r * 0.7, r * 1.8, r * 1.7), look.top.lightened(0.15).darkened(1.0 - shade))
+	# The covers over the body: a long low hump, higher over the hips, tapering to the feet.
+	var x0 := head.x + r * 1.6
+	var x1 := head.x + length
+	var base := head.y + r * 1.1
+	var hump := PackedVector2Array([
+		Vector2(x0, base), Vector2(x0, head.y - r * 0.85), Vector2(x0 + (x1 - x0) * 0.35, head.y - r * 1.15),
+		Vector2(x0 + (x1 - x0) * 0.7, head.y - r * 0.75), Vector2(x1 - 3.0, head.y - r * 0.55), Vector2(x1, head.y - r * 0.1),
+		Vector2(x1, base)])
+	Paint.colored_polygon(ci, hump, cov)
+	ci.draw_line(Vector2(x0, head.y - r * 0.85), Vector2(x0 + (x1 - x0) * 0.35, head.y - r * 1.15), Color(1, 1, 1, 0.18 * shade), 1.0)
+	ci.draw_line(Vector2(x0 + 1.0, head.y - r * 0.6), Vector2(x0 + 1.0, base - 1.0), Color(0, 0, 0, 0.12 * shade), 1.0)
+	# Head on the pillow, hair towards the headboard, a closed eye.
+	ci.draw_circle(head, r, skin)
+	var hair := look.hair.darkened(1.0 - shade)
+	if look.hair_style == 2:
+		ci.draw_arc(head, r, PI * 0.55, PI * 1.45, 8, hair, 1.2)
+	else:
+		var pts := PackedVector2Array()
+		for i in 9:
+			var a := PI * 0.5 + PI * i / 8.0
+			pts.append(head + Vector2(cos(a), sin(a)) * (r + 0.6))
+		Paint.colored_polygon(ci, pts, hair)
+		if look.hair_style == 1:
+			ci.draw_rect(Rect2(head.x - r - 2.0, head.y - r * 0.4, 2.4, r * 1.4), hair)
+	ci.draw_line(head + Vector2(r * 0.15, -r * 0.35), head + Vector2(r * 0.6, -r * 0.3), Color(0.12, 0.1, 0.1, 0.7 * shade), 0.8)
 
 
 ## Seated (or sitting down) legs: thighs swing forward towards level, shins drop to the floor.

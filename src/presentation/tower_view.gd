@@ -265,13 +265,25 @@ func refresh_lighting() -> void:
 		if not ls.equals(v.light):
 			v.light = ls
 			v.refresh_animation()
-		if not ls.lit and not ls.public:
+		var zone_cut: Array[Rect2] = []
+		var dark := not ls.lit and not ls.public
+		if not dark and r.type_id == "apartment" and ls.zones != RoomLighting.ALL_ZONES:
+			# RL1: parts of a lit flat where everyone is asleep stay dark; the lit parts are left
+			# out of the dimming.
+			var spans := RoomActivity.zone_spans(v.size, v.room_layout)
+			if spans.size() == 3:
+				dark = true
+				for z in 3:
+					if (ls.zones & (1 << z)) != 0:
+						zone_cut.append(Rect2(v.position.x + spans[z].x, v.position.y, spans[z].y - spans[z].x, v.size.y))
+		if dark:
 			darkness[r.id] = shade
 			rects[r.id] = v.world_rect()
-			if v.room_layout != null: # U4b: the shaft in front of the room is never dimmed
-				var cut: Array[Rect2] = []
-				for c: Vector2 in v.room_layout.cover:
-					cut.append(Rect2(v.position.x + c.x, v.position.y, c.y - c.x, v.size.y))
+			if v.room_layout != null or not zone_cut.is_empty(): # U4b: the shaft in front of the room is never dimmed
+				var cut: Array[Rect2] = zone_cut
+				if v.room_layout != null:
+					for c: Vector2 in v.room_layout.cover:
+						cut.append(Rect2(v.position.x + c.x, v.position.y, c.y - c.x, v.size.y))
 				holes[r.id] = cut
 		if r.type_id == "apartment":
 			for g: Rect2 in (v.room_layout.windows() if v.room_layout != null else glass):

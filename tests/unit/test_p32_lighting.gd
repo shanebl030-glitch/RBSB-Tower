@@ -120,8 +120,11 @@ func test_no_room_is_lit_or_animated_without_a_present_person_who_explains_it() 
 						counts["home_lit"] += 1
 					elif not here.is_empty():
 						counts["home_dark_occupied"] += 1
-					var sofa := awake.filter(func(p: Person) -> bool: return p.spot == 0 or p.spot == 1)
-					check_eq((ls.screens & 1) != 0, not sofa.is_empty(), "flat %d TV on exactly while an awake resident is on the sofa" % r.id)
+					# RL1 (Shano 8080466753): the TV is on exactly while an awake resident is
+					# watching it from the sofa (RoomActivity), no longer whenever a sofa place is held.
+					var now := sim.now()
+					var sofa := awake.filter(func(p: Person) -> bool: return RoomActivity.resident(p.id, p.spot, now).act == RoomActivity.TV)
+					check_eq((ls.screens & 1) != 0, not sofa.is_empty(), "flat %d TV on exactly while an awake resident watches from the sofa" % r.id)
 					check_eq(ls.animated, not awake.is_empty(), "flat %d curtains move only while someone is home and awake" % r.id)
 					if (ls.screens & 1) != 0:
 						counts["tv"] += 1

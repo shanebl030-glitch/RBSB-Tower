@@ -723,6 +723,24 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 	_ceiling_lights(ci, s, 70, Color("ffe3b3"), 0.1, false, false)
 
 
+## RL1: the colour of a flat's duvet (the same random sequence as _apartment and
+## _apartment_covered), so a sleeper's covers match the bed they lie in.
+static func apartment_duvet(seed_value: int, room_layout: RoomLayout = null) -> Color:
+	var rng := Paint.rng_for(seed_value)
+	rng.randi() # palette
+	if room_layout == null:
+		rng.randi() # sofa cushion
+		return ACCENTS[rng.randi() % ACCENTS.size()].lightened(0.25)
+	if room_layout.compact:
+		return Color("e8e2d6")
+	for it: RoomLayout.Item in room_layout.items: # in drawing order; the kitchen draws nothing random
+		if it.kind == "living":
+			rng.randi()
+		elif it.kind == "bedroom":
+			return ACCENTS[rng.randi() % ACCENTS.size()].lightened(0.25)
+	return Color("e8e2d6")
+
+
 ## The glass of a flat's living-room and bedroom windows, relative to the room (P3.2 darkens them
 ## after dusk, LightingLayer).
 static func apartment_windows() -> Array[Rect2]:
@@ -746,7 +764,11 @@ static func _apartment_anim(ci: Object, s: Vector2, seed_value: int, t: float, l
 	var living_end := bay * 5.0
 	if light == null or light.lit:
 		_ceiling_beams(ci, s, 70, Color("ffe3b3"), 0.1, false)
+	# RL1: the floor lamp while the living room is lit, the bedside lamp while someone is up in
+	# the bedroom (RoomLighting.lamps).
+	if light == null or (light.lamps & RoomLighting.LAMP_FLOOR) != 0:
 		Paint.glow(ci, Vector2(12.0, FLOOR_Y - 46), Vector2(10, 12), Color(1.0, 0.85, 0.55, 0.35), 14)
+	if light == null or (light.lamps & RoomLighting.LAMP_BEDSIDE) != 0:
 		var nx := bay * 8.0 + 4 + 8 + 66 + 6
 		Paint.glow(ci, Vector2(nx + 6, FLOOR_Y - 22), Vector2(14, 9), Color(1.0, 0.85, 0.55, 0.3), 12)
 	_curtains(ci, seed_value, t, light == null or light.animated)
@@ -1063,7 +1085,7 @@ static func _covered_anim(ci: Object, s: Vector2, seed_value: int, t: float, lig
 			if l.compact:
 				return
 			var bed := l.find("bedroom", 0)
-			if lit and bed != null:
+			if bed != null and (light == null or (light.lamps & RoomLighting.LAMP_BEDSIDE) != 0):
 				Paint.glow(ci, RoomLayout.map(bed, Vector2(31, FLOOR_Y - 22)), Vector2(14, 9) * bed.scale, Color(1.0, 0.85, 0.55, 0.3), 12)
 			var lv := l.find("living", 0)
 			if lv == null:

@@ -59,10 +59,24 @@ func _layout(alpha: float) -> Dictionary:
 	return _layer().people_layout()
 
 
+## Where a settled person is drawn: their spot (cafés), or the place of what they are doing now
+## in a flat or office (RL1, RoomActivity).
 func _spot_world(p: Person) -> Vector2:
 	var r := game.state.get_room(p.room_id)
 	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
+	var seg := RoomActivity.for_person(game.sim, game.state, p)
+	if seg != null:
+		return rect.position + (RoomActivity.place(seg.act, p.spot, r.type_id, rect.size, TowerView.seed_for(r), null)[0] as Vector2)
 	return rect.position + (RoomArt.spot_place(r.type_id, rect.size, TowerView.seed_for(r), p.spot)[0] as Vector2)
+
+
+## Not walking: in the room a while, not about to leave, and (RL1) not changing activity.
+func _at_rest(p: Person) -> bool:
+	var now := game.sim.now()
+	if not ((p.room_since < 0 or now - p.room_since > 200) and p.next_tick - now > 200):
+		return false
+	var seg := RoomActivity.for_person(game.sim, game.state, p)
+	return seg == null or (now - seg.start > 200 and seg.stop - now > 200)
 
 
 ## Every minute from 06:00 to midnight: the people drawn in rooms are exactly those IN_ROOM, each
@@ -90,8 +104,7 @@ func test_rooms_show_exactly_who_is_inside_all_day() -> void:
 			if not seen.has(p.id):
 				bad.append("t=%d person %d is in room %d but not drawn" % [sim.now(), p.id, p.room_id])
 				continue
-			var at_rest := (p.room_since < 0 or sim.now() - p.room_since > 200) and p.next_tick - sim.now() > 200
-			if at_rest:
+			if _at_rest(p):
 				settled += 1
 				if (seen[p.id] as Vector2).distance_to(_spot_world(p)) > 0.001:
 					bad.append("t=%d person %d settled but not at their spot" % [sim.now(), p.id])

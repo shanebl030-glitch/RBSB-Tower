@@ -38,6 +38,15 @@ var inside_badge_total: int = 0
 var drawn_in_rooms: int = 0
 ## U4b: landing passage plates drawn this frame (one per landing in view).
 var drawn_passages: int = 0
+## RL1: people drawn lying asleep and seated typing in the last frame (tests and QA).
+var drawn_lying: int = 0
+var drawn_typing: int = 0
+## RL1: a presentation clock for small in-place motion (typing): advances only while the game
+## clock does, so the picture stands still when paused.
+var anim_time: float = 0.0
+var _anim_key: float = -1.0
+## Tests: called on every in-room evaluation (LOD check). Never set in the game.
+var room_view_probe: Callable = Callable()
 var drawn_ids: Array[int] = []
 ## Diagnostic overlay (QA/review aid, never on by default): per car id, floor, direction, doors,
 ## aboard/capacity, getting off and waiting; per person (close zoom) a small id > destination tag.
@@ -50,8 +59,13 @@ const VACANT_TINT := Color(0.02, 0.03, 0.05, 0.5)
 const VACANT_SIGN := Color(0.95, 0.71, 0.27, 0.9)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if state != null:
+		if sim != null:
+			var key := float(sim.now()) + alpha
+			if key != _anim_key:
+				anim_time += delta
+				_anim_key = key
 		queue_redraw()
 
 
@@ -64,6 +78,8 @@ func _draw() -> void:
 	inside_badge_total = 0
 	drawn_in_rooms = 0
 	drawn_passages = 0
+	drawn_lying = 0
+	drawn_typing = 0
 	drawn_ids.clear()
 	_tags.clear()
 	if state == null:
@@ -520,7 +536,9 @@ func _paint_people(rec: ArtMesh, view: Rect2, detail: bool) -> void:
 		var p: Person = sim.people[e[0]]
 		var sit: float = e[5] if e.size() > 5 else 0.0
 		var seat_h: float = e[6] if e.size() > 6 else 0.0
-		if _paint_one(rec, view, p, e[1], e[2], e[3], detail, e[4], sit, seat_h) and p.state == Person.State.IN_ROOM:
+		var lying: Variant = e[7] if e.size() > 7 else null
+		var typing: bool = e[8] if e.size() > 8 else false
+		if _paint_one(rec, view, p, e[1], e[2], e[3], detail, e[4], sit, seat_h, lying, typing) and p.state == Person.State.IN_ROOM:
 			drawn_in_rooms += 1
 
 
@@ -567,35 +585,94 @@ func _paint_inside_badges(rec: ArtMesh, view: Rect2, zoom: float) -> void:
 const SIT_TICKS := 1.0
 
 
-## Where someone in their room is drawn: [feet, facing, moving, shade, sit, seat height], or
-## null. They walk between the room's door point (where trips start and end) and their spot,
-## timed from `room_since` (coming in) and `next_tick` (setting off), so arriving and leaving
-## are continuous with walking in the corridor; `room_since` -1 means already in place.
+## Where someone in their room is drawn: [feet, facing, moving, shade, sit, seat height, lying,
+## typing], or null. `lying` is null or [head (world), length, cover colour] once they lie down;
+## `typing` is true while seated at work.
+## P3.1: they walk between the room's door point (where trips start and end) and their place,
+## timed from `room_since` (coming in) and `next_tick` (setting off), so arriving and leaving are
+## continuous with walking in the corridor; `room_since` -1 means already in place.
+## RL1: in a flat or office their place follows RoomActivity; when one activity ends they stand
+## up, walk to the next place (starting exactly at the activity's start) and settle there, so the
+## picture is continuous at any speed and the same after reloading.
 func room_view(p: Person) -> Variant:
 	if p.state != Person.State.IN_ROOM or p.spot < 0:
 		return null
-	var place := _spot_world(p.room_id, p.spot)
+	if room_view_probe.is_valid():
+		room_view_probe.call()
+	var seg: RoomActivity.Segment = RoomActivity.for_person(sim, state, p)
+	var act := seg.act if seg != null else -1
+	var place := _place_world(p.room_id, act, p.spot)
 	if place.is_empty():
 		return null
-	var spot: Vector2 = place[0]
+	var now := float(sim.now()) + alpha
 	var door := Vector2(x_to_world(p.x), floor_surface_y(p.floor))
-	var since_in := INF if p.room_since < 0 else float(sim.now() - p.room_since) + alpha
-	var until_out := INF if p.next_tick < 0 else float(p.next_tick - sim.now()) - alpha
-	var tin := maxf(minf(since_in, until_out), 0.0)
-	var full := door.distance_to(spot)
-	var d := minf(tin * WALK_PX_PER_TICK, full)
-	var k := d / full if full > 0.0 else 1.0
-	var at := door.lerp(spot, k)
-	var moving := k < 1.0
+	var target: Vector2 = place[0]
+	# Where the walk to this place starts, and when.
+	var origin := door
+	var origin_shade := 1.0
+	var t0 := -INF if p.room_since < 0 else float(p.room_since)
+	if seg != null and (p.room_since < 0 or p.room_since <= seg.start):
+		var prev: RoomActivity.Segment = _segment_before(p, seg)
+		var pp := _place_world(p.room_id, prev.act if prev != null else act, p.spot)
+		if not pp.is_empty():
+			origin = pp[0]
+			origin_shade = pp[3]
+			t0 = float(seg.start)
+			# Came in only just before this activity began: start from where they then were.
+			if p.room_since >= 0 and float(seg.start - p.room_since) < door.distance_to(origin) / WALK_PX_PER_TICK + 2.0:
+				origin = door.lerp(origin, clampf(float(seg.start - p.room_since) * WALK_PX_PER_TICK / maxf(door.distance_to(origin), 0.001), 0.0, 1.0))
+				origin_shade = lerpf(1.0, origin_shade, 0.5)
+	var full := origin.distance_to(target)
+	var k_in := clampf((now - t0) * WALK_PX_PER_TICK / full, 0.0, 1.0) if full > 0.0 else 1.0
+	var at := origin.lerp(target, k_in)
+	var shade := lerpf(origin_shade, float(place[3]), k_in)
+	# Settled time: since arriving, until standing up for the next place or for leaving.
+	var rest := now - (t0 + full / WALK_PX_PER_TICK)
+	if seg != null and float(seg.stop) - now < SIT_TICKS + LIE_TICKS + 2.0:
+		var nxt: RoomActivity.Segment = _segment_at(p, seg.stop)
+		if nxt != null and nxt.act != act:
+			var np := _place_world(p.room_id, nxt.act, p.spot)
+			if np.is_empty() or (np[0] as Vector2) != target or int(np[4]) != int(place[4]):
+				rest = minf(rest, float(seg.stop) - now)
+	var until_out := INF if p.next_tick < 0 else float(p.next_tick) - now
+	if until_out < INF:
+		rest = minf(rest, until_out - door.distance_to(target) / WALK_PX_PER_TICK)
+	# Setting off: from where they are to the door.
+	var out_d := door.distance_to(at)
+	var k_out := clampf(until_out * WALK_PX_PER_TICK / out_d, 0.0, 1.0) if out_d > 0.0 and until_out < INF else 1.0
+	var foot := door.lerp(at, k_out)
+	shade = lerpf(1.0, shade, k_out)
+	var moving := k_in < 1.0 or k_out < 1.0
 	var facing: float = place[1]
-	if moving:
-		var inward := 1.0 if spot.x >= door.x else -1.0
-		facing = inward if since_in <= until_out else -inward
-	var sit := 0.0
-	if place[2] > 0.0:
-		sit = clampf((tin - full / WALK_PX_PER_TICK) / SIT_TICKS, 0.0, 1.0)
-	var shade := lerpf(1.0, place[3], k)
-	return [at, facing, moving, shade, sit, place[2]]
+	if k_out < 1.0:
+		facing = 1.0 if door.x >= at.x else -1.0
+	elif k_in < 1.0 and full > 0.0:
+		facing = 1.0 if target.x >= origin.x else -1.0
+	var seat_h: float = place[2]
+	var sit := clampf(rest / SIT_TICKS, 0.0, 1.0) if seat_h > 0.0 and not moving else 0.0
+	var lying: Variant = null
+	if int(place[4]) == RoomActivity.POSE_LIE and not moving and rest >= SIT_TICKS + LIE_TICKS:
+		lying = [place[5], place[6], place[7]]
+	var typing := act == RoomActivity.DESK and sit >= 1.0
+	return [foot, facing, moving, shade, sit, seat_h, lying, typing]
+
+
+## Seconds to lie down once seated on the bed (and to sit up before getting up).
+const LIE_TICKS := 2.0
+
+
+func _segment_at(p: Person, tick: int) -> RoomActivity.Segment:
+	var r := state.get_room(p.room_id)
+	if r == null:
+		return null
+	if r.type_id == "office":
+		return RoomActivity.worker(p.id, p.spot, tick)
+	var lay := RoomLayout.for_room(state, r)
+	return RoomActivity.resident(p.id, p.spot, tick, lay != null and lay.compact)
+
+
+func _segment_before(p: Person, seg: RoomActivity.Segment) -> RoomActivity.Segment:
+	return _segment_at(p, seg.start - 1)
 
 
 ## Queue figures stand in a back lane: this much higher on screen and slightly shaded.
@@ -604,11 +681,19 @@ const QUEUE_SHADE := 0.86
 
 
 func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: float, moving: bool,
-		detail: bool, shade: float, sit: float = 0.0, seat_h: float = 0.0) -> bool:
+		detail: bool, shade: float, sit: float = 0.0, seat_h: float = 0.0, lying: Variant = null, typing: bool = false) -> bool:
 	if not view.has_point(foot):
 		return false
-	var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
-	PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h)
+	if lying != null:
+		var lie: Array = lying
+		PeopleArt.draw_lying(rec, lie[0], lie[1], look(p), shade, detail, lie[2])
+		drawn_lying += 1
+	else:
+		var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
+		var type_phase := anim_time * 9.0 + float(p.id % 97) if typing else -1.0
+		PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h, type_phase)
+		if typing:
+			drawn_typing += 1
 	drawn_people += 1
 	drawn_ids.append(p.id)
 	if diagnostics and detail:
@@ -688,7 +773,7 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 		if v == null:
 			continue
 		var rv: Array = v
-		var entry := [pid, rv[0], rv[1], rv[2], rv[3], rv[4], rv[5]]
+		var entry := [pid, rv[0], rv[1], rv[2], rv[3], rv[4], rv[5], rv[6], rv[7]]
 		if rv[3] < 1.0:
 			out.append(entry)
 		else:
@@ -776,6 +861,45 @@ var _layout_rev: int = 0
 func layouts_changed() -> void:
 	_layout_rev += 1
 	queue_redraw()
+
+
+## RL1: where activity `act` (-1: the spot itself) of the person at `spot` is drawn, in world
+## space: RoomActivity.place with feet and head moved to the world; cached like _spot_world.
+var _place_cache: Dictionary = {}
+
+
+func _place_world(room_id: int, act: int, spot: int) -> Array:
+	var r := state.get_room(room_id)
+	if r == null:
+		return []
+	var key := Vector3i(room_id, spot, act)
+	var tag := [r.type_id, r.bay, r.floor_index, r.width, _layout_rev]
+	var hit: Variant = _place_cache.get(key)
+	if hit != null and (hit as Array)[0] == tag:
+		return (hit as Array)[1]
+	if _place_cache.size() > 32768:
+		_place_cache.clear()
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
+	var seed_value := TowerView.seed_for(r)
+	var lay := RoomLayout.for_room(state, r)
+	var pl: Array = RoomActivity.place(act, spot, r.type_id, rect.size, seed_value, lay) if act >= 0 \
+			else _with_pose(RoomArt.spot_place(r.type_id, rect.size, seed_value, spot, lay))
+	var cover := Color.TRANSPARENT
+	if int(pl[4]) == RoomActivity.POSE_LIE:
+		cover = RoomArt.apartment_duvet(seed_value, lay) if not bool(pl[7]) else _blanket(r.id, spot)
+	var out := [rect.position + (pl[0] as Vector2), pl[1], pl[2], pl[3], pl[4], rect.position + (pl[5] as Vector2), pl[6], cover]
+	_place_cache[key] = [tag, out]
+	return out
+
+
+static func _with_pose(sp: Array) -> Array:
+	return [sp[0], sp[1], sp[2], sp[3], RoomActivity.POSE_SIT if float(sp[2]) > 0.0 else RoomActivity.POSE_STAND, Vector2.ZERO, 0.0, false]
+
+
+## A sofa-bed sleeper's own blanket: a soft colour fixed per flat and place.
+static func _blanket(room_id: int, spot: int) -> Color:
+	const BLANKETS: Array[Color] = [Color("c9b6d8"), Color("b8cfc0"), Color("d8c3a5"), Color("aec4d9"), Color("d9b3ae")]
+	return BLANKETS[TowerSim.hash3(room_id, spot, 41) % BLANKETS.size()]
 
 
 func _spot_world(room_id: int, spot: int) -> Array:

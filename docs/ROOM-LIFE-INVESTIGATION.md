@@ -118,3 +118,87 @@ neutrality test proves it.
 3. **Office motion stays modest:** one or two short trips a day per person. Constant wandering
    would cost more and look busy at 10×.
 4. **Café staff (RL2) only with P3.4.**
+
+## 6. RL1 as implemented (approved 8080466753; review pending)
+Status: **implemented for independent review**, not yet accepted. Presentation only. There is no
+save-format change (format 9) and no simulation change. The neutrality test pins the transfer
+count and the save hash of a fixed run.
+
+**Where it lives:**
+- `src/presentation/room_activity.gd` (new): the activity schedule, places and poses.
+- `room_lighting.gd`: lit zones, the TV and lamps follow activity.
+- `sim_layer.gd`: walks, lying and typing in the in-room painter.
+- `people_art.gd`: the lying pose and typing arms.
+- `room_art.gd`: lamps follow the lighting; the duvet colour matches the bed.
+- `tower_view.gd`: dims the dark zones of a lit flat.
+
+**How it differs from §3, and why:**
+1. **Activities.**
+   - Flats: `sleep`, `tv`, `kitchen`, `bedroom`, `lounge`.
+     - The first and second residents get ready for bed in the bedroom for 12–20 minutes before
+       their bedtime (the bedside lamp is on).
+     - After waking, everyone except a studio's resident has breakfast in the kitchen (20–35 min).
+     - Nobody watches TV between 22:00 and 07:00.
+     - A studio's resident only lounges and sleeps, since it has one combined room.
+   - Offices: `desk` (seated and typing), and one or two trips a day of 10–16 minutes, during
+     09:30–12:00 or 13:30–16:00:
+     - `visit`: standing at a colleague's desk;
+     - `break`: by the plant;
+     - `board`: in the meeting room.
+
+     There is no printer or water-cooler furniture in the office art, so the trips go to places
+     that do exist; no furniture was added.
+2. **Block lengths.** Free time is cut on a per-person grid of 20–40 minutes. A piece left by an
+   arrival or departure is merged into its neighbour if it would be shorter than 10 minutes.
+   - No segment is ever under 10 game minutes: 20 real seconds at 1×, 2 s at 10×. The test checks
+     every segment of every resident and worker over two days.
+3. **Sleeping places.** The first resident sleeps on the far side of the double bed and the
+   second on the near side. The third sleeps on the living-room sofa under a blanket: the
+   "plausible arrangement for a third sleeper" asked for in review. In a studio the sleeper lies
+   along the sofa bed.
+4. **Lighting.**
+   - A lit flat now has zones (living, kitchen, bedroom). A zone is dark while it is empty or
+     someone sleeps there, unless an awake person is in it. The renderer darkens the dark zones
+     with the same night tint as an unlit room.
+   - The floor lamp is on while the living zone is lit; the bedside lamp only while someone is
+     getting ready in the bedroom.
+   - The TV glows only while someone's activity is `tv`. **Intended contract change:** in P3.2 it
+     glowed whenever someone held a sofa spot. `test_p32_lighting` is updated to the RL1 rule.
+5. **Settled place. Intended contract change:** P3.1 checked that a settled person stands at
+   their spot. Under RL1 they stand at their activity's place, which is still never shared
+   (tested on a classic flat and a re-laid flat). `test_room_life_view` now checks "at the
+   activity's place, away from segment boundaries".
+
+**Cost and LOD:**
+- Activity is evaluated only for people the in-room painter draws: in rooms in view, at zoom ≥
+  `FAR_ZOOM`. A test counts evaluations with the view away from the tower (none) and zoomed in on
+  a few flats (at most one per person in view per frame).
+- Schedules are memoised per person and day, so a frame normally does a dictionary lookup per
+  drawn person.
+- The lighting pass already ran per room per refresh. It now also asks for the activity of each
+  resident at home, through the same memo.
+- No work is added to the simulation tick. The before/after frame times on the same workload are
+  in the PR evidence (software renderer under Xvfb; GPU numbers need Shano's hardware).
+
+**Tests:**
+- `tests/unit/test_rl1_activity.gd` (10):
+  - sleep matches the lighting model;
+  - segments tile time with no piece under 10 minutes;
+  - varied activity, breakfast and getting ready;
+  - no TV at night;
+  - office trips;
+  - places match the furniture and are never shared;
+  - lighting agrees with activity;
+  - neutrality;
+  - save/load gives the same activity.
+- `tests/integration/test_rl1_view.gd` (6):
+  - continuity at 1×, 3× and 10× through evening, night and morning;
+  - sleepers lying on the pillow or the sofa;
+  - office typing and trips;
+  - the dark zone of a lit flat;
+  - a night save reloading to the same picture;
+  - LOD.
+- QA captures: `--qa=rl1-life` and `--qa=rl1-movie`. `--qa=zoom-compare --qa-at=HH:MM` runs the
+  same benchmark workload at another time of day; with it, the views look at the flats.
+
+Created By Shane BlackbuRn

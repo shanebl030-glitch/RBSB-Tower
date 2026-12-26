@@ -7,6 +7,22 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### RL1: room life (docs/ROOM-LIFE-INVESTIGATION.md §6; presentation only, awaiting review)
+- Residents now live through the evening and night instead of standing still:
+  - they watch TV, cook, lounge and potter in the bedroom;
+  - they get ready for bed, then actually lie down to sleep: two in the double bed, a third on
+    the sofa under a blanket;
+  - they wake, have breakfast and leave for work.
+  Each person keeps a varied but repeatable routine.
+- Office staff sit typing at their desks and make one or two short trips a day: to a colleague's
+  desk, to the plant, or to the meeting room.
+- Lighting follows what people are doing:
+  - in a lit flat, the part where someone sleeps stays dark;
+  - the TV glows only while someone is watching;
+  - the bedside lamp is on while someone gets ready for bed.
+- Every move is a walk, smooth at 1×, 3× and 10×. A save reloads to exactly the same picture.
+- No change to the simulation, the economy or the save format. Created By Shane BlackbuRn
+
 ### Numbered lift shafts (docs/SHAFT-FLOOR-NUMBERS.md; drawing only)
 - Lift shafts are now dark and steel-panelled, with a large grey floor number (`G`, `1`, `2`...,
   `B1`, `B2`...) centred on the rear panel at every landing, drawn in an original vector stroke

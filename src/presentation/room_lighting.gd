@@ -18,8 +18,13 @@ const BED_FROM := 22 * 3600
 const BED_SPREAD_MIN := 150
 const WAKE_FROM := 5 * 3600 + 45 * 60
 const WAKE_SPREAD_MIN := 60
-## Office desks with a monitor (spots 0-5) and the sofa places of a flat (spots 0 and 1).
+## Office desks with a monitor (spots 0-5).
 const OFFICE_DESKS := 6
+## A flat's lamps (LightState.lamps): the living room's floor lamp and the bedside lamp.
+const LAMP_FLOOR := 1
+const LAMP_BEDSIDE := 2
+## Every zone lit (rooms that are not divided into zones).
+const ALL_ZONES := 7
 
 
 class LightState:
@@ -34,10 +39,15 @@ class LightState:
 	var animated: bool = false
 	## Café lighting follows the interim visitor window until P3.4.
 	var interim: bool = false
+	## RL1, flats: bit RoomActivity.ZONE_* = that part of the flat (living room, kitchen, bedroom)
+	## is lit. Other rooms: ALL_ZONES while lit.
+	var zones: int = 0
+	## RL1, flats: LAMP_FLOOR (the living room is lit), LAMP_BEDSIDE (someone is up in the bedroom).
+	var lamps: int = 0
 
 	func equals(o: LightState) -> bool:
 		return o != null and lit == o.lit and public == o.public and screens == o.screens and steam == o.steam \
-				and animated == o.animated and interim == o.interim
+				and animated == o.animated and interim == o.interim and zones == o.zones and lamps == o.lamps
 
 
 ## 0 at night, 1 by day, smooth through dawn and dusk.
@@ -115,9 +125,12 @@ static func room_state(sim: TowerSim, state: TowerState, room: RoomInstance) -> 
 		s.public = true
 		s.lit = true
 		s.animated = true
+		s.zones = ALL_ZONES
 		return s
 	if sim == null:
 		s.lit = true
+		s.zones = ALL_ZONES
+		s.lamps = LAMP_FLOOR | LAMP_BEDSIDE
 		return s
 	var holders: Dictionary = sim.spot_holders().get(room.id, {})
 	match room.type_id:
@@ -128,12 +141,29 @@ static func room_state(sim: TowerSim, state: TowerState, room: RoomInstance) -> 
 					s.screens |= 1 << desk
 			s.animated = s.lit
 		"apartment":
+			# RL1: each part of the flat is lit while someone awake is there, or while anyone is
+			# up and nobody sleeps there; the TV while someone watches it (RoomActivity).
+			var lay := RoomLayout.for_room(state, room)
+			var studio := lay != null and lay.compact
+			var awake_in := 0
+			var asleep_in := 0
 			for spot: int in holders:
-				if asleep(sim.people[holders[spot]], sim.now()):
+				var p: Person = sim.people[holders[spot]]
+				var seg := RoomActivity.resident(p.id, spot, sim.now(), studio)
+				var z := 1 << RoomActivity.zone(seg.act, spot)
+				if asleep(p, sim.now()):
+					asleep_in |= z
 					continue
 				s.lit = true
-				if spot == 0 or spot == 1:
+				awake_in |= z
+				if seg.act == RoomActivity.TV:
 					s.screens |= 1
+				if seg.act == RoomActivity.BEDROOM:
+					s.lamps |= LAMP_BEDSIDE
+			if s.lit:
+				s.zones = (awake_in | (ALL_ZONES & ~asleep_in)) & ALL_ZONES
+				if (s.zones & (1 << RoomActivity.ZONE_LIVING)) != 0:
+					s.lamps |= LAMP_FLOOR
 			s.animated = s.lit
 		"cafe":
 			s.interim = true
@@ -149,4 +179,6 @@ static func room_state(sim: TowerSim, state: TowerState, room: RoomInstance) -> 
 		_:
 			s.lit = not holders.is_empty()
 			s.animated = s.lit
+	if s.lit and room.type_id != "apartment":
+		s.zones = ALL_ZONES
 	return s
