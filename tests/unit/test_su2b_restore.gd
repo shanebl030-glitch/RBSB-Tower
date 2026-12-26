@@ -472,6 +472,7 @@ func _foreign_same_bytes(label: String, hook_op: String, kill: bool, after_ours:
 		if kill:
 			io.kill_op = n
 	var r := SaveRestore.execute(io, _plan().ops, _paths(2))
+	io.before_op = Callable() # the hook holds `io`: break the cycle
 	check(foreign[0] != "", "%s: the other writer acted" % label)
 	check(not r.ok, "%s: not reported as a clean restore" % label)
 	var rec := SaveRestore.recover(UpdaterIO.new(), _paths(2))
