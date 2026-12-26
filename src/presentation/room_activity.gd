@@ -113,23 +113,71 @@ static func _specials(pid: int, spot: int, d: int, studio: bool) -> Array:
 ## `studio`: the flat is the compact studio of a re-laid flat (one sofa bed, no separate rooms).
 static func resident(pid: int, spot: int, tick: int, studio: bool = false) -> Segment:
 	var key := pid * 16 + spot * 2 + (1 if studio else 0)
-	var hit: Segment = _memo.get(key)
-	if hit != null and tick >= hit.start and tick < hit.stop:
+	var hit := _recall(key, tick)
+	if hit != null:
 		return hit
 	var seg := _resident(pid, spot, tick, studio)
 	_remember(key, seg)
 	return seg
 
 
-## The current segment per person (a pure function's results; segments last 10+ minutes, so the
-## lighting and the painter, which ask every frame, almost always hit). Bounded.
+## The last MEMO_RING segments worked out per person (a pure function's results). The painter asks
+## every frame for the current, previous and next segment, so all three must fit; segments last
+## 10+ minutes, so the lighting and the painter almost always hit. Bounded.
+const MEMO_RING := 4
 static var _memo: Dictionary = {}
+## Segments worked out (not recalled): tests use it to check the per-frame path is cached.
+static var computed: int = 0
+
+
+static func _recall(key: int, tick: int) -> Segment:
+	var ring: Variant = _memo.get(key)
+	if ring == null:
+		return null
+	for seg: Segment in (ring as Array):
+		if tick >= seg.start and tick < seg.stop:
+			return seg
+	return null
 
 
 static func _remember(key: int, seg: Segment) -> void:
-	if _memo.size() > 200000:
+	computed += 1
+	if _memo.size() > 100000:
 		_memo.clear()
-	_memo[key] = seg
+	var ring: Variant = _memo.get(key)
+	if ring == null:
+		_memo[key] = [seg]
+		return
+	var a := ring as Array
+	if a.size() >= MEMO_RING:
+		a.pop_front()
+	a.append(seg)
+
+
+## Whether a flat is a studio (re-laid compact around a shaft): its resident lounges and sleeps in
+## one room. Cached per room against the structure (state and layout revision), because the
+## painter and the lighting ask every frame and building a RoomLayout is not cheap.
+static var _studio_cache: Dictionary = {}
+## Room layouts built to answer is_studio (tests).
+static var studio_checks: int = 0
+
+
+static func is_studio(state: TowerState, room: RoomInstance) -> bool:
+	if room == null or room.type_id != "apartment":
+		return false
+	var sid := state.get_instance_id()
+	var hit: Variant = _studio_cache.get(room.id)
+	if hit != null:
+		var h := hit as Array
+		if h[1] == state.layout_revision and h[0] == sid and h[2] == room.bay and h[3] == room.floor_index and h[4] == room.width:
+			return h[5]
+	if _studio_cache.size() > 16384:
+		_studio_cache.clear()
+	studio_checks += 1
+	var lay := RoomLayout.for_room(state, room)
+	var studio := lay != null and lay.compact
+	_studio_cache[room.id] = [sid, state.layout_revision, room.bay, room.floor_index, room.width, studio]
+	return studio
 
 
 static func _resident(pid: int, spot: int, tick: int, studio: bool) -> Segment:
@@ -212,8 +260,8 @@ static func _trips(pid: int, d: int) -> Array:
 ## What office worker `pid` (at desk `spot`) is doing at `tick`, if at work then.
 static func worker(pid: int, spot: int, tick: int) -> Segment:
 	var key := -(pid * 8 + spot) - 1
-	var hit: Segment = _memo.get(key)
-	if hit != null and tick >= hit.start and tick < hit.stop:
+	var hit := _recall(key, tick)
+	if hit != null:
 		return hit
 	var seg := _worker(pid, spot, tick)
 	_remember(key, seg)
@@ -250,8 +298,7 @@ static func for_person(sim: TowerSim, state: TowerState, p: Person) -> Segment:
 		"apartment":
 			if p.kind != Person.Kind.RESIDENT:
 				return null
-			var lay := RoomLayout.for_room(state, r)
-			return resident(p.id, p.spot, sim.now(), lay != null and lay.compact)
+			return resident(p.id, p.spot, sim.now(), is_studio(state, r))
 		"office":
 			if p.kind != Person.Kind.WORKER:
 				return null

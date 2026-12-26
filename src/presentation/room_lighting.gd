@@ -118,6 +118,10 @@ static func cafe_tables(width: int) -> int:
 	return maxi(1, int((width * WorldGrid.BAY_W * 0.5) / 44.0))
 
 
+## RL1: each flat's lighting from activity, kept while it cannot change (see room_state).
+static var _flat_cache: Dictionary = {}
+
+
 static func room_state(sim: TowerSim, state: TowerState, room: RoomInstance) -> LightState:
 	var s := LightState.new()
 	var t := state.rules.get_type(room.type_id)
@@ -143,13 +147,30 @@ static func room_state(sim: TowerSim, state: TowerState, room: RoomInstance) -> 
 		"apartment":
 			# RL1: each part of the flat is lit while someone awake is there, or while anyone is
 			# up and nobody sleeps there; the TV while someone watches it (RoomActivity).
-			var lay := RoomLayout.for_room(state, room)
-			var studio := lay != null and lay.compact
+			# Nothing here can change before someone's activity ends or the people inside change,
+			# so the answer is kept until then (the lighting is re-read every frame at speed).
+			var now := sim.now()
+			var sig := holders.hash()
+			var hit: Variant = _flat_cache.get(room.id)
+			if hit != null:
+				var h := hit as Array
+				if now >= int(h[3]) and now < int(h[4]) and h[2] == sig and h[0] == sim.get_instance_id() and h[1] == state.layout_revision:
+					s.lit = h[5]
+					s.zones = h[6]
+					s.lamps = h[7]
+					s.screens = h[8]
+					s.animated = s.lit
+					return s
+			var studio := RoomActivity.is_studio(state, room)
 			var awake_in := 0
 			var asleep_in := 0
+			var from := -(1 << 40)
+			var until := 1 << 40
 			for spot: int in holders:
 				var p: Person = sim.people[holders[spot]]
-				var seg := RoomActivity.resident(p.id, spot, sim.now(), studio)
+				var seg := RoomActivity.resident(p.id, spot, now, studio)
+				from = maxi(from, seg.start)
+				until = mini(until, seg.stop)
 				var z := 1 << RoomActivity.zone(seg.act, spot)
 				if asleep(p, sim.now()):
 					asleep_in |= z
@@ -165,6 +186,9 @@ static func room_state(sim: TowerSim, state: TowerState, room: RoomInstance) -> 
 				if (s.zones & (1 << RoomActivity.ZONE_LIVING)) != 0:
 					s.lamps |= LAMP_FLOOR
 			s.animated = s.lit
+			if _flat_cache.size() > 16384:
+				_flat_cache.clear()
+			_flat_cache[room.id] = [sim.get_instance_id(), state.layout_revision, sig, from, until, s.lit, s.zones, s.lamps, s.screens]
 		"cafe":
 			s.interim = true
 			s.lit = cafe_open(sim.now()) or not holders.is_empty()

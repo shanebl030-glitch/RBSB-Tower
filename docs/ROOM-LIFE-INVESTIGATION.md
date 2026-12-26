@@ -173,10 +173,20 @@ count and the save hash of a fixed run.
 - Activity is evaluated only for people the in-room painter draws: in rooms in view, at zoom ≥
   `FAR_ZOOM`. A test counts evaluations with the view away from the tower (none) and zoomed in on
   a few flats (at most one per person in view per frame).
-- Schedules are memoised per person and day, so a frame normally does a dictionary lookup per
-  drawn person.
-- The lighting pass already ran per room per refresh. It now also asks for the activity of each
-  resident at home, through the same memo.
+- **Caching** (added after the first before/after benchmark showed the wide view about 25% slower):
+  - **Schedule segments:** each person's last four segments are memoised, so the current,
+    previous and next segments the painter asks for each frame are worked out once.
+  - **Studio flag:** whether a flat is a studio is cached per room against the structure. It was
+    rebuilding the room layout up to three times per person per frame.
+  - **Flat lighting:** kept until a resident's activity ends or the people inside change.
+  - **Finished walks:** once a walk is surely over, the painter no longer looks up where it began.
+    The picture is the same, as the continuity and reload tests confirm.
+  - **Test:** `test_per_frame_lookups_are_cached` fails if the per-frame path recomputes. With the
+    old single-slot memo it saw 21,690 recomputations in 30 frames.
+- **Measured** with script timers on the benchmark tower (29 floors and 3 basements, fully let), at night at 10×:
+  - the lighting pass is back to its pre-RL1 cost (2.9 ms a frame);
+  - the people painter costs about 1 ms more in the wide view, where about 240 sleepers are
+    drawn, and less than before at normal and close zoom.
 - No work is added to the simulation tick. The before/after frame times on the same workload are
   in the PR evidence (software renderer under Xvfb; GPU numbers need Shano's hardware).
 

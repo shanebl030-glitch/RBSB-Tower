@@ -363,3 +363,42 @@ func test_activities_survive_save_and_load_exactly() -> void:
 	for v: Array in before.values():
 		acts[v[0]] = true
 	check(acts.has(RoomActivity.SLEEP) and acts.size() >= 2, "a real mix at 23:17: %s" % [acts.keys()])
+
+
+## The painter asks, every frame, for each drawn person's current, previous and next segment,
+## and whether their flat is a studio. Once asked, none of that is worked out again until time or
+## the structure moves on (a frame-cost regression found by the before/after benchmark).
+func test_per_frame_lookups_are_cached() -> void:
+	var sim := _mixed()
+	sim.stage_full_occupancy()
+	for hour in [10, 21]: # staff at work; residents home
+		sim.run(sim.day_start(2) + hour * 3600 - sim.now())
+		var people: Array[Person] = []
+		for p: Person in sim.people.values():
+			if RoomActivity.for_person(sim, state, p) != null:
+				people.append(p)
+		check(people.size() > 20, "%02d:00: people in flats and offices (%d)" % [hour, people.size()])
+		var ask := func() -> void:
+			for p: Person in people:
+				var seg := RoomActivity.for_person(sim, state, p)
+				var studio := RoomActivity.is_studio(state, state.get_room(p.room_id))
+				if p.kind == Person.Kind.RESIDENT:
+					RoomActivity.resident(p.id, p.spot, seg.start - 1, studio)
+					RoomActivity.resident(p.id, p.spot, seg.stop, studio)
+				else:
+					RoomActivity.worker(p.id, p.spot, seg.start - 1)
+					RoomActivity.worker(p.id, p.spot, seg.stop)
+		ask.call()
+		var computed := RoomActivity.computed
+		var builds := RoomActivity.studio_checks
+		for frame in 30:
+			ask.call()
+		check_eq(RoomActivity.computed - computed, 0, "%02d:00: no segment worked out again over 30 frames" % hour)
+		check_eq(RoomActivity.studio_checks - builds, 0, "%02d:00: no room layout rebuilt to tell a studio" % hour)
+	# A structure change is seen at once: the answer is worked out again after any build.
+	var flat := state.room_at(0, 3)
+	check(not RoomActivity.is_studio(state, flat), "the plain flat is not a studio")
+	check(state.build("apartment", 0, 11).is_ok(), "a change to the structure")
+	var builds := RoomActivity.studio_checks
+	RoomActivity.is_studio(state, flat)
+	check_eq(RoomActivity.studio_checks - builds, 1, "the studio answer is refreshed after a build")

@@ -599,7 +599,10 @@ func room_view(p: Person) -> Variant:
 		return null
 	if room_view_probe.is_valid():
 		room_view_probe.call()
-	var seg: RoomActivity.Segment = RoomActivity.for_person(sim, state, p)
+	var room := state.get_room(p.room_id)
+	if room == null:
+		return null
+	var seg: RoomActivity.Segment = _segment_at(p, sim.now(), room) if _has_activity(p, room) else null
 	var act := seg.act if seg != null else -1
 	var place := _place_world(p.room_id, act, p.spot)
 	if place.is_empty():
@@ -611,8 +614,15 @@ func room_view(p: Person) -> Variant:
 	var origin := door
 	var origin_shade := 1.0
 	var t0 := -INF if p.room_since < 0 else float(p.room_since)
-	if seg != null and (p.room_since < 0 or p.room_since <= seg.start):
-		var prev: RoomActivity.Segment = _segment_before(p, seg)
+	# Once the walk from the previous place is surely over (longer ago than crossing the room and
+	# sitting or lying down), where it began no longer changes anything drawn: skip looking it up.
+	var walked := seg != null and now - float(seg.start) > float(room.width * WorldGrid.BAY_W) / WALK_PX_PER_TICK + SIT_TICKS + LIE_TICKS + 4.0
+	if walked and (p.room_since < 0 or p.room_since <= seg.start):
+		origin = target
+		origin_shade = float(place[3])
+		t0 = float(seg.start)
+	elif seg != null and (p.room_since < 0 or p.room_since <= seg.start):
+		var prev: RoomActivity.Segment = _segment_at(p, seg.start - 1, room)
 		var pp := _place_world(p.room_id, prev.act if prev != null else act, p.spot)
 		if not pp.is_empty():
 			origin = pp[0]
@@ -629,7 +639,7 @@ func room_view(p: Person) -> Variant:
 	# Settled time: since arriving, until standing up for the next place or for leaving.
 	var rest := now - (t0 + full / WALK_PX_PER_TICK)
 	if seg != null and float(seg.stop) - now < SIT_TICKS + LIE_TICKS + 2.0:
-		var nxt: RoomActivity.Segment = _segment_at(p, seg.stop)
+		var nxt: RoomActivity.Segment = _segment_at(p, seg.stop, room)
 		if nxt != null and nxt.act != act:
 			var np := _place_world(p.room_id, nxt.act, p.spot)
 			if np.is_empty() or (np[0] as Vector2) != target or int(np[4]) != int(place[4]):
@@ -661,19 +671,19 @@ func room_view(p: Person) -> Variant:
 const LIE_TICKS := 2.0
 
 
-func _segment_at(p: Person, tick: int) -> RoomActivity.Segment:
-	var r := state.get_room(p.room_id)
+## Whether RoomActivity schedules this person here (residents at home, staff at work).
+static func _has_activity(p: Person, r: RoomInstance) -> bool:
+	return (r.type_id == "apartment" and p.kind == Person.Kind.RESIDENT) or (r.type_id == "office" and p.kind == Person.Kind.WORKER)
+
+
+func _segment_at(p: Person, tick: int, r: RoomInstance = null) -> RoomActivity.Segment:
+	if r == null:
+		r = state.get_room(p.room_id)
 	if r == null:
 		return null
 	if r.type_id == "office":
 		return RoomActivity.worker(p.id, p.spot, tick)
-	var lay := RoomLayout.for_room(state, r)
-	return RoomActivity.resident(p.id, p.spot, tick, lay != null and lay.compact)
-
-
-func _segment_before(p: Person, seg: RoomActivity.Segment) -> RoomActivity.Segment:
-	return _segment_at(p, seg.start - 1)
-
+	return RoomActivity.resident(p.id, p.spot, tick, RoomActivity.is_studio(state, r))
 
 ## Queue figures stand in a back lane: this much higher on screen and slightly shaded.
 const QUEUE_LANE_RISE := 2.0
@@ -873,10 +883,11 @@ func _place_world(room_id: int, act: int, spot: int) -> Array:
 	if r == null:
 		return []
 	var key := Vector3i(room_id, spot, act)
-	var tag := [r.type_id, r.bay, r.floor_index, r.width, _layout_rev]
 	var hit: Variant = _place_cache.get(key)
-	if hit != null and (hit as Array)[0] == tag:
-		return (hit as Array)[1]
+	if hit != null:
+		var h := hit as Array
+		if h[4] == _layout_rev and h[1] == r.bay and h[2] == r.floor_index and h[3] == r.width and h[0] == r.type_id:
+			return h[5]
 	if _place_cache.size() > 32768:
 		_place_cache.clear()
 	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
@@ -888,7 +899,7 @@ func _place_world(room_id: int, act: int, spot: int) -> Array:
 	if int(pl[4]) == RoomActivity.POSE_LIE:
 		cover = RoomArt.apartment_duvet(seed_value, lay) if not bool(pl[7]) else _blanket(r.id, spot)
 	var out := [rect.position + (pl[0] as Vector2), pl[1], pl[2], pl[3], pl[4], rect.position + (pl[5] as Vector2), pl[6], cover]
-	_place_cache[key] = [tag, out]
+	_place_cache[key] = [r.type_id, r.bay, r.floor_index, r.width, _layout_rev, out]
 	return out
 
 
