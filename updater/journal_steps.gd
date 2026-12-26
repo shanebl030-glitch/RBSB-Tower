@@ -8,6 +8,8 @@ extends RefCounted
 
 static var last_code := ""
 static var last_error := ""
+## Files an undo left in place because this transaction did not make them (reported by recovery).
+static var preserved := PackedStringArray()
 
 
 static func do_step(io: UpdaterIO, step: String, a: Dictionary) -> Error:
@@ -340,48 +342,100 @@ static func _unaside_file(io: UpdaterIO, a: Dictionary) -> Error:
 
 ## restore-file: copies `source` (a snapshot copy or a set-aside file, which stays where it is)
 ## into a private staging file beside `dest`, verifies it, applies the recorded mode and nanosecond
-## time, syncs, then renames it into place (no-replace) and verifies it there. `dest` must be free:
-## an occupied destination is refused, never overwritten.
+## time and syncs it. It then records the staging file's identity (device, inode and birth time;
+## UpdaterIO.identity_of) in `marker`, in
+## the journal folder, and syncs that, before renaming the staging file into place (no-replace;
+## a rename keeps the inode). Finally it verifies the file there.
+##
+## **Ownership is the recorded identity, never the content** (James 8080338494 #3). A destination
+## that exists without our identity is someone else's, even with identical bytes: it is refused,
+## never adopted or overwritten. On a filesystem without birth times identity is never proven, so
+## a replay with the destination present is refused and recovery keeps the file and reports it.
 static func _restore_file(io: UpdaterIO, a: Dictionary) -> Error:
 	var dest: String = a.dest
 	var staging: String = a.staging
-	if not UpdaterIO.exists_any(staging) and io.kind_of(dest) == "file" and UpdaterIO.sha256_file(dest) == a.sha:
-		return OK # done before a crash
+	var marker: String = a.marker
+	var mine := _marker_inode(marker)
+	var staged := false
+	if mine != "":
+		if io.kind_of(dest) == "file" and _owned(io, dest, mine) and not UpdaterIO.exists_any(staging):
+			return OK if UpdaterIO.sha256_file(dest) == a.sha else _fail("unexpected_state", "The restored %s changed after it was placed." % dest.get_file())
+		# The staging name is unique and made after the intent, so a file there is ours.
+		staged = io.kind_of(staging) == "file" and io.identity_of(staging) == mine and UpdaterIO.sha256_file(staging) == a.sha
+		if not staged:
+			var e0 := io.remove_file(marker) # stale: our staging copy is gone
+			if e0 != OK:
+				return e0
 	if UpdaterIO.exists_any(dest):
-		return _fail("destination_occupied", "%s appeared while restoring; it was left as it is and nothing was overwritten (anything already set aside stays in the set-aside folder)." % dest.get_file())
-	if io.kind_of(a.source) != "file" or UpdaterIO.sha256_file(a.source) != a.sha:
-		return _fail("backup_changed", "The backup copy of %s changed; nothing was restored." % dest.get_file())
-	var e := io.remove_file(staging)
-	if e == OK:
-		e = io.copy_file(a.source, staging)
-	if e != OK:
-		return e
-	if UpdaterIO.sha256_file(staging) != a.sha:
-		return _fail("unexpected_state", "The restored copy of %s did not verify." % dest.get_file())
-	e = io.chmod(staging, a.mode)
-	if e == OK:
-		e = io.set_mtime_ns(staging, a.mtime_ns)
-	if e == OK:
-		e = io.sync([staging, staging.get_base_dir()])
-	if e == OK:
-		e = io.rename_noreplace(staging, dest)
-		if e == ERR_ALREADY_EXISTS:
-			return _fail("destination_occupied", "%s appeared while restoring; it was left as it is and nothing was overwritten (anything already set aside stays in the set-aside folder)." % dest.get_file())
-	if e == OK:
-		e = io.sync([dest.get_base_dir()])
-	if e != OK:
-		return e
-	return OK if UpdaterIO.sha256_file(dest) == a.sha else _fail("unexpected_state", "The restored %s did not verify." % dest.get_file())
+		return _fail("destination_occupied", "%s appeared while restoring and was not made by this restore; it was left as it is and nothing was overwritten (anything already set aside stays in the set-aside folder)." % dest.get_file())
+	if not staged:
+		if io.kind_of(a.source) != "file" or UpdaterIO.sha256_file(a.source) != a.sha:
+			return _fail("backup_changed", "The backup copy of %s changed; nothing was restored." % dest.get_file())
+		var e := io.remove_file(staging)
+		if e == OK:
+			e = io.copy_file(a.source, staging)
+		if e != OK:
+			return e
+		if UpdaterIO.sha256_file(staging) != a.sha:
+			return _fail("unexpected_state", "The restored copy of %s did not verify." % dest.get_file())
+		e = io.chmod(staging, a.mode)
+		if e == OK:
+			e = io.set_mtime_ns(staging, a.mtime_ns)
+		if e == OK:
+			e = io.sync([staging, staging.get_base_dir()])
+		if e != OK:
+			return e
+		mine = io.identity_of(staging)
+		if mine == "":
+			return _fail("unexpected_state", "The restored copy of %s has no identity." % dest.get_file())
+		e = io.write_new(marker, (mine + "\n").to_ascii_buffer())
+		if e == OK:
+			e = io.sync([marker, marker.get_base_dir()])
+		if e != OK:
+			return e
+	var e2 := io.rename_noreplace(staging, dest)
+	if e2 == ERR_ALREADY_EXISTS:
+		return _fail("destination_occupied", "%s appeared while restoring and was not made by this restore; it was left as it is and nothing was overwritten (anything already set aside stays in the set-aside folder)." % dest.get_file())
+	if e2 == OK:
+		e2 = io.sync([dest.get_base_dir()])
+	if e2 != OK:
+		return e2
+	if io.identity_of(dest) != mine or UpdaterIO.sha256_file(dest) != a.sha:
+		return _fail("unexpected_state", "The restored %s did not verify." % dest.get_file())
+	return OK
 
 
-## Undo: the staging file is ours (unique name); `dest` is ours only if it holds exactly the
-## restored bytes, since the step refuses an occupied destination. Anything else is left alone.
+## Undo: the staging file has a unique name made after the intent, so it is ours. `dest` is
+## removed only if it provably carries our recorded identity and still the restored bytes. Anything else
+## there (someone else's file, even with identical content, or ours changed afterwards) is left in
+## place and reported in `preserved`.
 static func _unrestore_file(io: UpdaterIO, a: Dictionary) -> Error:
 	var dest: String = a.dest
+	var mine := _marker_inode(a.marker)
 	var e := io.remove_file(a.staging)
-	if e == OK and io.kind_of(dest) == "file" and UpdaterIO.sha256_file(dest) == a.sha:
-		e = io.remove_file(dest)
-	return e if e != OK else io.sync([dest.get_base_dir()])
+	if e == OK and UpdaterIO.exists_any(dest):
+		if io.kind_of(dest) == "file" and _owned(io, dest, mine) and UpdaterIO.sha256_file(dest) == a.sha:
+			e = io.remove_file(dest)
+		elif not preserved.has(dest):
+			preserved.append(dest)
+	if e == OK:
+		e = io.sync([dest.get_base_dir()])
+	if e == OK:
+		e = io.remove_file(a.marker)
+	return e if e != OK else io.sync([(a.marker as String).get_base_dir()])
+
+
+## True only if `path` provably is the file whose identity was recorded (a known birth time).
+static func _owned(io: UpdaterIO, path: String, mine: String) -> bool:
+	return mine != "" and not mine.ends_with(":-") and io.identity_of(path) == mine
+
+
+## The identity recorded in a restore marker, or "" if there is none (or it is malformed).
+static func _marker_inode(marker: String) -> String:
+	if not FileAccess.file_exists(marker) or UpdaterIO.is_link(marker):
+		return ""
+	var t := FileAccess.get_file_as_string(marker).strip_edges()
+	return t if RegEx.create_from_string("^[0-9]{1,20}:[0-9]{1,20}:([0-9]{1,30}|-)$").search(t) != null else ""
 
 
 static func _is_empty_dir(path: String) -> bool:

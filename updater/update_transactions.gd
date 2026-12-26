@@ -214,6 +214,7 @@ static func _failed_dir(io: UpdaterIO, journal_dir: String, roots: PackedStringA
 		pending = not r.ok
 		rec_error = r.error
 	var committed := j.committed
+	var preserved := Array(JournalSteps.preserved)
 	if pending:
 		why += " The update journal could not be recovered yet%s; recovery runs again before anything else, and nothing will be started until it completes." \
 				% (" (" + rec_error + ")" if rec_error != "" else "")
@@ -221,6 +222,9 @@ static func _failed_dir(io: UpdaterIO, journal_dir: String, roots: PackedStringA
 		why += " The change had been committed and recovery completed it."
 	else:
 		why += " Nothing was changed."
+	if not preserved.is_empty():
+		why += " Left in place because this transaction did not make them (even where the content is identical): %s." \
+				% ", ".join(preserved.map(func(x: String) -> String: return x.get_file()))
 	var out := UpdaterResult.failure(code, why)
-	out.info = {"committed": committed, "recovery_pending": pending}
+	out.info = {"committed": committed, "preserved": preserved, "recovery_pending": pending}
 	return out

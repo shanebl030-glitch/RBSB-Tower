@@ -155,6 +155,23 @@ func inode_of(path: String) -> String:
 	return (out[0] as String).strip_edges()
 
 
+## A file's identity for ownership checks: "device:inode:birth" with the birth time in nanoseconds.
+## The inode alone is not enough: a freed inode number is reused at once (ext4 does). Where the
+## filesystem records no birth time the last part is "-": such an identity never proves ownership.
+## "" if the path cannot be read.
+func identity_of(path: String) -> String:
+	var out: Array = []
+	if OS.execute("stat", ["-c", "%d:%i:%.9W", "--", path], out) != 0 or out.is_empty():
+		return ""
+	var t := (out[0] as String).strip_edges()
+	var m := RegEx.create_from_string("^([0-9]{1,20}:[0-9]{1,20}):([0-9]{1,12})\\.([0-9]{9})$").search(t)
+	if m == null:
+		return ""
+	if m.get_string(2) == "0" and m.get_string(3) == "000000000" or m.get_string(2) == "":
+		return m.get_string(1) + ":-"
+	return "%s:%s%s" % [m.get_string(1), m.get_string(2), m.get_string(3)]
+
+
 func uid() -> int:
 	if _uid == -2:
 		var out: Array = []

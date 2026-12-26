@@ -432,3 +432,84 @@ func test_a_tower_moved_to_a_free_slot_takes_its_own_bak_and_the_orphan_is_kept_
 		check_eq(_state().get("saves/slot_1.rbsbsave"), slot1, "%s: slot 1 untouched" % label)
 		check_eq(_state().get("saves/slot_1.rbsbsave.bak"), slot1_bak, "%s: slot 1's .bak untouched" % label)
 		check(FileAccess.file_exists(src.path_join("saves/slot_1.rbsbsave")), "%s: the source stays kept aside" % label)
+
+
+# --- James 8080338494 #3: identical content is not ownership ---
+
+func _inode(p: String) -> String:
+	var o: Array = []
+	OS.execute("stat", ["-c", "%d:%i:%.9W", p], o) # with the birth time: inode numbers are reused
+	return (o[0] as String).strip_edges()
+
+
+## Another writer puts a file with exactly the bytes being restored at the destination. It must be
+## kept, untouched (same inode), and named in the report; the original stays set aside.
+func _foreign_same_bytes(label: String, hook_op: String, kill: bool, after_ours: bool) -> void:
+	_fixture()
+	var dest := DATA.path_join("saves/slot_1.rbsbsave")
+	var bytes := _save(9, 12) # S's slot 1: exactly what the restore brings back
+	var foreign := [""]
+	var io := UpdaterIO.new()
+	io.before_op = func(op: String, n: int) -> void:
+		if foreign[0] != "" or op != hook_op or DirAccess.get_directories_at(ASIDE).is_empty():
+			return
+		var aside_dir := ASIDE.path_join(DirAccess.get_directories_at(ASIDE)[0])
+		if not FileAccess.file_exists(aside_dir.path_join("saves/slot_1.rbsbsave")):
+			return # the original must be safely set aside first
+		if after_ours != FileAccess.file_exists(dest):
+			return
+		var listing := DirAccess.open(SAVES)
+		listing.include_hidden = true
+		var staged := Array(listing.get_files()).any(func(x: String) -> bool: return x.begins_with(".rbsb-restore-"))
+		if op == "rename_noreplace" and not staged:
+			return # only the restore's own rename of its staged copy
+		if after_ours:
+			DirAccess.remove_absolute(dest) # ours replaced by theirs: same bytes, another inode
+		var f := FileAccess.open(dest, FileAccess.WRITE)
+		f.store_string(bytes)
+		f.close()
+		foreign[0] = _inode(dest)
+		if kill:
+			io.kill_op = n
+	var r := SaveRestore.execute(io, _plan().ops, _paths(2))
+	check(foreign[0] != "", "%s: the other writer acted" % label)
+	check(not r.ok, "%s: not reported as a clean restore" % label)
+	var rec := SaveRestore.recover(UpdaterIO.new(), _paths(2))
+	check(rec.ok, "%s: recovery completes: %s" % [label, rec.error])
+	check(FileAccess.file_exists(dest) and _inode(dest) == foreign[0], "%s: the other writer's file is kept (same device, inode and birth time)" % label)
+	check_eq(FileAccess.get_file_as_string(dest), bytes, "%s: and unchanged" % label)
+	var report := r.error + " " + str(rec.info.get("preserved", []))
+	check(report.contains("slot_1.rbsbsave"), "%s: the kept file is named in the report: %s" % [label, report])
+	var kept := _asides()
+	check(kept.size() == 1 and FileAccess.file_exists(ASIDE.path_join(kept[0]).path_join("saves/slot_1.rbsbsave")),
+			"%s: the original slot 1 stays safely set aside" % label)
+	check(not FileAccess.file_exists(JOURNAL.path_join(Journal.LOG)), "%s: journal closed" % label)
+	before_each()
+
+
+func test_a_same_bytes_file_written_before_our_rename_is_never_taken_or_removed() -> void:
+	_foreign_same_bytes("failed no-replace", "rename_noreplace", false, false)
+
+
+func test_a_same_bytes_file_written_before_a_crash_is_kept_by_recovery() -> void:
+	_foreign_same_bytes("crash, then rollback", "copy", true, false)
+
+
+func test_a_same_bytes_file_replacing_ours_is_kept_by_rollback() -> void:
+	_foreign_same_bytes("after our rename", "sync", true, true)
+
+
+## Without a birth time an identity never proves ownership, so nothing is removed or adopted on it.
+func test_an_identity_without_a_birth_time_never_proves_ownership() -> void:
+	var f := SAVES.path_join("x.rbsbsave")
+	_put("saves/x.rbsbsave", "x")
+	var io := UpdaterIO.new()
+	var id := io.identity_of(f)
+	check(RegEx.create_from_string("^[0-9]+:[0-9]+:[0-9]+$").search(id) != null, "this filesystem records birth times: %s" % id)
+	check(JournalSteps._owned(io, f, id), "the recorded identity proves ownership")
+	var no_birth := id.substr(0, id.rfind(":")) + ":-"
+	check(not JournalSteps._owned(io, f, no_birth), "the same device and inode without a birth time does not")
+	check(not JournalSteps._owned(io, f, ""), "no record proves nothing")
+	DirAccess.remove_absolute(f)
+	_put("saves/x.rbsbsave", "x")
+	check(not JournalSteps._owned(io, f, id), "a new file with the same bytes (maybe the same inode number) is not ours")

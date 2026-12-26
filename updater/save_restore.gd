@@ -186,8 +186,9 @@ static func execute(io: UpdaterIO, ops: Array, p: Dictionary) -> UpdaterResult:
 			JournalSteps._fail("destination_occupied", "%s is in the way of the restore; it was left as it is." % r.dest)
 			e = ERR_ALREADY_EXISTS
 			break
-		e = j.run("restore-file", {"dest": dest, "mode": r.mode, "mtime_ns": r.mtime_ns, "sha": r.sha, "source": r.source,
-				"staging": dest.get_base_dir().path_join(".rbsb-restore-" + Crypto.new().generate_random_bytes(8).hex_encode())})
+		var tag := Crypto.new().generate_random_bytes(8).hex_encode()
+		e = j.run("restore-file", {"dest": dest, "marker": (p.journal as String).path_join("restore-%s.id" % tag), "mode": r.mode,
+				"mtime_ns": r.mtime_ns, "sha": r.sha, "source": r.source, "staging": dest.get_base_dir().path_join(".rbsb-restore-" + tag)})
 		if e == OK:
 			out.restored.append(r.dest)
 	if e == OK:

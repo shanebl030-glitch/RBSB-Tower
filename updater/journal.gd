@@ -153,7 +153,7 @@ static func _run_cleanup(p_io: UpdaterIO, paths: PackedStringArray) -> Error:
 
 func _clear_payloads() -> Error:
 	for n: String in DirAccess.get_files_at(dir):
-		if n.begins_with("payload-"):
+		if n.begins_with("payload-") or (n.begins_with("restore-") and n.ends_with(".id")):
 			var e := io.remove_file(dir.path_join(n))
 			if e != OK:
 				return e
@@ -177,12 +177,13 @@ func _record(state: String, step: String, args: Dictionary, n: int = 0) -> Error
 
 ## Brings the journal folder to a consistent state. See the class comment.
 static func recover(io: UpdaterIO, p_dir: String, p_roots: PackedStringArray) -> UpdaterResult:
+	JournalSteps.preserved = PackedStringArray()
 	var j := Journal.new(io, p_dir, p_roots)
 	if not UpdaterIO.exists_any(j.log_path()):
 		if io.remove_file(j.log_path() + ".new") != OK:
 			return _incomplete("could not remove an unfinished log rewrite")
 		var c := j._clear_payloads()
-		return UpdaterResult.success(null, {"rolled_back": false}) if c == OK else _incomplete("could not clear old payloads")
+		return UpdaterResult.success(null, {"preserved": [], "rolled_back": false}) if c == OK else _incomplete("could not clear old payloads")
 	var read := io.read_all(j.log_path())
 	if read.err != OK:
 		return UpdaterResult.failure("journal_unreadable",
@@ -250,7 +251,7 @@ static func recover(io: UpdaterIO, p_dir: String, p_roots: PackedStringArray) ->
 		j._cleanup = PackedStringArray(commit_rec.args.cleanup)
 		if j._run_cleanup(io, j._cleanup) != OK or j._resync(records) != OK:
 			return _incomplete("could not finish the clean-up and flush it to disk")
-		return UpdaterResult.success(null, {"rolled_back": false}) if j.finish() == OK else _incomplete("could not close the journal")
+		return UpdaterResult.success(null, {"preserved": Array(JournalSteps.preserved), "rolled_back": false}) if j.finish() == OK else _incomplete("could not close the journal")
 	order.reverse()
 	for n: int in order:
 		var s: Dictionary = steps[n]
@@ -262,7 +263,7 @@ static func recover(io: UpdaterIO, p_dir: String, p_roots: PackedStringArray) ->
 			return _incomplete("could not record the undo")
 	if j._resync(records) != OK:
 		return _incomplete("could not flush the restored state to disk")
-	return UpdaterResult.success(null, {"rolled_back": true}) if j.finish() == OK else _incomplete("could not close the journal")
+	return UpdaterResult.success(null, {"preserved": Array(JournalSteps.preserved), "rolled_back": true}) if j.finish() == OK else _incomplete("could not close the journal")
 
 
 ## Syncs every existing folder a journaled step touched, and their parents, before the journal
@@ -440,7 +441,7 @@ func _check_args(step: String, a: Dictionary) -> String:
 		"place": ["dest", "files", "staging"],
 		"make-dir": ["path"],
 		"aside-file": ["from", "sha", "to"],
-		"restore-file": ["dest", "mode", "mtime_ns", "sha", "source", "staging"],
+		"restore-file": ["dest", "marker", "mode", "mtime_ns", "sha", "source", "staging"],
 	}
 	if not keys.has(step):
 		return "unknown step"
@@ -478,7 +479,9 @@ func _check_args(step: String, a: Dictionary) -> String:
 		"restore-file":
 			ok = _inside(a.dest) and _inside(a.source) and _sha(a.sha) and _mode(a.mode) and _matches(a.mtime_ns, "^[0-9]{10,20}$") \
 					and _inside(a.staging) and (a.staging as String).get_base_dir() == (a.dest as String).get_base_dir() \
-					and _matches((a.staging as String).get_file(), "^\\.rbsb-restore-[0-9a-f]{16}$")
+					and _matches((a.staging as String).get_file(), "^\\.rbsb-restore-[0-9a-f]{16}$") \
+					and _clean_abs(a.marker) and (a.marker as String).get_base_dir() == dir \
+					and _matches((a.marker as String).get_file(), "^restore-[0-9a-f]{16}\\.id$")
 	return "" if ok else "an argument is malformed or lies outside the allowed folders"
 
 
