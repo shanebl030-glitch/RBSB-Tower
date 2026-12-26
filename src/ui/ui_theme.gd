@@ -35,13 +35,31 @@ static func build() -> Theme:
 	t.set_type_variation("DialogPanel", "PanelContainer")
 	t.set_stylebox("panel", "DialogPanel", solid)
 
-	var bar := _flat(BG, 0, PANEL_BORDER, 0)
+	# Opaque like the other docked areas (U1): the tower is never drawn half-hidden behind it.
+	var bar := _flat(BG_SOLID, 0, PANEL_BORDER, 0)
 	bar.border_width_bottom = 1
 	bar.set_content_margin_all(8)
 	bar.content_margin_left = 14
 	bar.content_margin_right = 14
 	t.set_type_variation("TopBar", "PanelContainer")
 	t.set_stylebox("panel", "TopBar", bar)
+
+	# Docked HUD areas (U1): opaque, so the tower is never seen half-hidden behind them.
+	var column := _flat(BG_SOLID, 0, PANEL_BORDER, 0)
+	column.border_width_left = 1
+	column.set_content_margin_all(10)
+	t.set_type_variation("DockColumn", "PanelContainer")
+	t.set_stylebox("panel", "DockColumn", column)
+	var strip := _flat(BG_SOLID, 0, PANEL_BORDER, 0)
+	strip.border_width_top = 1
+	strip.set_content_margin_all(6)
+	strip.content_margin_left = 10
+	strip.content_margin_right = 10
+	t.set_type_variation("DockStrip", "PanelContainer")
+	t.set_stylebox("panel", "DockStrip", strip)
+	# Groups inside a dock: no frame of their own.
+	t.set_type_variation("Flat", "PanelContainer")
+	t.set_stylebox("panel", "Flat", StyleBoxEmpty.new())
 
 	var tip := _flat(Color(0.04, 0.06, 0.08, 0.94), 8, Color(1, 1, 1, 0.14), 1)
 	tip.set_content_margin_all(8)

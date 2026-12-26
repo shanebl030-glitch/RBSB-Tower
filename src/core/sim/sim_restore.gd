@@ -1,0 +1,522 @@
+## Rebuilds a TowerSim from the data TowerSim.snapshot() produced (as read back from a save
+## file). Nothing in the data is trusted: every value is type- and range-checked, every person
+## must belong to a room that exists and fits their kind, every route must be a connected chain
+## of legs over landings that exist in this tower, every queue and passenger list must agree
+## with the people's own states, and the result must pass TowerSim.verify(). Any problem
+## rejects the whole simulation with a message; nothing is "repaired".
+class_name SimRestore
+extends RefCounted
+
+## Bounds that keep hostile data from allocating absurd amounts of memory.
+const MAX_PEOPLE := 200_000
+const MAX_LEGS := 512
+const MAX_PERSON_ID := 1_000_000_000
+
+
+static func restore(state: TowerState, data: Variant) -> Variant:
+	if typeof(data) != TYPE_DICTIONARY:
+		return "The simulation data has an invalid structure."
+	var d: Dictionary = data
+	var next_id := JsonInt.to_int(d.get("next_person_id", null))
+	if not next_id.ok or next_id.value < 1 or next_id.value > MAX_PERSON_ID:
+		return "The simulation has an invalid person counter."
+	var raw_people: Variant = d.get("people", null)
+	var raw_cars: Variant = d.get("cars", null)
+	if typeof(raw_people) != TYPE_ARRAY or typeof(raw_cars) != TYPE_ARRAY:
+		return "The simulation data has no people or lift list."
+	if (raw_people as Array).size() > MAX_PEOPLE:
+		return "The simulation has too many people."
+
+	var sim := TowerSim.new(state, true)
+	sim.next_person_id = next_id.value
+	var now := state.clock.seconds
+
+	# People.
+	var per_room: Dictionary[int, int] = {}
+	for raw: Variant in raw_people:
+		var made: Variant = _person(sim, raw, next_id.value, now)
+		if made is String:
+			return made
+		var p: Person = made
+		if sim.people.has(p.id):
+			return "The simulation lists person %d twice." % p.id
+		sim.people[p.id] = p
+		if p.kind != Person.Kind.VISITOR:
+			per_room[p.room_id] = per_room.get(p.room_id, 0) + 1
+	var spot_problem := _check_spots(sim)
+	if spot_problem != "":
+		return spot_problem
+	var occupancy: Variant = _tenancy(sim, d.get("tenancy", null), now)
+	if occupancy is String:
+		return occupancy
+	for r: RoomInstance in state.rooms():
+		var t := state.rules.get_type(r.type_id)
+		var expected_here := t.occupants if sim.is_let(r.id) else 0
+		if per_room.get(r.id, 0) != expected_here:
+			return "The simulation's occupants of room %d do not match the room." % r.id
+	var booked: Variant = _book(sim, d.get("book", null))
+	if booked is String:
+		return booked
+
+	# Cars: exactly one per lift shaft, in id order.
+	if (raw_cars as Array).size() != sim.cars.size():
+		return "The simulation's lift cars do not match the lift shafts."
+	var expected: Array[int] = []
+	expected.assign(sim.cars.keys())
+	expected.sort()
+	var seen_in_lifts: Dictionary[int, bool] = {}
+	for i in expected.size():
+		var problem: Variant = _car(sim, raw_cars[i], expected[i], seen_in_lifts)
+		if problem is String:
+			return problem
+	for p: Person in sim.people.values():
+		var in_lift := seen_in_lifts.has(p.id)
+		if (p.state in [Person.State.WAITING, Person.State.RIDING]) != in_lift:
+			return "Person %d's state does not match the lift queues." % p.id
+	# P2 transfer state, checked once the queues and passengers are known to agree with people.
+	for lid: int in expected:
+		var car: LiftCar = sim.cars[lid]
+		car.rebuild_cache(sim.people)
+		var problem := car.transfer_problem(sim.people)
+		if problem != "":
+			return "Lift car %d %s." % [lid, problem]
+
+	sim._rebuild_after_restore()
+	var problems := sim.verify()
+	if not problems.is_empty():
+		return "The simulation failed validation: %s" % problems[0]
+	return sim
+
+
+## P3.1 spots: nobody shares one; workers and residents hold their own (their rank in their unit).
+static func _check_spots(sim: TowerSim) -> String:
+	var members: Dictionary[int, Array] = {}
+	var ids: Array[int] = []
+	ids.assign(sim.people.keys())
+	ids.sort()
+	for pid: int in ids:
+		var p := sim.people[pid]
+		if p.kind != Person.Kind.VISITOR:
+			if not members.has(p.room_id):
+				members[p.room_id] = []
+			members[p.room_id].append(p.id)
+	var seen: Dictionary = {}
+	for pid: int in ids:
+		var p := sim.people[pid]
+		if p.state != Person.State.IN_ROOM:
+			continue
+		var key := Vector2i(p.room_id, p.spot)
+		if seen.has(key):
+			return "Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, p.room_id]
+		seen[key] = p.id
+		if p.kind != Person.Kind.VISITOR and members[p.room_id].find(p.id) != p.spot:
+			return "Person %d is not at their own spot." % p.id
+	return ""
+
+
+## Occupancy: exactly one entry per unit (room type with occupants), in room id order.
+## [room_id, let 0/1, move_in_at, cut_off_since]; a let unit plans no move-in, a vacant unit is
+## never cut off, and planned times lie in the future while cut-off times lie in the past.
+static func _tenancy(sim: TowerSim, raw: Variant, now: int) -> Variant:
+	if typeof(raw) != TYPE_ARRAY:
+		return "The simulation has no occupancy list."
+	var units: Array[int] = []
+	for r: RoomInstance in sim.state.rooms():
+		if sim.rules.get_type(r.type_id).occupants > 0:
+			units.append(r.id)
+	units.sort()
+	if (raw as Array).size() != units.size():
+		return "The simulation's occupancy does not match the tower's units."
+	var latest := now + TowerSim.MOVE_IN_MIN + TowerSim.MOVE_IN_SPREAD
+	for i in units.size():
+		var e: Variant = raw[i]
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 4:
+			return "The simulation has an invalid occupancy entry."
+		var a: Array = e
+		var rid := JsonInt.to_int(a[0])
+		var let := _int_at(a, 1, 0, 1)
+		var move_in := _int_at(a, 2, -1, latest)
+		var cut := _int_at(a, 3, -1, now)
+		if not (rid.ok and let.ok and move_in.ok and cut.ok) or rid.value != units[i]:
+			return "The simulation's occupancy does not match the tower's units."
+		if let.value == 1 and move_in.value != -1:
+			return "Unit %d is let and also expecting a new tenant." % rid.value
+		if let.value == 0 and cut.value != -1:
+			return "Unit %d is vacant but recorded as cut off." % rid.value
+		if move_in.value != -1 and move_in.value <= now:
+			return "Unit %d has a move-in time in the past." % rid.value
+		var tn := TowerSim.Tenancy.new()
+		tn.let = let.value == 1
+		tn.move_in_at = move_in.value
+		tn.cut_off_since = cut.value
+		sim.tenancy[rid.value] = tn
+	return true
+
+
+## Today's figures and the closed days' reports.
+static func _book(sim: TowerSim, raw: Variant) -> Variant:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return "The simulation has no daily accounts."
+	var d: Dictionary = raw
+	if d.size() != 3 or typeof(d.get("visits")) != TYPE_ARRAY or typeof(d.get("today")) != TYPE_ARRAY \
+			or typeof(d.get("history")) != TYPE_ARRAY:
+		return "The simulation's daily accounts have an invalid structure."
+	var book := sim.book
+	var limit := GameRules.MAX_MONEY
+	var last_id := 0
+	for e: Variant in d["visits"]:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 2:
+			return "The daily accounts have an invalid visitor entry."
+		var rid := JsonInt.to_int(e[0])
+		var n := _int_at(e, 1, 1, MAX_PEOPLE)
+		var room := sim.state.get_room(rid.value) if rid.ok else null
+		if not n.ok or room == null or rid.value <= last_id or sim.rules.get_type(room.type_id).capacity <= 0:
+			return "The daily accounts list visitors for a room that takes none."
+		last_id = rid.value
+		book.visits[rid.value] = n.value
+	var today: Array = d["today"]
+	if today.size() != DayBook.TODAY_KEYS.size():
+		return "The daily accounts have invalid figures for today."
+	var nums: Array[int] = []
+	for i in today.size():
+		var v := _int_at(today, i, 0, limit)
+		if not v.ok:
+			return "The daily accounts have invalid figures for today."
+		nums.append(v.value)
+	book.trips = nums[0]
+	book.wait_total = nums[1]
+	book.waits = nums[2]
+	book.max_wait = nums[3]
+	book.move_ins = nums[4]
+	book.ride_total = nums[5]
+	book.rides = nums[6]
+	book.max_ride = nums[7]
+	book.trip_time_total = nums[8]
+	book.timed_trips = nums[9]
+	book.replans = nums[10]
+	book.abandoned = nums[11]
+	book.wait_basis = nums[12]
+	if not _consistent(book.waits, book.wait_total, book.max_wait):
+		return "The daily accounts have inconsistent lift waits."
+	if not _consistent(book.rides, book.ride_total, book.max_ride):
+		return "The daily accounts have inconsistent lift rides."
+	if book.timed_trips > book.trips or (book.timed_trips == 0 and book.trip_time_total != 0):
+		return "The daily accounts have inconsistent trip times."
+	if book.wait_basis != DayBook.WAIT_MEASURED and book.wait_basis != DayBook.WAIT_PARTIAL:
+		return "The daily accounts have an invalid basis for today's lift figures."
+	var history: Array = d["history"]
+	if history.size() > DayBook.HISTORY_DAYS:
+		return "The daily accounts keep too many days."
+	var last_day := 0
+	for e: Variant in history:
+		var r: Variant = _report(sim, e)
+		if r is String:
+			return r
+		var rep: Dictionary = r
+		if int(rep["day"]) <= last_day or int(rep["day"]) >= sim.state.clock.day():
+			return "The daily accounts' days are out of order."
+		last_day = int(rep["day"])
+		book.history.append(rep)
+	return true
+
+
+## A count, its total and its maximum agree: nothing counted means zeros, and the largest single
+## value cannot exceed the total.
+static func _consistent(count: int, total: int, largest: int) -> bool:
+	if count == 0:
+		return total == 0 and largest == 0
+	return largest <= total
+
+
+static func _report(sim: TowerSim, raw: Variant) -> Variant:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return "The daily accounts have an invalid day report."
+	var d: Dictionary = raw
+	if d.size() != DayBook.REPORT_INT_KEYS.size() + DayBook.REPORT_TYPE_KEYS.size():
+		return "A day report has unexpected entries."
+	var out := {}
+	for k: String in DayBook.REPORT_INT_KEYS:
+		var v := JsonInt.to_int(d.get(k, null))
+		# -1 marks a figure that was not recorded (only allowed on legacy days, checked below).
+		var lowest := -1 if DayBook.LEGACY_UNKNOWN_KEYS.has(k) else 0
+		if not v.ok or v.value < lowest or v.value > GameRules.MAX_MONEY:
+			return "A day report has an invalid %s." % k
+		out[k] = v.value
+	var basis: int = out["wait_basis"]
+	if basis > DayBook.WAIT_PARTIAL:
+		return "A day report has an invalid basis for its lift figures."
+	for k: String in DayBook.LEGACY_UNKNOWN_KEYS:
+		if (out[k] == -1) != (basis == DayBook.WAIT_LEGACY):
+			return "A day report's %s does not match how its lift figures were obtained." % k
+	if out["max_wait"] < out["avg_wait"] or (basis != DayBook.WAIT_LEGACY and out["max_ride"] < out["avg_ride"]):
+		return "A day report has inconsistent lift figures."
+	for k: String in DayBook.REPORT_TYPE_KEYS:
+		if typeof(d.get(k, null)) != TYPE_DICTIONARY:
+			return "A day report has an invalid %s list." % k
+		var by := {}
+		for type_id: Variant in d[k]:
+			var v := JsonInt.to_int(d[k][type_id])
+			if typeof(type_id) != TYPE_STRING or not sim.rules.has_type(type_id) or not v.ok \
+					or v.value < 0 or v.value > GameRules.MAX_MONEY:
+				return "A day report has an invalid %s entry." % k
+			by[type_id] = v.value
+		out[k] = by
+	if out["income_booked"] > DayBook.sum_of(out["income"]) or out["expenses_booked"] + out["unpaid"] != DayBook.sum_of(out["expenses"]):
+		return "A day report does not add up."
+	return out
+
+
+static func _int_at(a: Array, i: int, lo: int, hi: int) -> JsonInt:
+	var v := JsonInt.to_int(a[i])
+	if v.ok and (v.value < lo or v.value > hi):
+		v.ok = false
+	return v
+
+
+static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Variant:
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 16:
+		return "The simulation has an invalid person entry."
+	var a: Array = raw
+	var rules := sim.rules
+	var wide := (rules.plot_width + 1) * TransportNetwork.X_UNITS_PER_BAY
+	var id := _int_at(a, 0, 1, next_id - 1)
+	var kind := _int_at(a, 1, 0, Person.Kind.size() - 1)
+	var room_id := _int_at(a, 2, 1, MAX_PERSON_ID)
+	var st := _int_at(a, 3, 0, Person.State.size() - 1)
+	var fl := _int_at(a, 4, rules.lowest_floor(), rules.top_floor())
+	var x := _int_at(a, 5, 0, wide)
+	var leaving := _int_at(a, 6, 0, 1)
+	var leg_index := _int_at(a, 7, 0, MAX_LEGS)
+	var timer := _int_at(a, 8, 0, TransportNetwork.STAIR_TICKS_PER_FLOOR)
+	var next_tick := _int_at(a, 9, -1, SaveCodec.MAX_CLOCK_SECONDS + SimClock.SECONDS_PER_DAY * 3)
+	var wait_since := _int_at(a, 10, 0, now)
+	var boarded_at := _int_at(a, 12, -1, now)
+	var trip_since := _int_at(a, 13, -1, now)
+	var spot := _int_at(a, 14, -1, RoomSpots.MAX_SHARED_SPOTS - 1)
+	var room_since := _int_at(a, 15, -1, now)
+	if not (id.ok and kind.ok and room_id.ok and st.ok and fl.ok and x.ok and leaving.ok
+			and leg_index.ok and timer.ok and next_tick.ok and wait_since.ok and boarded_at.ok and trip_since.ok):
+		return "The simulation has a person with invalid fields."
+	if not spot.ok:
+		return "The simulation has a person with an invalid spot."
+	if not room_since.ok:
+		return "The simulation has a person with an invalid room arrival time."
+	var p := Person.new(id.value, kind.value as Person.Kind, room_id.value)
+	p.state = st.value as Person.State
+	p.floor = fl.value
+	p.x = x.value
+	p.leaving = leaving.value == 1
+	p.leg_index = leg_index.value
+	p.timer = timer.value
+	p.next_tick = next_tick.value
+	p.wait_since = wait_since.value
+	p.boarded_at = boarded_at.value
+	p.trip_since = trip_since.value
+	p.spot = spot.value
+	p.room_since = room_since.value
+	# P3.1: a spot (and an arrival time) only while in a room, and then always a legal spot.
+	if p.state != Person.State.IN_ROOM and (p.spot != -1 or p.room_since != -1):
+		return "Person %d holds a spot outside a room." % p.id
+	# Travel times: boarded only while riding, after joining the queue; a trip starts no later
+	# than its lift wait. (-1 = not applicable, or unknown after upgrading an older save.)
+	if p.boarded_at != -1 and (p.state != Person.State.RIDING or p.boarded_at < p.wait_since):
+		return "Person %d has an invalid boarding time." % p.id
+	if p.trip_since != -1 and p.state in [Person.State.WAITING, Person.State.RIDING] and p.trip_since > p.wait_since:
+		return "Person %d has an invalid trip start." % p.id
+
+	var room := sim.state.get_room(p.room_id)
+	if room == null:
+		return "Person %d belongs to a room that does not exist." % p.id
+	var t := rules.get_type(room.type_id)
+	match p.kind:
+		Person.Kind.VISITOR:
+			if t.capacity <= 0:
+				return "Person %d visits a room that takes no visitors." % p.id
+			if p.state == Person.State.AWAY:
+				return "Visitor %d is waiting outside, which never happens." % p.id
+		Person.Kind.RESIDENT:
+			if t.occupants <= 0 or t.category != TowerSim.RESIDENTIAL_CATEGORY:
+				return "Person %d lives in a room that houses no one." % p.id
+		Person.Kind.WORKER:
+			if t.occupants <= 0 or t.category == TowerSim.RESIDENTIAL_CATEGORY:
+				return "Person %d works in a room that employs no one." % p.id
+
+	# Route legs.
+	if typeof(a[11]) != TYPE_ARRAY or (a[11] as Array).size() > MAX_LEGS:
+		return "Person %d has an invalid route." % p.id
+	for raw_leg: Variant in a[11]:
+		if typeof(raw_leg) != TYPE_ARRAY or (raw_leg as Array).size() != 5:
+			return "Person %d has an invalid route leg." % p.id
+		var la: Array = raw_leg
+		var lk := _int_at(la, 0, 0, TransportNetwork.LegKind.size() - 1)
+		var lf := _int_at(la, 1, rules.lowest_floor(), rules.top_floor())
+		var lt := _int_at(la, 2, rules.lowest_floor(), rules.top_floor())
+		var lx := _int_at(la, 3, 0, wide)
+		var ll := _int_at(la, 4, -1, MAX_PERSON_ID)
+		if not (lk.ok and lf.ok and lt.ok and lx.ok and ll.ok):
+			return "Person %d has a route leg with invalid fields." % p.id
+		p.legs.append(TransportNetwork.Leg.new(lk.value as TransportNetwork.LegKind, lf.value, lt.value, lx.value, ll.value))
+
+	var still := p.state in [Person.State.AWAY, Person.State.IN_ROOM]
+	if still:
+		if not p.legs.is_empty() or p.leg_index != 0 or p.trip_since != -1:
+			return "Person %d is not travelling but has a route." % p.id
+		if p.next_tick <= now:
+			return "Person %d has no future plans." % p.id
+		if p.state == Person.State.IN_ROOM and Vector2i(p.floor, p.x) != sim._room_point(p.room_id):
+			return "Person %d is in their room but not standing in it." % p.id
+		if p.state == Person.State.IN_ROOM and not RoomSpots.is_legal(t, p.spot):
+			return "Person %d is in their room without a valid spot." % p.id
+		return p
+	if p.next_tick != -1:
+		return "Person %d is travelling and also scheduled to set off." % p.id
+	var leg := p.current_leg()
+	if leg == null:
+		return "Person %d is travelling without a route." % p.id
+	var need: TransportNetwork.LegKind
+	match p.state:
+		Person.State.WALKING:
+			need = TransportNetwork.LegKind.WALK
+		Person.State.ON_STAIRS:
+			need = TransportNetwork.LegKind.STAIRS
+			if p.timer < 1:
+				return "Person %d is on the stairs with no time left." % p.id
+		_:
+			need = TransportNetwork.LegKind.LIFT
+	if leg.kind != need:
+		return "Person %d's state does not match their route." % p.id
+	var chain: Variant = _check_chain(sim, p)
+	if chain is String:
+		return chain
+	return p
+
+
+## The first problem with the person's route in the tower as it stands ("" when it fits): the
+## same test loading applies, so a running tower and its save always agree.
+static func route_problem(sim: TowerSim, p: Person) -> String:
+	var chain: Variant = _check_chain(sim, p)
+	return chain if chain is String else ""
+
+
+## Follows the route from the person's position: each leg must start where the last ended and
+## use landings that exist. (A route may end short of the goal; the person then re-plans.)
+static func _check_chain(sim: TowerSim, p: Person) -> Variant:
+	var net := sim.network
+	var f := p.floor
+	var x := p.x
+	if not net.is_walkable(f, x):
+		return "Person %d stands on an unbuilt cell." % p.id
+	for i in range(p.leg_index, p.legs.size()):
+		var leg := p.legs[i]
+		if leg.floor != f:
+			return "Person %d's route is broken (leg %d)." % [p.id, i]
+		match leg.kind:
+			TransportNetwork.LegKind.WALK:
+				if leg.to_floor != f or leg.link_id != -1 or net.segment_of(f, x) != net.segment_of(f, leg.x) \
+						or not net.is_walkable(f, leg.x):
+					return "Person %d's route walks where there is no floor (leg %d)." % [p.id, i]
+			TransportNetwork.LegKind.STAIRS:
+				var r := sim.state.get_room(leg.link_id)
+				if r == null or not sim.rules.get_type(r.type_id).is_stairs():
+					return "Person %d's route uses stairs that do not exist (leg %d)." % [p.id, i]
+				var up := leg.floor == r.floor_index and leg.to_floor == r.top_floor()
+				var down := leg.floor == r.top_floor() and leg.to_floor == r.floor_index
+				var from_x := TransportNetwork.stairs_lower_x(r) if up else TransportNetwork.stairs_upper_x(r)
+				var to_x := TransportNetwork.stairs_upper_x(r) if up else TransportNetwork.stairs_lower_x(r)
+				if not (up or down) or x != from_x or leg.x != to_x:
+					return "Person %d's route misuses a staircase (leg %d)." % [p.id, i]
+			TransportNetwork.LegKind.LIFT:
+				var car: LiftCar = sim.cars.get(leg.link_id)
+				var r := sim.state.get_room(leg.link_id)
+				if car == null or r == null or leg.to_floor == leg.floor or not car.serves(leg.floor) \
+						or not car.serves(leg.to_floor) or x != TransportNetwork.lift_x(r) or leg.x != x:
+					return "Person %d's route misuses a lift (leg %d)." % [p.id, i]
+		f = leg.to_floor
+		x = leg.x
+	return true
+
+
+static func _car(sim: TowerSim, raw: Variant, lift_id: int, seen: Dictionary[int, bool]) -> Variant:
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 13:
+		return "The simulation has an invalid lift car entry."
+	var a: Array = raw
+	var car: LiftCar = sim.cars[lift_id]
+	var span := (car.top - car.bottom) * car.steps_per_floor
+	var lid := JsonInt.to_int(a[0])
+	var pos := _int_at(a, 1, 0, span)
+	var dir := _int_at(a, 2, -1, 1)
+	var door := _int_at(a, 3, 0, LiftCar.Door.size() - 1)
+	# The door timer counts the opening/closing or the dwell (P2: transfers are timed by `step`).
+	var max_timer := maxi(LiftCar.DWELL_TICKS, LiftCar.DOOR_TICKS)
+	var timer := _int_at(a, 4, 0, max_timer)
+	# Longest stop (P2-DESIGN 7.1): the hold limit, a full batch plus one late arrival, the dwell.
+	var held := _int_at(a, 5, 0, LiftCar.MAX_HOLD_TICKS + (2 * car.capacity + 1) * LiftCar.TRANSFER_TICKS + LiftCar.DWELL_TICKS)
+	if not lid.ok or lid.value != lift_id:
+		return "The simulation's lift cars do not match the lift shafts."
+	if not (pos.ok and dir.ok and door.ok and timer.ok and held.ok):
+		return "Lift car %d has invalid fields." % lift_id
+	car.pos = pos.value
+	car.dir = dir.value
+	car.door = door.value as LiftCar.Door
+	car.timer = timer.value
+	car.held = held.value
+	if car.door != LiftCar.Door.CLOSED and not car.at_floor():
+		return "Lift car %d has its doors open between floors." % lift_id
+	if car.door != LiftCar.Door.CLOSED and car.timer < 1:
+		return "Lift car %d has an invalid door timer." % lift_id
+	if not car.at_floor() and car.dir == 0:
+		return "Lift car %d is stopped between floors." % lift_id
+
+	if typeof(a[6]) != TYPE_ARRAY or (a[6] as Array).size() > car.capacity:
+		return "Lift car %d has an invalid passenger list." % lift_id
+	for v: Variant in a[6]:
+		var pid := JsonInt.to_int(v)
+		var p: Person = sim.people.get(pid.value) if pid.ok else null
+		if p == null or seen.has(p.id) or p.state != Person.State.RIDING or p.current_leg().link_id != lift_id:
+			return "Lift car %d carries someone who is not riding it." % lift_id
+		seen[p.id] = true
+		car.passengers.append(p.id)
+
+	if typeof(a[7]) != TYPE_ARRAY:
+		return "Lift car %d has an invalid queue list." % lift_id
+	var last_floor := -(1 << 30)
+	for entry: Variant in a[7]:
+		if typeof(entry) != TYPE_ARRAY or (entry as Array).size() != 2 or typeof(entry[1]) != TYPE_ARRAY:
+			return "Lift car %d has an invalid queue." % lift_id
+		var wf := JsonInt.to_int(entry[0])
+		if not wf.ok or not car.serves(wf.value) or wf.value <= last_floor or (entry[1] as Array).is_empty():
+			return "Lift car %d has a queue on a floor it does not serve." % lift_id
+		last_floor = wf.value
+		var q: Array = []
+		for v: Variant in entry[1]:
+			var pid := JsonInt.to_int(v)
+			var p: Person = sim.people.get(pid.value) if pid.ok else null
+			if p == null or seen.has(p.id) or p.state != Person.State.WAITING or p.floor != wf.value \
+					or p.current_leg().link_id != lift_id:
+				return "Lift car %d has someone in its queue who is not waiting for it." % lift_id
+			seen[p.id] = true
+			q.append(p.id)
+		car.waiting[wf.value] = q
+
+	# P2 transfer state: step, crossing, stop direction, committed batch, slots.
+	var step := _int_at(a, 8, 0, LiftCar.TRANSFER_TICKS)
+	var crossing := _int_at(a, 9, LiftCar.CROSSING_GONE, MAX_PERSON_ID)
+	var stop_dir := _int_at(a, 10, -1, 1)
+	if not (step.ok and crossing.ok and stop_dir.ok) or typeof(a[11]) != TYPE_ARRAY or typeof(a[12]) != TYPE_ARRAY \
+			or (a[11] as Array).size() > 2 * car.capacity or (a[12] as Array).size() != car.capacity:
+		return "Lift car %d has an invalid transfer state." % lift_id
+	car.step = step.value
+	car.crossing = crossing.value
+	car.stop_dir = stop_dir.value
+	car.batch.clear()
+	for v: Variant in a[11]:
+		var pid := JsonInt.to_int(v)
+		if not pid.ok or pid.value < 1 or pid.value > MAX_PERSON_ID:
+			return "Lift car %d has an invalid transfer state." % lift_id
+		car.batch.append(pid.value)
+	for i in car.capacity:
+		var pid := JsonInt.to_int(a[12][i])
+		if not pid.ok or pid.value < 0 or pid.value > MAX_PERSON_ID:
+			return "Lift car %d has an invalid transfer state." % lift_id
+		car.slots[i] = pid.value
+	return true

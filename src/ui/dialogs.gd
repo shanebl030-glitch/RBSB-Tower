@@ -64,10 +64,12 @@ class MainMenu extends ModalDialog:
 		content.add_child(sub)
 		content.add_child(HSeparator.new())
 		for spec: Array in [["New Game", new_game, "PrimaryButton"], ["Load Game", load_game, ""], ["Settings", settings, ""],
-				["Controls", controls, ""], ["About", about, ""], ["Quit", quit, ""]]:
+				["Controls", controls, ""], ["About & Credits", about, ""], ["Quit", quit, ""]]:
 			var sig: Signal = spec[1]
 			var b := add_button(spec[0], func() -> void: sig.emit(), spec[2])
 			b.custom_minimum_size = Vector2(300, 40)
+			if spec[1] == about:
+				b.name = "AboutButton"
 			if spec[0] == "Load Game":
 				b.disabled = not has_saves
 				if not has_saves:
@@ -91,10 +93,12 @@ class PauseMenu extends ModalDialog:
 		var title := add_title("Paused")
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		for spec: Array in [["Resume", resume, "PrimaryButton"], ["Save Game", save_game, ""], ["Load Game", load_game, ""],
-				["Settings", settings, ""], ["Controls", controls, ""], ["About", about, ""], ["Main Menu", main_menu, ""], ["Quit", quit, ""]]:
+				["Settings", settings, ""], ["Controls", controls, ""], ["About & Credits", about, ""], ["Main Menu", main_menu, ""], ["Quit", quit, ""]]:
 			var sig: Signal = spec[1]
 			var b := add_button(spec[0], func() -> void: sig.emit(), spec[2])
 			b.custom_minimum_size = Vector2(280, 38)
+			if spec[1] == about:
+				b.name = "AboutButton"
 		add_credit()
 
 
@@ -193,6 +197,21 @@ class SettingsDialog extends ModalDialog:
 		_toggle("Show frame rate", settings.show_fps, func(v: bool) -> void:
 			settings.show_fps = v
 			changed.emit())
+		var names: Array[String] = []
+		names.assign(SettingsStore.UI_SCALE_NAMES)
+		_choice("Interface size", "InterfaceSizeChoice", names, SettingsStore.UI_SCALES.find(settings.ui_scale),
+				"Smaller text and panels leave more room for the tower. The interface always fits the window.",
+				func(i: int) -> void:
+					settings.ui_scale = SettingsStore.UI_SCALES[i]
+					changed.emit())
+		var caps: Array[String] = []
+		for c: int in SettingsStore.FPS_CAPS:
+			caps.append("Off" if c == 0 else str(c))
+		_choice("Frame rate cap", "FrameCapChoice", caps, SettingsStore.FPS_CAPS.find(settings.max_fps),
+				"Limits frames per second to save power and heat. Vertical sync can limit it further.",
+				func(i: int) -> void:
+					settings.max_fps = SettingsStore.FPS_CAPS[i]
+					changed.emit())
 		add_text("Settings are saved automatically.", "DimLabel", 360)
 		add_button("Close", close, "PrimaryButton")
 
@@ -205,23 +224,213 @@ class SettingsDialog extends ModalDialog:
 		c.toggled.connect(on_change)
 		content.add_child(c)
 
+	## A row of toggle buttons (no popup menus: see HoverTip for why the game creates no popups).
+	## The buttons are named <node_name>0, <node_name>1, ...
+	func _choice(text: String, node_name: String, items: Array[String], selected: int, hint: String, on_change: Callable) -> void:
+		content.add_child(UiTheme.label(text))
+		var row := HBoxContainer.new()
+		row.name = node_name
+		row.add_theme_constant_override("separation", 6)
+		var group := ButtonGroup.new()
+		for i in items.size():
+			var b := UiTheme.button(items[i])
+			b.name = "%s%d" % [node_name, i]
+			b.toggle_mode = true
+			b.button_group = group
+			b.focus_mode = Control.FOCUS_ALL
+			b.set_pressed_no_signal(i == maxi(selected, 0))
+			HoverTip.set_hint(b, hint)
+			b.pressed.connect(func() -> void: on_change.call(i))
+			row.add_child(b)
+		content.add_child(row)
 
+
+## About & Credits (owner-approved content, Issue #4). The RBSB expansion and roles are
+## kept word for word (the motto line was removed at the owner's request, 8064023051); the
+## creator's name uses the owner's standing spelling. Human authorship
+## and AI assistance are stated separately, and naming the AI and engine projects is said not to
+## be an endorsement by them. The text scrolls when the window is small, so Close stays on screen.
 class AboutDialog extends ModalDialog:
+	const RBSB := "RBSB — Respect Between Solid Brothers"
+	const CREDITS: Array = [
+		["Shane BlackbuRn", "Creator & Creative Director"],
+		["Claude (Anthropic)", "AI Development & Software Engineering"],
+		["James (ChatGPT / OpenAI)", "AI Design, Quality Assurance & Technical Review"],
+	]
+	const BODY_W := 600.0
+
+	var _body: ScrollContainer
+	var _inner: VBoxContainer
+	var _fitting := false
+
 	func _init() -> void:
 		super()
 		name = "AboutDialog"
 		var t := add_title("RBSB-Tower")
 		t.add_theme_color_override("font_color", UiTheme.ACCENT)
-		add_text("Version %s (pre-alpha construction foundation)" % ProjectSettings.get_setting("application/config/version"), "DimLabel")
-		var credit := add_text(CREDIT, "HeadingLabel")
+		var heading := UiTheme.label("About & Credits", "DimLabel")
+		content.add_child(heading)
+		_body = ScrollContainer.new()
+		_body.name = "CreditsBody"
+		_body.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		content.add_child(_body)
+		_inner = VBoxContainer.new()
+		_inner.add_theme_constant_override("separation", 10)
+		_body.add_child(_inner)
+		var rbsb := _text(RBSB, "HeadingLabel")
+		rbsb.name = "RbsbLine"
+		rbsb.add_theme_color_override("font_color", UiTheme.ACCENT)
+		_inner.add_child(HSeparator.new())
+		var ch := UiTheme.label("Credits", "HeadingLabel")
+		ch.name = "CreditsHeading"
+		_inner.add_child(ch)
+		var grid := GridContainer.new()
+		grid.name = "CreditRows"
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 24)
+		grid.add_theme_constant_override("v_separation", 8)
+		_inner.add_child(grid)
+		for row: Array in CREDITS:
+			grid.add_child(UiTheme.label(row[0]))
+			var role := UiTheme.label(row[1], "DimLabel")
+			role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			role.custom_minimum_size = Vector2(320, 0)
+			grid.add_child(role)
+		grid.add_child(UiTheme.label("Godot Engine and third-party contributors"))
+		var eng := UiTheme.label("Godot Engine %s (MIT licence, © Juan Linietsky, Ariel Manzur and Godot Engine contributors) and the components it bundles, including the Open Sans font (SIL OFL 1.1). Full notices below." % Engine.get_version_info()["string"], "DimLabel")
+		eng.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		eng.custom_minimum_size = Vector2(320, 0)
+		grid.add_child(eng)
+		_text("Shane BlackbuRn is the human author of RBSB-Tower and decides what it is. Claude and James are AI assistants that helped build and review it under his direction. Naming Anthropic, OpenAI and the Godot Engine project here is an acknowledgement, not an endorsement by them.", "DimLabel")
+		_inner.add_child(HSeparator.new())
+		_text("Version %s (in development; not a release)" % ProjectSettings.get_setting("application/config/version"), "DimLabel")
+		_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.", "DimLabel")
+		_text("Works fully offline. No accounts, telemetry, advertising or network access.", "DimLabel")
+		var credit := _text(CREDIT, "HeadingLabel")
 		credit.name = "CreditLine"
-		add_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.")
-		add_text("Built with Godot Engine %s (MIT licence, © Juan Linietsky, Ariel Manzur and Godot Engine contributors). The interface uses the engine's bundled Open Sans font (SIL OFL 1.1)." % Engine.get_version_info()["string"], "DimLabel")
-		add_text("Works fully offline. No accounts, telemetry, advertising or network access.", "DimLabel")
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		content.add_child(row)
+		var notices := UiTheme.button("Third-party notices")
+		notices.name = "ThirdpartynoticesButton"
+		notices.pressed.connect(func() -> void: NoticesDialog.new().open_in(get_parent()))
+		row.add_child(notices)
+		var report := UiTheme.button("System report")
+		report.name = "SystemreportButton"
+		report.pressed.connect(func() -> void: SystemReportDialog.new().open_in(get_parent()))
+		row.add_child(report)
+		add_button("Close", close, "PrimaryButton")
+		resized.connect(_fit_body)
+		_inner.minimum_size_changed.connect(_fit_body)
+		_fit_body.call_deferred()
+
+	func _text(text: String, variation: String) -> Label:
+		var l := UiTheme.label(text, variation)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(BODY_W, 0)
+		_inner.add_child(l)
+		return l
+
+	## The whole text when it fits, else what the window leaves after the title, buttons, padding
+	## and a margin (it then scrolls).
+	func _fit_body() -> void:
+		if not is_inside_tree() or _fitting:
+			return
+		_fitting = true
+		# Whole-pixel label heights: fractional heights (e.g. 26.52 px) are summed for the minimum
+		# size differently from how they are laid out, so the last line could end past the scroll
+		# range (the same engine rounding HelpDialog works around).
+		for l: Node in _inner.find_children("*", "Label", true, false):
+			var lab := l as Label
+			lab.custom_minimum_size.y = 0.0
+			lab.custom_minimum_size.y = ceilf(lab.get_minimum_size().y)
+		var want := _inner.get_combined_minimum_size()
+		var others := content.get_combined_minimum_size().y - _body.get_combined_minimum_size().y
+		var pad := panel.get_theme_stylebox("panel").get_minimum_size().y
+		var avail := size.y - others - pad - 32.0
+		var bar := _body.get_v_scroll_bar().get_combined_minimum_size().x
+		_body.custom_minimum_size = Vector2(want.x + bar + 4.0, clampf(ceilf(want.y) + 2.0, 80.0, maxf(80.0, avail)))
+		_fitting = false
+
+
+## The engine's licence and every bundled component's copyright and licence (ThirdPartyNotices,
+## identical to the package's THIRD-PARTY-NOTICES.txt). Scrolls; Esc or Close returns.
+class NoticesDialog extends ModalDialog:
+	var _scroll: ScrollContainer
+
+	func _init() -> void:
+		super()
+		name = "NoticesDialog"
+		add_title("Third-party notices")
+		_scroll = ScrollContainer.new()
+		_scroll.name = "NoticesScroll"
+		_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		content.add_child(_scroll)
+		var body := UiTheme.label(ThirdPartyNotices.text(), "DimLabel")
+		body.name = "NoticesText"
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size = Vector2(640, 0)
+		_scroll.add_child(body)
+		add_text("Also in THIRD-PARTY-NOTICES.txt next to the game.", "DimLabel", 640)
+		add_button("Close", close, "PrimaryButton")
+		resized.connect(_fit)
+		_fit.call_deferred()
+
+	func _fit() -> void:
+		if not is_inside_tree():
+			return
+		var others := content.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
+		var pad := panel.get_theme_stylebox("panel").get_minimum_size().y
+		var avail := size.y - others - pad - 32.0
+		var bar := _scroll.get_v_scroll_bar().get_combined_minimum_size().x
+		_scroll.custom_minimum_size = Vector2(640.0 + bar + 4.0, clampf(avail, 80.0, 560.0))
+
+
+## Shows SystemReport, with Copy and Save buttons (saved beside the game's saves; never sent).
+class SystemReportDialog extends ModalDialog:
+	var report: String
+	var status: Label
+
+	func _init(save_dir: String = "user://") -> void:
+		super()
+		name = "SystemReportDialog"
+		add_title("System report")
+		report = SystemReport.build()
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size = Vector2(620, 330)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		content.add_child(scroll)
+		var body := UiTheme.label(report, "DimLabel")
+		body.name = "ReportText"
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size = Vector2(600, 0)
+		scroll.add_child(body)
+		status = add_text("Useful for hardware testing and bug reports. Nothing is sent anywhere.", "DimLabel", 620)
+		status.name = "ReportStatus"
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		content.add_child(row)
+		var copy := UiTheme.button("Copy to clipboard")
+		copy.name = "CopyReportButton"
+		copy.pressed.connect(func() -> void:
+			DisplayServer.clipboard_set(report)
+			status.text = "Copied to the clipboard.")
+		row.add_child(copy)
+		var save := UiTheme.button("Save to file")
+		save.name = "SaveReportButton"
+		save.pressed.connect(func() -> void:
+			var path := SystemReport.save(report, save_dir)
+			status.text = ("Saved to %s" % path) if path != "" else "Could not save the report (the folder is not writable).")
+		row.add_child(save)
 		add_button("Close", close, "PrimaryButton")
 
 
 class HelpDialog extends ModalDialog:
+	## The rows scroll when they do not fit the window (any size or UI scale), so Close stays on
+	## screen however long the list grows.
+	var _rows: ScrollContainer
+	var _grid: GridContainer
+
 	func _init() -> void:
 		super()
 		name = "HelpDialog"
@@ -230,20 +439,36 @@ class HelpDialog extends ModalDialog:
 		grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 28)
 		grid.add_theme_constant_override("v_separation", 5)
-		content.add_child(grid)
+		_grid = grid
+		_rows = ScrollContainer.new()
+		_rows.name = "HelpRows"
+		_rows.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_rows.add_child(grid)
+		content.add_child(_rows)
 		for pair: Array in [
 				["Left click", "Build / select / demolish (depending on tool)"],
 				["Right click or Esc", "Cancel the current tool"],
+				["Left drag (Select tool)", "Pan the view (a click without moving inspects)"],
+				["Hold Space + left drag", "Pan the view with any tool (nothing is built)"],
 				["Right or middle drag", "Pan the view"],
 				["W A S D / arrow keys", "Pan the view"],
 				["Mouse wheel / + and -", "Zoom in and out"],
 				["Home", "Reset the view to the plot"],
 				["Q", "Select tool"],
 				["1 – 4", "Room tools"],
-				["X or Delete", "Demolish tool"],
+				["5 / 6", "Stairs / lift shaft (drag over the floors to serve)"],
+				["Drag a lift's end handle", "Select tool: extend or shorten the shaft (preview first; Esc or right click cancels)"],
+				["Lift inside a lobby", "A shaft may stand in a lobby; keep 2 free bays as its entrance. Click the shaft to reach the lobby"],
+				["Lift through rooms", "Shafts may pass through cafés, offices and flats (they stay open), never through stairs; keep 3 clear bays between lifts"],
+				["Move a stair flight", "Select it, press Move this flight ($4,000), click a new place on its floors. Only when clear; nobody cut off"],
+				["X or Delete", "Demolish tool (a connected lobby is removed as a whole)"],
+				["Room lights", "On while someone is in; homes go dark while residents sleep. Cafés: interim hours 10:00–20:00"],
+				["Green glow on stairs", "Emergency exit signs: a separate safety lighting layer, always on"],
+				["Space (tap)", "Pause / resume time"],
+				["[ and ]  (or , and .)", "Slower / faster (1×, 3×, 10×)"],
 				["Ctrl+Z / Ctrl+Y", "Undo / redo"],
 				["Ctrl+S / Ctrl+O", "Save / load"],
-				["B", "Construction budget"],
+				["B", "Finances: accounts, occupancy and traffic"],
 				["G", "Toggle construction grid"],
 				["F11", "Toggle fullscreen"],
 				["F1", "This help"],
@@ -251,3 +476,36 @@ class HelpDialog extends ModalDialog:
 			grid.add_child(UiTheme.label(pair[0]))
 			grid.add_child(UiTheme.label(pair[1], "DimLabel"))
 		add_button("Close", close, "PrimaryButton")
+		resized.connect(_fit_rows)
+		_grid.sort_children.connect(_cover_rows)
+		_fit_rows.call_deferred()
+
+	## Gives the rows their full height when it fits, else what the window leaves after the
+	## title, the Close button, the panel's padding and a margin.
+	func _fit_rows() -> void:
+		if not is_inside_tree():
+			return
+		# Whole-pixel row heights: label heights are fractional (e.g. 20.875 px), and Godot's
+		# GridContainer sums them for its minimum size differently from how it lays them out
+		# (4.8 rounds each row up, 4.7.2 down), so the last row could end past the scroll range.
+		for c: Node in _grid.get_children():
+			var l := c as Control
+			l.custom_minimum_size.y = 0.0
+			l.custom_minimum_size.y = ceilf(l.get_minimum_size().y)
+		var want := _grid.get_combined_minimum_size()
+		var others := content.get_combined_minimum_size().y - _rows.get_combined_minimum_size().y
+		var pad := panel.get_theme_stylebox("panel").get_minimum_size().y
+		var avail := size.y - others - pad - 32.0
+		var bar := _rows.get_v_scroll_bar().get_combined_minimum_size().x
+		_rows.custom_minimum_size = Vector2(want.x + bar + 4.0, clampf(want.y, 80.0, maxf(80.0, avail)))
+
+	## After each layout pass: if the rows really end below the grid's size, grow the grid to that
+	## extent so the scroll range covers every row (a safety net for engine rounding).
+	func _cover_rows() -> void:
+		var extent := 0.0
+		for c: Node in _grid.get_children():
+			var ctl := c as Control
+			extent = maxf(extent, ctl.position.y + ctl.size.y)
+		if extent > _grid.size.y + 0.5:
+			_grid.custom_minimum_size.y = ceilf(extent)
+			_fit_rows.call_deferred()

@@ -1,0 +1,151 @@
+RBSB-Tower @VERSION@ - U4 Linux Mint beta candidate (PRIVATE, for QA and owner review)
+Created By Shane BlackbuRn
+==========================================================================
+
+For James's QA and Shano's review only. NOT a public beta, NOT a release, no tag, nothing merged,
+and NOT yet approved for installation. Built from game commit @GAMECOMMIT@ (see "Exact revision").
+Keep the build you play now exactly as it is until this one has been checked.
+
+What is new since the P3.1 test build
+  - U1  Docked construction panel and inspector; natural panning (drag, middle/right drag, Space).
+  - U2  Lift shafts get end handles: drag the top or bottom to extend or shorten, with a preview.
+  - L   Touching lobbies join into one connected lobby; demolishing removes the whole lobby.
+  - U3  Lift shafts may stand inside lobbies (keep 2 free bays as the entrance).
+  - P3.2 Day and night: rooms are lit by who is inside; sky and street follow the clock.
+  - U4  Lift shafts may pass through cafes, offices and flats (rooms stay open, re-laid around
+        the shaft); 3 clear bays between lifts; older close pairs are kept ("grandfathered").
+        Queues cap at the narrow gaps with a "+N" count.
+  - U4d A stair flight can be moved along its floors for $4,000 (Select it, "Move this flight").
+  - About & Credits (Menu): RBSB - Respect Between Solid Brothers and the credits
+        (owner-approved, Issue #4), with the third-party notices inside the game.
+
+BEFORE YOU START: find your current tower, then protect it (do every step, in order)
+  Your tower can be in one of two places, and the scripts never guess between them:
+    - the OLD build's test profile: <old build folder>/test-profile/RBSB-Tower, if you start the
+      old build with ./play-test-profile.sh (for example from a desktop shortcut to it);
+    - the normal profile: ~/.local/share/RBSB-Tower, if you start the game directly or from
+      the menu entry.
+  1. Quit the game.
+  2. Extract this candidate into its OWN new folder next to the old one. Leave the old folder and
+     every shortcut exactly as they are:
+       mkdir -p ~/Games/RBSB-Tower-builds
+       tar -xzf RBSB-Tower-@VERSION@-@CANDIDATE@-@COMMIT@-linux-x86_64.tar.gz -C ~/Games/RBSB-Tower-builds
+       cd ~/Games/RBSB-Tower-builds/RBSB-Tower-@VERSION@-@CANDIDATE@-@COMMIT@-linux-x86_64
+       sha256sum -c SHA256SUMS.txt               (every line must say OK)
+  3. See where your towers are and what your shortcut opens (reads only, changes nothing):
+       ./find-my-saves.sh
+     It lists every place with saves, newest first, each slot with its game day and time,
+     balance, rooms, people and when it was saved, and what each RBSB-Tower shortcut or menu
+     entry starts. Pick the place whose slot shows your current tower (the day and balance you
+     last saw). Below, OLD means that build's folder, for example
+       OLD=~/Games/RBSB-Tower-builds/<the old build's folder name>
+  4. Make a verified private backup of that place (reads only, sends nothing):
+       ./backup-my-saves.sh --from "$OLD"
+     (Use plain ./backup-my-saves.sh only if step 3 found saves in just one place.)
+     It writes ~/RBSB-Tower-backups/RBSB-Tower-saves-<date-time>-<where>.tar.gz (only you can
+     read it), a .sha256 and a MANIFEST that says where it came from and where to restore it,
+     and checks every file byte for byte. Keep it.
+  5. First launch on COPIED saves only:
+       ./copy-saves-to-test-profile.sh --from "$OLD"
+     It lists the slots again and asks "Is this your current tower?"; answer y only if the day
+     and balance are right. Then:
+       ./play-test-profile.sh                    (add --fullscreen for fullscreen)
+     Load the slot: it should show the same day and balance. This build then reads and writes
+     only ./test-profile in its own folder. The old build's folder and the normal profile are
+     not opened.
+  Do NOT run ./RBSB-Tower.x86_64 directly or ./install-desktop-entry.sh until the checklist below
+  is done and you have decided to switch.
+
+Saves: what this build does to them
+  - It reads every older save (formats 1-8) and upgrades it in memory; nothing is moved.
+  - A tower with a lift through a cafe, office or flat saves as format 9. Before the first format 9
+    save over an older one, it keeps a verified copy slot_N.pre-9-K.rbsbsave next to it. A lift in a
+    lobby keeps format 8 (with the slot_N.v7-K copy from U3); otherwise format 7.
+  - Older builds refuse a newer-format save with "made by a newer version" and leave it unchanged.
+  - Every overwrite also keeps the previous save as slot_N.rbsbsave.bak.
+  - All of that happens in this build's ./test-profile copy; the old build's saves stay as they are.
+
+Switching to this build later (only after the checklist and your decision)
+  Keep playing in the same KIND of place you use now, so you keep seeing the same tower, and keep
+  your existing desktop shortcut untouched as the way back to the old build.
+  - If your shortcut "opens: test profile of ..." (step 3), this build's ./test-profile already
+    holds the copy from step 5 and everything you did there. Start it from the menu with:
+      (in this folder)   ./install-desktop-entry.sh --test-profile
+    Menu > Games > "RBSB-Tower (test profile)" then starts this build on that tower. If your
+    shortcut starts the game on the RTX 4060 (find-my-saves.sh shows "with:
+    __NV_PRIME_RENDER_OFFLOAD=1 ..."), keep that choice:
+      (in this folder)   ./install-desktop-entry.sh --test-profile --nvidia-offload
+  - If you play from the normal profile:
+      (in this folder)   ./install-desktop-entry.sh
+  Do NOT use the plain ./install-desktop-entry.sh if your tower is in a test profile: it would
+  open the normal profile, which holds a different (older) tower or none. (The old build's own
+  installer has no --test-profile option, for the same reason.)
+  ./find-my-saves.sh shows at any time what each shortcut and menu entry opens.
+  Switch back: use your old desktop shortcut as before; to take the new menu entry away, run
+  ./install-desktop-entry.sh --remove in this folder. Both builds stay on disk. Your backup is
+  still your safety net.
+
+Roll back / recover
+  - Nothing to undo if you only used ./play-test-profile.sh here: quit, and keep playing the old
+    build. Its saves were only read. Delete this folder to remove the candidate (its
+    ./test-profile goes with it).
+  - Keep the newest tower you played in this build when switching back: the old build refuses
+    format 9 ("made by a newer version"). In THIS folder's test-profile/RBSB-Tower/saves the
+    slot_N.pre-9-K.rbsbsave copy is the last version the old build can open.
+  - Full restore from step 4 (with the game closed). The MANIFEST's "Restore into" line names the
+    folder; for the old build's test profile that is:
+      mv "$OLD/test-profile/RBSB-Tower" "$OLD/test-profile/RBSB-Tower.before-restore"
+      tar -xzf ~/RBSB-Tower-backups/<that backup>.tar.gz -C "$OLD/test-profile"
+    (For a normal-profile backup use ~/.local/share in place of "$OLD/test-profile".)
+    Then start the old build as before. Delete the .before-restore folder only once you are happy.
+
+Launch details (Linux Mint 22.3 Cinnamon)
+  On the RTX 4060 (NVIDIA PRIME offload, this run only):
+    __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ./play-test-profile.sh
+  Menu > About & Credits > System report shows which GPU and driver the game actually used.
+  Renderer: Compatibility (OpenGL 3.3), the game's only supported renderer.
+
+Gameplay checklist (note anything odd, with the in-game time)
+  [ ] Your copied tower loads with the day and balance find-my-saves.sh showed; people carry on.
+  [ ] Build a lift through an office, a cafe and a flat: the preview names the rooms it passes;
+      the rooms stay open and are re-laid; people walk around the shaft.
+  [ ] Try a lift too close to another: the preview names it and the nearest columns that fit.
+  [ ] Morning rush: queues at narrow gaps stop at the cap and show "+N"; everyone gets there.
+  [ ] Select a stair flight, press "Move this flight ($4,000)": red where it cannot go (with the
+      reason), green with the fee; click to move; Undo puts it back and refunds $4,000.
+  [ ] Lift handles: drag a shaft's top or bottom end; Esc cancels.
+  [ ] Day and night: rooms light up with people inside, dark when empty; 02:00 is dark.
+  [ ] Save, quit, start again, load: the same tower, people where they were.
+  [ ] Zoom in and out, pan, resize the window, fullscreen (F11), UI scale.
+  [ ] Menu > About & Credits: wording, names and roles as you approved; Third-party notices
+      opens; Tab and Shift+Tab stay inside; Esc and Close return; nothing in the game changes.
+  [ ] Note FPS (Settings > Show frame rate) zoomed in and out, on Intel Arc and on the RTX 4060.
+  Optional short zoom measurement: see docs/HARDWARE-TESTING.md (tools/zoom_compare.sh). It
+  records frame times only, on this computer; nothing is uploaded.
+
+Known limitations (honest status)
+  - ALL ROOM ARTWORK IS PROVISIONAL (procedural placeholder art, not final graphics).
+  - Route choice ignores load: people pick lifts and stairs by distance, not by queue length, so
+    one lift can be busy while another is idle and some waits stay long at peaks. Planned for T1
+    (separate gate). Completed trips and people still waiting are reported separately.
+  - A fully stacked stair column cannot be moved with "Move this flight" (the lower flight holds
+    up the upper one); demolish and rebuild instead. Staggered flights move one at a time.
+  - A flight moves only along its own floors; a flight in use cannot be moved (try again shortly).
+  - No in-room activities yet (planned for P3.3). No sound or music in this build.
+  - Real GPU performance (Intel Arc, RTX 4060) at 2560x1600 is NOT measured by the developers:
+    only software rendering in a cloud container and CI. Physical GPU validation is pending.
+
+What is in the package (assets and licences)
+  - RBSB-Tower.x86_64 / RBSB-Tower.pck: the game. All artwork is drawn by the game's own code
+    (project-original). No third-party images, audio or music are included.
+  - Interface font: Open Sans, bundled inside the Godot engine (SIL OFL 1.1).
+  - Engine: Godot @ENGINE@ (MIT). Full notices: THIRD-PARTY-NOTICES.txt.
+  - PCK-CONTENTS.txt lists every file inside RBSB-Tower.pck.
+  - Scripts (plain text, readable before running, none needs sudo, none uses the network):
+    find-my-saves.sh, backup-my-saves.sh, copy-saves-to-test-profile.sh (with save-locations.sh,
+    which they share), play-test-profile.sh, install-desktop-entry.sh, bench-this-pc.sh.
+
+Exact revision
+  Package built from commit @COMMIT@; game code @GAMECOMMIT@. Engine Godot @ENGINE@.
+
+Report findings on PR #3 or tell Claude/James directly.

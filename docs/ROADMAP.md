@@ -7,17 +7,128 @@ Milestones are provisional, quality-gated and may be split when necessary. No re
 | Version | Target |
 |---|---|
 | 0.1.0 | Construction foundation, original cutaway art, camera, budget, reliable saves |
-| 0.2.0 | Game clock with pause/speed controls, day/night and a daily schedule; rent/income and running costs; tenancy and occupancy (move-ins/move-outs); stairs |
-| 0.3.0 | Visible people with deterministic routing; elevators (shafts, cars, capacity, standard and express, sky lobbies, operating modes); wait analytics; tenant stress and move-outs |
-| 0.4.0 | Population progression unlocking facilities (original design and naming); noise; hotels with housekeeping; shops and restaurants with customer demand |
-| 0.5.0 | Services, maintenance, utilities, security, emergency planning and events; room upgrades |
-| 0.6.0 | Management reports, weather effects and accessibility features |
-| 0.7.0 | Advanced simulation, traffic and finance tools, scenario systems |
-| 0.8.0 | Original sound design and music, audio settings |
-| 0.9.0 | Feature freeze, optimisation, accessibility, stability and Linux Mint hardware validation |
+| 0.2.0 | **Living Tower** (integrated): game clock with pause/speed controls; stairs and lift shafts (one car per shaft, collective dispatch, capacity, queues); visible people with deterministic routing (workers, residents, café and shop visitors) arriving from the street and leaving on schedule; occupancy; an original financial dashboard (population/occupancy and income by business type, construction and operating costs, maintenance by structure, net profit or loss, cash balance, daily and weekly history); unreachable rooms flagged; basement floors buildable and reachable; day/night; graphics settings (UI scale, quality presets, frame cap), renderer benchmark and hardware report; native Linux desktop entry |
+| 0.3.0 | **Services and Standing:** hotel rooms with a nightly cycle and housekeeping; restaurants and entertainment venues with evening crowds; a tower rating that unlocks room types as population grows (original design and naming); satisfaction overlay (wait times, noise, access) with tenant stress and move-outs; rent setting per unit; quarterly reports with charts |
+| 0.4.0 | **Big Tower:** express lifts with transfer floors, service lifts, more cars per shaft and smarter dispatch, escalators; parking and basement services (security, medical, recycling); events; a taller plot |
+| 0.5.0 | Utilities, maintenance, emergency planning and room upgrades; weather effects |
+| 0.6.0 | Advanced traffic and finance tools, scenario systems, accessibility features |
+| 0.7.0 | Original sound design and music, audio settings |
+| 0.8.0–0.9.0 | Feature freeze, optimisation, accessibility, stability and Linux Mint hardware validation |
 | 1.0.0 | Owner-approved stable release |
 
 Order of 0.2.0–0.4.0 approved by Shano on 2026-12-19 to put the genre's core (clock, people, elevators)
-first; see [GENRE-RESEARCH.md](GENRE-RESEARCH.md). Gameplay matches the genre; art, UI, names and numbers stay original.
+first. The integrated 0.2.0 "Living Tower" scope (people, lifts and stairs moved into 0.2.0) was approved by
+Shano on 2026-12-19 after his first Linux Mint playtest; see [GENRE-RESEARCH.md](GENRE-RESEARCH.md). Gameplay matches the genre; art, UI, names and numbers stay original.
+
+Post-preview direction (0.3.0 "Services and Standing", 0.4.0 "Big Tower") approved by Shano on
+2026-12-21 after comparing RBSB-Tower with his long-running classic tower-game session: match the genre's
+depth (living cutaway, lifts and passengers, mixed uses, basements, a readable ledger) and go beyond it with
+original modern presentation. The reference is for gameplay depth and mood only: no files, sprites, traced
+art, sounds, title, terminology or interface from any other game. Each milestone's detailed plan still
+needs approval before work starts.
+
+## Owner requirements recorded for later milestones (25 December 2026; not started)
+
+Recorded from James's PR #3 comments 8050877460, 8050932360 and 8051150358 at Shano's request.
+They are design inputs only. Beta 2 scope is frozen, and each needs a staged design proposal,
+benchmarks and Shano's approval before any code.
+
+- **0.4.0 Big Tower: much larger world and sky lobbies.**
+  - Evaluation targets, not approved limits: a baseline of 256 bays and floors G–240 with
+    optional sky lobbies every 15 floors, and a stretch option of about 512 bays / G–300 with
+    deeper basements (e.g. 12).
+  - Architecture: scalable, chunked or sparse where profiling supports it, with render culling and
+    LOD and no simulation shortcuts.
+  - Existing towers must expand in place, with no coordinate changes or data loss.
+  - Sky lobbies: public transfer floors (not street exits) with express/local zoning, real
+    transfers, queues and wayfinding, and nobody stranded by edits.
+  - The inspector shows zones, transfers, queues, waits and accessibility.
+  - Report practical supported limits measured on real Mint hardware.
+- **Big Tower acceptance case: Shano's old-limit tower (8052797204, 8052829488).**
+  - Shano reached the eaaffed limits on day 108: 64 bays, G–29, B1–B3, 657 people.
+  - Acceptance: a **copied**, densely occupied old-limit tower migrates **in place** into the
+    larger world, with all rooms, people, balance, lifts, routes, time and RNG preserved. It can
+    then build above the old roof, beyond the old side boundaries and below B3, without
+    restarting.
+  - First-class zoom-to-fit and navigation for huge towers.
+  - Traffic diagnostics and transport capacity at high population.
+  - Telemetry baseline from his finance panel (day 108):
+    - average lift wait 52 min, longest 6 h 06 m, ride 2 m 59 s, trip 58 min;
+    - 3,398 trips;
+    - net about $511k a day at about 98 % margin;
+    - the ledger reconciles exactly.
+  - A synthetic fixture reproduces these figures (`docs/RETROFIT-PROPOSAL.md` §2). Use it, or an
+    explicitly supplied private copy, never the live or a publicly uploaded owner save.
+  - Economy, satisfaction and progression tuning are evaluated in those stages, not in Beta 2.
+- **Progression and five-star framework.**
+  - An original, configurable star rating driven by population, profitability, satisfaction,
+    facilities and transport reliability, with sustained evaluation windows and grace periods.
+  - Each milestone unlocks opportunities **and** responsibilities.
+  - A progress dashboard shows the current score, next requirements and actionable reasons.
+  - Placement by milestone: rating, hotels (single/double/luxury, housekeeping, VIP guests),
+    restaurants, cinemas and entertainment in 0.3.0; security, parking, recycling, express lifts
+    and events in 0.4.0; maintenance and utilities in 0.5.0.
+  - A requirement applies only once its facility has shipped. Legacy saves get a defined
+    starting rating.
+
+## Owner requirement: built-in upgrades and a `.deb` package at every approved milestone (recorded 26 December 2026; design only)
+
+Recorded from PR #3 comment 8085327396 (Shano's requirement, relayed by James). It does not
+interrupt approved work, and it does not make the unsafe or unfinished updater ready.
+
+- **At every approved playable beta or stable milestone, Shano wants:**
+  1. a built-in upgrade path, so the installed game updates without unpacking a new build or
+     repointing the launcher;
+  2. an installable Linux Mint/Ubuntu amd64 `.deb` package.
+- **How it fits the plan:**
+  - the safe-updates design reconciles it with SU3/SU4 (`docs/SAFE-UPDATES-DESIGN.md` §22);
+  - the in-game update flow is built on SU4 (offline: install from file) and SU5 (online check,
+    which still needs separate network approval);
+  - the `.deb` is a new stage, SU7, after SU4 and before the first packaged milestone.
+- **Until those gates pass:** any test beta is labelled manual/test-only and ships with the
+  verified manual migration procedure.
+- **Not authorised by this record:** no release, merge, signing or deployment.
+
+## Future environmental milestone: dynamic sky, weather, seasons and location (recorded 26 December 2026; not started)
+**Status:** future milestone only. Recorded at Shano's request (PR #3, 8080712722); the location
+and climate choice was approved for the roadmap in 8080761394. **Neither is permission to start.**
+- It does not interrupt SU2b, RL1, the numbered lifts or the current beta scope.
+- It advances only with Shano's explicit approval.
+- Detailed implementation, location options and performance targets are for later review.
+
+- **Sun and Moon:**
+  - smooth movement driven by in-game time, rising in the east and setting in the west on the
+    days that applies;
+  - physically consistent Moon phases and illuminated side;
+  - natural dawn, dusk and night lighting;
+  - an explicit viewing direction and geographic/seasonal model, never "screen-left is east";
+  - high-latitude exceptions where supported.
+- **Weather:**
+  - clear, partly cloudy, overcast, rain, thunderstorms, fog and snow, with believable
+    probabilities by climate and season;
+  - gradual transitions in cloud cover, sky colour, visibility, precipitation and light, never
+    abrupt switches.
+- **Environmental detail:**
+  - realistic layered drifting clouds (not overlapping circles), rainfall, occasional lightning
+    and balanced environmental audio;
+  - original art direction with CGI-like depth that keeps the tower readable;
+  - original or properly licensed audio and assets, with documented provenance and Shano's
+    approval for any sample.
+- **Seasons:** varying day length and weather patterns.
+- **Location and climate (approved for the roadmap, 8080761394):**
+  - players choose a geographical location and climate when starting a new tower;
+  - daylight, Sun and Moon paths, seasons and weather follow that location;
+  - draws on lessons from RBSB-Weather (realistic skies, astronomical accuracy, smooth
+    transitions), using only original or appropriately licensed assets and compatible code;
+    other RBSB projects are never altered.
+- **Approach (James's recommendation):**
+  - presentation first, deterministic from in-game time and a seeded weather state where needed;
+  - efficient rendering with adjustable weather detail;
+  - performance tested on large towers at 1×, 3× and 10×;
+  - graceful pause, save and reload;
+  - incremental day, night and weather screenshots and video for review.
+- **Gameplay effects:** any effect on gameplay (for example visitor demand or utilities) is a
+  separate design decision and is never introduced implicitly. The "weather effects" listed
+  under 0.5.0 above fall under this rule.
 
 For every milestone record decisions, testing, screenshots and actual limitations in GitHub. Shano can adjust the scope in collaboration with the development and review team.

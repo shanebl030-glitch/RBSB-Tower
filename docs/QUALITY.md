@@ -13,6 +13,8 @@ Quality is the release gate, not a deadline. All evidence belongs to the exact c
 | Performance | Repeatable scenario with hardware, renderer, resolution, FPS/frame-time and memory measurements. No universal performance claim from one machine. |
 | Reliability | Repeated clean launches, exit/restart, long-running test, error log inspection and no known critical data-loss/crash issue. |
 | Security/privacy | Offline default, no secrets or personal data in repository; explicit dependency and asset provenance. |
+| Asset licensing | Every media file in `data/asset_inventory.json` with SHA-256, source, author, licence and edits (CI-checked). Rights clearance **and** Shano's explicit listening/visual approval of the exact file before it enters the repository or a build. Licence notices shipped in packages; manifest-vs-package check at release. See `docs/ASSET-LICENSING.md`. |
+| Audio (once approved) | Event-driven lift audio that follows real door and motion states (start/run/stop clips crossfaded, silent when idle). Crowd level follows actual occupancy and opening hours. Spatial/zoom attenuation, bounded voice budget, master/SFX/ambience sliders and mute. Tests at empty/light/busy, rush hour, pause, speed change, load mid-ride, demolition and zoom, plus a sustained listening test. Real Linux Mint listening test and owner acceptance. |
 | Packaging | Native build tested on declared OS, versioned artifacts, SHA-256, install/run/uninstall and rollback instructions. |
 | Review | Independent QA and code review completed; known limitations recorded; Shano approves merge and release. |
 

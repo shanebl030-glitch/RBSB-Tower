@@ -11,3 +11,5 @@ export_credentials.cfg
 *.rbsbsave.bak
 *.rbsbsave.tmp
 /dist/
+__pycache__/
+*.pyc

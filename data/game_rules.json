@@ -1,53 +1,118 @@
 {
-	"schema_version": 1,
+	"schema_version": 2,
 	"plot": {
 		"width_bays": 64,
-		"floors": 30
+		"floors": 30,
+		"basement_floors": 3
 	},
+	"lift_min_gap_bays": 3,
 	"economy": {
 		"starting_balance": 2000000,
-		"demolition_refund_percent": 50
+		"demolition_refund_percent": 50,
+		"stair_move_fee": 4000
 	},
 	"rooms": [
 		{
 			"id": "lobby",
+			"shaft_may_pass": true,
 			"name": "Lobby",
 			"category": "Public",
 			"width_bays": 6,
 			"cost": 25000,
 			"min_floor": 0,
 			"max_floor": 0,
-			"description": "Bright glazed entrance hall. Ground floor only. Upper floors must stand on built space."
+			"rent_per_day": 0,
+			"upkeep_per_day": 150,
+			"occupants": 0,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "Bright glazed entrance hall. Ground floor only. People enter and leave the tower through lobbies."
 		},
 		{
 			"id": "cafe",
+			"shaft_may_pass": true,
 			"name": "Café",
 			"category": "Commercial",
 			"width_bays": 6,
 			"cost": 55000,
-			"min_floor": 0,
+			"min_floor": -3,
 			"max_floor": 29,
-			"description": "Compact café with counter seating. Can be placed on any floor, including the ground floor."
+			"rent_per_day": 0,
+			"upkeep_per_day": 300,
+			"occupants": 0,
+			"guests_per_day": 40,
+			"revenue_per_guest": 30,
+			"description": "Compact café with counter seating. Visitors drop in from the street during the day. Any floor, including basements."
 		},
 		{
 			"id": "office",
+			"shaft_may_pass": true,
 			"name": "Office Suite",
 			"category": "Office",
 			"width_bays": 8,
 			"cost": 90000,
 			"min_floor": 1,
 			"max_floor": 29,
-			"description": "Open-plan workspace with desks and meeting space. Floor 1 and above."
+			"rent_per_day": 3000,
+			"upkeep_per_day": 0,
+			"occupants": 6,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "Open-plan workspace for six staff, who come in each morning and leave in the evening. Floor 1 and above."
 		},
 		{
 			"id": "apartment",
+			"shaft_may_pass": true,
 			"name": "Apartment",
 			"category": "Residential",
 			"width_bays": 12,
 			"cost": 140000,
 			"min_floor": 1,
 			"max_floor": 29,
-			"description": "Two-bedroom residence with living area and kitchen. Floor 1 and above."
+			"rent_per_day": 4000,
+			"upkeep_per_day": 0,
+			"occupants": 3,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "Two-bedroom home for a household of three, who go out and come home through the day. Floor 1 and above."
+		},
+		{
+			"id": "stairs",
+			"name": "Stairs",
+			"category": "Transport",
+			"kind": "stairs",
+			"width_bays": 2,
+			"cost": 8000,
+			"min_floor": -3,
+			"max_floor": 29,
+			"rent_per_day": 0,
+			"upkeep_per_day": 40,
+			"occupants": 0,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "A flight of stairs joining two floors. Cheap and always available. Occupies two bays on both floors it joins."
+		},
+		{
+			"id": "lift",
+			"name": "Lift Shaft",
+			"category": "Transport",
+			"kind": "lift",
+			"width_bays": 3,
+			"cost": 40000,
+			"cost_per_floor": 12000,
+			"min_height": 2,
+			"max_height": 33,
+			"min_floor": -3,
+			"max_floor": 29,
+			"rent_per_day": 0,
+			"upkeep_per_day": 150,
+			"upkeep_per_floor": 30,
+			"occupants": 0,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"description": "A lift shaft with one car serving every floor it spans. Drag up or down to choose its floors; extend or shorten it later from the inspector.",
+			"car_capacity": 16,
+			"seconds_per_floor": 8
 		}
 	]
 }

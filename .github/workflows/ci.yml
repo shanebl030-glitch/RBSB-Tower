@@ -88,6 +88,39 @@ jobs:
             -- --qa=hints --qa-out="$PWD/test-output/ci-hints" 2>&1 | tee test-output/ci-hints/log.txt
           grep -q "QA hints: PASS" test-output/ci-hints/log.txt
 
+      - name: B1 lift pickup in the exported game (P1 regression, unstaged basement café tower)
+        run: |
+          mkdir -p test-output/ci-b1
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=b1-pickup --qa-seconds=12 --qa-out="$PWD/test-output/ci-b1" 2>&1 | tee test-output/ci-b1/log.txt
+          grep -q "QA b1-pickup: PASS" test-output/ci-b1/log.txt
+
+      - name: Screenshot and layout checks at 1024x768 and native 2560x1600 (16:10)
+        run: |
+          tools/qa_screens.sh 1024x768 2560x1600
+
+      - name: Asset licensing inventory (every media file listed with SHA-256 and provenance)
+        run: tools/tests/test_asset_inventory.sh
+
+      - name: Benchmark script regression (mocked game and nvidia-smi, no GPU)
+        run: tools/tests/test_bench_script.sh
+
+      - name: Save backup and test-profile copy scripts (throwaway homes, synthetic saves)
+        run: tools/tests/test_save_scripts.sh
+
+      - name: Desktop entry installer regression (throwaway home, desktop-file-validate)
+        run: |
+          sudo apt-get install -y -qq desktop-file-utils > /dev/null
+          tools/tests/test_desktop_entry.sh
+
+      - name: System report from the exported build
+        run: |
+          timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --system-report 2>&1 | tee test-output/system-report.txt
+          grep -q "^RBSB-Tower system report" test-output/system-report.txt
+          grep -q "^Created By Shane BlackbuRn" test-output/system-report.txt
+          grep -q "^Hardware acceleration: NO - software rendering" test-output/system-report.txt
+
       - name: Verify the export is reproducible (second export must be byte-identical)
         run: |
           mkdir -p /tmp/reexport
@@ -95,6 +128,21 @@ jobs:
           cmp build/linux/RBSB-Tower.pck /tmp/reexport/RBSB-Tower.pck
           cmp build/linux/RBSB-Tower.x86_64 /tmp/reexport/RBSB-Tower.x86_64
           echo "Export reproducible: pack and executable identical"
+
+      - name: SU1 update package end to end (ustar archive, test-key signing, strict staging; reproducible)
+        run: tools/tests/test_update_package.sh
+
+      - name: SU2b rename never copies across bind mounts (same device number, EXDEV)
+        run: tools/tests/test_rename_bind_mount.sh
+
+      - name: SU2b snapshot on a nearly full disk (real tmpfs ENOSPC)
+        run: tools/tests/test_snapshot_low_space.sh
+
+      - name: SU2b restore on a nearly full disk (real tmpfs ENOSPC, rollback)
+        run: tools/tests/test_restore_low_space.sh
+
+      - name: SU2b save readers agree with the real Load result (6526a9b --save-info, this build --check-save)
+        run: tools/tests/test_save_reader_agreement.sh
 
       - name: Package test candidates and checksums
         run: tools/package.sh
@@ -104,9 +152,64 @@ jobs:
           mkdir -p /tmp/candidate test-output/candidate-smoke
           tar -xzf dist/*-linux-x86_64.tar.gz -C /tmp/candidate
           cd /tmp/candidate/*/ && sha256sum -c SHA256SUMS.txt
+          HOME=/tmp/entry-home ./install-desktop-entry.sh && test -f /tmp/entry-home/.local/share/applications/rbsb-tower.desktop
+          HOME=/tmp/entry-home ./install-desktop-entry.sh --remove
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./RBSB-Tower.x86_64 --resolution 1280x720 \
             -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
           grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
+          # The test-profile launcher keeps all game data inside the package folder.
+          HOME=/tmp/profile-home timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./play-test-profile.sh --resolution 1280x720 \
+            -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke/profile" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/profile-log.txt"
+          grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/profile-log.txt"
+          test -d test-profile/RBSB-Tower/qa_runs
+          test ! -e /tmp/profile-home/.local/share/RBSB-Tower
+          grep -q "SIL Open Font License" THIRD-PARTY-NOTICES.txt && grep -q "Godot Engine contributors" THIRD-PARTY-NOTICES.txt
+          rm -rf test-profile
+          # Save protection as the owner would use it, on synthetic saves in a throwaway home.
+          mkdir -p /tmp/owner-home/.local/share/RBSB-Tower/saves
+          echo synthetic > /tmp/owner-home/.local/share/RBSB-Tower/saves/slot_1.rbsbsave
+          HOME=/tmp/owner-home ./backup-my-saves.sh
+          HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --yes
+          cmp /tmp/owner-home/.local/share/RBSB-Tower/saves/slot_1.rbsbsave test-profile/RBSB-Tower/saves/slot_1.rbsbsave
+          rm -rf test-profile
+          # The owner's case: the current tower is in an OLD build's test profile (a real v0.1.0
+          # save, described by this game), a stale one in the normal profile. Nothing is guessed.
+          OLD=/tmp/owner-home/Games/old-build
+          mkdir -p "$OLD/test-profile/RBSB-Tower/saves"
+          cp "$GITHUB_WORKSPACE/tests/fixtures/save_schema1_v0.1.0.json" "$OLD/test-profile/RBSB-Tower/saves/slot_1.rbsbsave"
+          HOME=/tmp/owner-home ./find-my-saves.sh | tee /tmp/find.txt
+          grep -q "slot_1.rbsbsave: OK - Day" /tmp/find.txt
+          grep -q "slot_1.rbsbsave: NOT READABLE" /tmp/find.txt
+          ! HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --yes
+          test ! -e test-profile/RBSB-Tower/saves
+          HOME=/tmp/owner-home ./backup-my-saves.sh --from "$OLD" | tee /tmp/backup.txt
+          grep -q "test profile of $OLD" /tmp/backup.txt
+          HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --from "$OLD" --yes
+          cmp "$OLD/test-profile/RBSB-Tower/saves/slot_1.rbsbsave" test-profile/RBSB-Tower/saves/slot_1.rbsbsave
+          rm -rf test-profile
+          python3 "$GITHUB_WORKSPACE/tools/asset_inventory_check.py" --root "$GITHUB_WORKSPACE" --package .
+
+      - name: SU1 primitives check (coreutils, util-linux, Godot crypto; test keys only)
+        run: |
+          sudo apt-get install -y -qq strace > /dev/null
+          tools/su1/primitives_check.sh "$GITHUB_WORKSPACE/test-output/su1-primitives.txt"; code=$?
+          cat "$GITHUB_WORKSPACE/test-output/su1-primitives.txt"
+          exit $code
+
+      - name: Packaged benchmark script against the real game (software rendering must be reported as FAIL)
+        run: |
+          sudo apt-get install -y -qq openbox > /dev/null
+          cd /tmp/candidate/*/
+          set +e
+          HOME=/tmp/bench-home RBSB_BENCH_SECS=3 RBSB_BENCH_OUT="$GITHUB_WORKSPACE/test-output/bench-script" \
+            timeout 600 xvfb-run -a -s "-screen 0 2560x1600x24" sh -c 'openbox >/dev/null 2>&1 & sleep 1; ./bench-this-pc.sh'
+          code=$?
+          set -e
+          cat "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          test "$code" -eq 1
+          grep -q "default-gpu-uncapped\] FAIL - software renderer in use (llvmpipe" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          grep -q "mode=fullscreen" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          grep -q "^OVERALL: INCOMPLETE" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
 
       - name: Upload test results
         if: always()

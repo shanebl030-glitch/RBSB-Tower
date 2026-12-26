@@ -5,13 +5,24 @@ extends Node2D
 var type_id: String = ""
 var size: Vector2 = Vector2.ZERO
 var visual_seed: int = 0
+## The lowest floor the structure spans (a lift shaft's floor numbers start there).
+var floor_index: int = 0
+## RoomArt.JOIN_* flags (lobby sections of one connected lobby); see set_joins.
+var joins: int = 0
+## U3: the shared-lobby drawing (shaft spans, real entrance), or null for the classic one.
+var layout: RoomArt.LobbyLayout = null
+## U4b: the re-laid furniture of a room crossed by lift shafts, or null for the classic drawing.
+var room_layout: RoomLayout = null
+## P3.2: the lighting this room is drawn with (null until the first refresh).
+var light: RoomLighting.LightState = null
 var _anim: RoomAnimLayer
 
 
-func setup(p_type_id: String, bay: int, floor_index: int, width: int, p_seed: int) -> void:
+func setup(p_type_id: String, bay: int, p_floor_index: int, width: int, p_seed: int, height: int = 1) -> void:
 	type_id = p_type_id
+	floor_index = p_floor_index
 	visual_seed = p_seed
-	var r := WorldGrid.room_rect(bay, floor_index, width)
+	var r := WorldGrid.room_rect(bay, p_floor_index, width, height)
 	position = r.position
 	size = r.size
 	_anim = RoomAnimLayer.new()
@@ -27,9 +38,42 @@ func _draw() -> void:
 	# The static interior is recorded once into a single mesh: one draw call per room.
 	if _mesh == null:
 		var rec := ArtMesh.new()
-		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed))
+		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed), joins, layout, room_layout, floor_index)
 		_mesh = rec.build()
 	draw_mesh(_mesh, null)
+
+
+## Redraws the interior when the section's neighbours in its connected lobby change.
+func set_joins(flags: int) -> void:
+	if flags == joins:
+		return
+	joins = flags
+	_mesh = null
+	queue_redraw()
+	if _anim != null:
+		_anim.queue_redraw()
+
+
+## Redraws the interior when a shaft in the section's connected lobby changes (U3).
+func set_layout(l: RoomArt.LobbyLayout) -> void:
+	if (l == null and layout == null) or (l != null and l.equals(layout)):
+		return
+	layout = l
+	_mesh = null
+	queue_redraw()
+	if _anim != null:
+		_anim.queue_redraw()
+
+
+## Redraws the interior when the shafts crossing the room change (U4b).
+func set_room_layout(l: RoomLayout) -> void:
+	if (l == null and room_layout == null) or (l != null and l.equals(room_layout)):
+		return
+	room_layout = l
+	_mesh = null
+	queue_redraw()
+	if _anim != null:
+		_anim.queue_redraw()
 
 
 func world_rect() -> Rect2:
@@ -63,7 +107,8 @@ class RoomAnimLayer extends Node2D:
 		# instead of one per shape.
 		var t := Time.get_ticks_msec() / 1000.0
 		var rec := ArtMesh.new()
-		RoomArt.draw_animated(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t)
+		RoomArt.draw_animated(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t, owner_visual.joins, owner_visual.layout,
+				owner_visual.light, owner_visual.room_layout)
 		_mesh = rec.build()
 		draw_mesh(_mesh, null)
 

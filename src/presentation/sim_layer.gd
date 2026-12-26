@@ -1,0 +1,978 @@
+## Draws the people and lift simulation (TowerSim) on top of the rooms: lift cars at their
+## simulated positions with their doors, passengers, ropes and counterweights; lit floor
+## indicators and call lamps; people walking, climbing stairs and queueing at lift doors.
+## Everything comes from the simulation state; this layer never changes it. Motion between
+## ticks is smoothed with `alpha` (the fraction of the next tick already elapsed), only where
+## the next tick's movement is certain, so nothing is ever drawn somewhere the simulation
+## will not be.
+class_name SimLayer
+extends Node2D
+
+## Below this on-screen scale (window pixels per world pixel: camera zoom times the window's
+## stretch) people are drawn as simple shapes; below FAR_ZOOM not at all.
+const DETAIL_ZOOM := 0.55
+const FAR_ZOOM := 0.22
+## Spacing and start offset of the queue beside the lift doors (world pixels).
+const QUEUE_GAP := 11.0
+const QUEUE_START := 34.0
+
+var state: TowerState
+var sim: TowerSim
+var camera: Camera2D
+## Fraction (0..1) of the next tick already elapsed in real time (from SimClock.ticks_for).
+var alpha: float = 0.0
+
+var _mesh: ArrayMesh
+var _looks: Dictionary[int, PeopleArt.Look] = {}
+## Diagnostics for tests: what the last frame drew.
+var drawn_people: int = 0
+var drawn_cars: int = 0
+var drawn_vacant: int = 0
+## P2: riders drawn inside cars (close and medium zoom), the sum of the "×N" badges (far zoom),
+## and every person id drawn this frame by any painter (each person must appear at most once).
+var drawn_riders: int = 0
+var badge_total: int = 0
+## P3.1: the sum of the "N inside" room badges drawn (far zoom), and how many people were drawn
+## in their rooms (closer zoom).
+var inside_badge_total: int = 0
+var drawn_in_rooms: int = 0
+## U4b: landing passage plates drawn this frame (one per landing in view).
+var drawn_passages: int = 0
+## RL1: people drawn lying asleep and seated typing in the last frame (tests and QA).
+var drawn_lying: int = 0
+var drawn_typing: int = 0
+## RL1: a presentation clock for small in-place motion (typing): advances only while the game
+## clock does, so the picture stands still when paused.
+var anim_time: float = 0.0
+var _anim_key: float = -1.0
+## Tests: called on every in-room evaluation (LOD check). Never set in the game.
+var room_view_probe: Callable = Callable()
+var drawn_ids: Array[int] = []
+## Diagnostic overlay (QA/review aid, never on by default): per car id, floor, direction, doors,
+## aboard/capacity, getting off and waiting; per person (close zoom) a small id > destination tag.
+var diagnostics: bool = false
+var _tags: Array = [] # [world position, text] gathered while painting, drawn as text after the mesh
+
+## Vacant units are dimmed so the player can see at a glance what is not yet let (a plain
+## indicator, not final art).
+const VACANT_TINT := Color(0.02, 0.03, 0.05, 0.5)
+const VACANT_SIGN := Color(0.95, 0.71, 0.27, 0.9)
+
+
+func _process(delta: float) -> void:
+	if state != null:
+		if sim != null:
+			var key := float(sim.now()) + alpha
+			if key != _anim_key:
+				anim_time += delta
+				_anim_key = key
+		queue_redraw()
+
+
+func _draw() -> void:
+	drawn_people = 0
+	drawn_cars = 0
+	drawn_vacant = 0
+	drawn_riders = 0
+	badge_total = 0
+	inside_badge_total = 0
+	drawn_in_rooms = 0
+	drawn_passages = 0
+	drawn_lying = 0
+	drawn_typing = 0
+	drawn_ids.clear()
+	_tags.clear()
+	if state == null:
+		return
+	var zoom := screen_scale()
+	var view := _view_rect().grow(80.0)
+	var rec := ArtMesh.new()
+	if sim != null:
+		_paint_vacancy(rec, view)
+	_paint_lifts(rec, view, zoom >= DETAIL_ZOOM, zoom >= FAR_ZOOM, zoom)
+	_paint_passages(rec, view)
+	if sim != null and zoom >= FAR_ZOOM:
+		_paint_people(rec, view, zoom >= DETAIL_ZOOM)
+		_paint_queue_counts(rec, view, zoom)
+	if sim != null and zoom < DETAIL_ZOOM:
+		_paint_inside_badges(rec, view, zoom)
+	_mesh = rec.build()
+	draw_mesh(_mesh, null)
+	if diagnostics:
+		_draw_diagnostics(zoom)
+
+
+## Window pixels per world pixel (camera zoom times the stretch to the window size).
+func screen_scale() -> float:
+	var zoom := camera.zoom.x if camera != null else 1.0
+	return zoom * get_viewport().get_final_transform().get_scale().x
+
+
+func _view_rect() -> Rect2:
+	if camera == null:
+		return Rect2(-1e6, -1e6, 2e6, 2e6)
+	var size := get_viewport_rect().size / camera.zoom.x
+	return Rect2(camera.get_screen_center_position() - size * 0.5, size)
+
+
+func look(p: Person) -> PeopleArt.Look:
+	var l: PeopleArt.Look = _looks.get(p.id)
+	if l == null:
+		if _looks.size() > 4096 and sim != null and _looks.size() > sim.people.size() * 2:
+			_looks.clear()
+		l = PeopleArt.look_for(p.id, p.kind)
+		_looks[p.id] = l
+	return l
+
+
+# --- occupancy --------------------------------------------------------------------------------
+
+func _paint_vacancy(ci: ArtMesh, view: Rect2) -> void:
+	for rid: int in sim.tenancy:
+		if sim.is_let(rid):
+			continue
+		var r := state.get_room(rid)
+		if r == null:
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width).grow_side(SIDE_BOTTOM, -WorldGrid.SLAB)
+		if not rect.intersects(view):
+			continue
+		drawn_vacant += 1
+		ci.draw_rect(rect, VACANT_TINT)
+		# A small hanging sign in the middle of the unit.
+		var c := Vector2(rect.get_center().x, rect.position.y + 30.0)
+		ci.draw_line(c + Vector2(-8, -12), c + Vector2(0, -20), VACANT_SIGN, 1.5)
+		ci.draw_line(c + Vector2(8, -12), c + Vector2(0, -20), VACANT_SIGN, 1.5)
+		ci.draw_rect(Rect2(c + Vector2(-16, -12), Vector2(32, 14)), VACANT_SIGN)
+		ci.draw_rect(Rect2(c + Vector2(-11, -7), Vector2(22, 4)), Color(0.1, 0.08, 0.05, 0.9))
+
+
+# --- lifts ------------------------------------------------------------------------------------
+
+## Car position in floors (fractional while moving) and door opening 0..1, smoothed by alpha.
+func car_view(car: LiftCar) -> Vector2:
+	var pos := float(car.pos)
+	if car.door == LiftCar.Door.CLOSED:
+		if not car.at_floor():
+			pos += car.dir * alpha # between floors the car always moves on next tick
+		else:
+			# At a floor it moves on only if it neither stops nor waits: ask the car's own plan,
+			# so a car passing a floor does not pause a tick and then jump.
+			var plan := car.plan_step(sim.people)
+			if plan.x == LiftCar.PLAN_MOVE:
+				pos += plan.y * alpha
+	var open := 0.0
+	match car.door:
+		LiftCar.Door.OPENING:
+			open = 1.0 - clampf((car.timer - alpha) / LiftCar.DOOR_TICKS, 0.0, 1.0)
+		LiftCar.Door.OPEN:
+			open = 1.0
+		LiftCar.Door.CLOSING:
+			open = clampf((car.timer - alpha) / LiftCar.DOOR_TICKS, 0.0, 1.0)
+	return Vector2(car.bottom + pos / car.steps_per_floor, open)
+
+
+func _paint_lifts(rec: ArtMesh, view: Rect2, detail: bool, people_shown: bool, zoom: float) -> void:
+	for r: RoomInstance in state.rooms():
+		var t := state.rules.get_type(r.type_id)
+		if t == null or not t.is_lift():
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+		if not view.intersects(rect):
+			continue
+		var car: LiftCar = sim.cars.get(r.id) if sim != null else null
+		var floor_pos := float(r.floor_index)
+		var open := 0.0
+		var dir := 0
+		var riders: Array = []
+		var aboard := 0
+		var calls: Dictionary[int, Vector2i] = {} # floor -> (up, down)
+		if car != null and car.bottom == r.floor_index and car.top == r.top_floor():
+			var v := car_view(car)
+			floor_pos = v.x
+			open = v.y
+			dir = car.dir
+			aboard = car.passengers.size()
+			if people_shown:
+				# Car painter: every rider in their slot, except one still crossing the doors
+				# (drawn by the crossing painter until their transfer ends).
+				for i in car.slots.size():
+					var pid := car.slots[i]
+					if pid == 0 or (pid == car.crossing and car.step > 0):
+						continue
+					var p: Person = sim.people.get(pid)
+					if p != null:
+						riders.append([i, look(p)])
+						drawn_ids.append(pid)
+						if diagnostics and detail:
+							var foot := TransportArt.rider_slot_foot(TransportArt.car_rect(rect.size, float(r.top_floor()) - floor_pos), i)
+							_tags.append([rect.position + Vector2(foot.x, foot.y - 26.0), _tag(p)])
+			for f: int in car.waiting:
+				var c := Vector2i.ZERO
+				for pid: int in car.waiting[f]:
+					var p: Person = sim.people.get(pid)
+					if p != null:
+						if p.lift_direction() > 0:
+							c.x = 1
+						elif p.lift_direction() < 0:
+							c.y = 1
+				calls[f] = c
+		var local := _LocalCanvas.new(rec, rect.position)
+		var car_k := float(r.top_floor()) - floor_pos
+		drawn_riders += TransportArt.draw_car_dynamic(local, rect.size, car_k, open, riders, detail)
+		drawn_cars += 1
+		# The count shows whenever riders are too small to count by eye: simple shapes (below
+		# DETAIL_ZOOM, reachable at the camera's minimum zoom) or not drawn at all (FAR_ZOOM).
+		if not detail and aboard > 0:
+			_paint_badge(rec, rect.position + TransportArt.car_rect(rect.size, car_k).get_center(), aboard, zoom)
+		if detail:
+			TransportArt.draw_car_indicator(local, TransportArt.car_rect(rect.size, car_k), Floors.label(roundi(floor_pos)), dir)
+			for f in range(r.floor_index, r.top_floor() + 1):
+				var c: Vector2i = calls.get(f, Vector2i.ZERO)
+				if c != Vector2i.ZERO:
+					TransportArt.draw_call_lamps(local, rect.size, r.top_floor() - f, c.x == 1, c.y == 1)
+		if diagnostics and car != null:
+			var cr := TransportArt.car_rect(rect.size, car_k)
+			_tags.append([rect.position + Vector2(cr.position.x, cr.position.y - 12.0), _car_tag(car)])
+
+
+## U4 §7: the foreground passage. At every landing a slim floor plate spans the shaft's full width
+## at floor level, drawn in front of the car (which sinks behind it between floors) and behind
+## the people, so anyone walking along the floor crosses the core in front of it on the plate.
+func passage_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for r: RoomInstance in state.rooms():
+		var t := state.rules.get_type(r.type_id)
+		if t == null or not t.is_lift():
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+		for k in r.height:
+			out.append(Rect2(rect.position.x, rect.position.y + (k + 1) * WorldGrid.FLOOR_H - WorldGrid.SLAB, rect.size.x, WorldGrid.SLAB))
+	return out
+
+
+func _paint_passages(rec: ArtMesh, view: Rect2) -> void:
+	for p: Rect2 in passage_rects():
+		if not view.intersects(p):
+			continue
+		Paint.vgrad(rec, p, Color("50565e"), Color("343a42"))
+		rec.draw_line(Vector2(p.position.x, p.position.y + 0.5), Vector2(p.end.x, p.position.y + 0.5), Color("8a929b"), 1.0)
+		# Nosing strips where the plate meets the room floor either side.
+		rec.draw_rect(Rect2(p.position.x, p.position.y, 3, p.size.y), Color("23282f"))
+		rec.draw_rect(Rect2(p.end.x - 3, p.position.y, 3, p.size.y), Color("23282f"))
+		drawn_passages += 1
+
+
+## Below DETAIL_ZOOM (riders are simple shapes, or not drawn below FAR_ZOOM): an exact "×N"
+## count on the car, sized to stay readable.
+func _paint_badge(rec: ArtMesh, centre: Vector2, n: int, zoom: float) -> void:
+	badge_total += n
+	_paint_count(rec, centre, n, zoom, true)
+
+
+## A readable count badge: "×N" with an amber border (riders in a car), or the bare number with a
+## teal border (people inside a room; a sign before the digits read as an extra "1" when small).
+## `plus`: "+N" with a grey-blue border (people waiting beyond a queue's cap, U4 §7).
+## Digit heights in screen pixels: ordinary count badges, and the larger "+N" queue overflow
+## count (James 8057139028: legible at mid zoom beside people and signs).
+const COUNT_DIGIT_PX := 11.0
+const OVERFLOW_DIGIT_PX := 15.0
+## A badge box is this many digit heights tall.
+const BOX_PER_DIGIT := 1.6
+
+
+## The world rect of a count badge centred on `centre` (drawn by _paint_count).
+static func count_box(centre: Vector2, n: int, zoom: float, cross_sign: bool, plus: bool = false) -> Rect2:
+	var h := (OVERFLOW_DIGIT_PX if plus else COUNT_DIGIT_PX) / maxf(zoom, 0.01)
+	var lead := h * 0.65 if cross_sign or plus else 0.0
+	var w := h * 0.5 + lead + SevenSeg.advance(h) * str(n).length() + h * 0.3
+	return Rect2(centre.x - w * 0.5, centre.y - h * BOX_PER_DIGIT * 0.5, w, h * BOX_PER_DIGIT)
+
+
+func _paint_count(rec: ArtMesh, centre: Vector2, n: int, zoom: float, cross_sign: bool, plus: bool = false) -> void:
+	var box := count_box(centre, n, zoom, cross_sign, plus)
+	var h := box.size.y / BOX_PER_DIGIT
+	var text := str(n)
+	var lead := h * 0.65 if cross_sign or plus else 0.0
+	rec.draw_rect(box, Color(0.06, 0.08, 0.11, 0.95 if plus else 0.92))
+	var edge := Color(1.0, 0.78, 0.35, 0.95) if cross_sign else (Color(1.0, 0.72, 0.3, 1.0) if plus else Color(0.35, 0.85, 0.8, 0.95))
+	rec.draw_rect(box, edge, false, h * (0.12 if plus else 0.08))
+	var x0 := box.position.x + h * 0.25
+	var y0 := centre.y - h * 0.25
+	var ink := Color(1.0, 0.85, 0.5) if cross_sign else (Color(1.0, 0.93, 0.78) if plus else Color(0.75, 0.97, 0.93))
+	if plus:
+		rec.draw_line(Vector2(x0, y0 + h * 0.25), Vector2(x0 + h * 0.45, y0 + h * 0.25), ink, h * 0.12)
+		rec.draw_line(Vector2(x0 + h * 0.225, y0), Vector2(x0 + h * 0.225, y0 + h * 0.5), ink, h * 0.12)
+	elif cross_sign:
+		rec.draw_line(Vector2(x0, y0), Vector2(x0 + h * 0.45, y0 + h * 0.5), ink, h * 0.12)
+		rec.draw_line(Vector2(x0 + h * 0.45, y0), Vector2(x0, y0 + h * 0.5), ink, h * 0.12)
+	SevenSeg.draw_text(rec, text, Vector2(x0 + lead, centre.y - h * 0.5), h, ink)
+
+
+func _tag(p: Person) -> String:
+	var leg := p.current_leg()
+	return "%d>%s" % [p.id, Floors.label(leg.to_floor) if leg != null else "-"]
+
+
+func _car_tag(car: LiftCar) -> String:
+	var f := car.floor_index()
+	var off := 0
+	for pid: int in car.passengers:
+		if car.people_dest_cache.get(pid, LiftCar.NO_FLOOR) == f:
+			off += 1
+	var waits: Array[String] = []
+	var floors: Array[int] = []
+	floors.assign(car.waiting.keys())
+	floors.sort()
+	for wf: int in floors:
+		waits.append("%s:%d" % [Floors.label(wf), car.waiting[wf].size()])
+	return "car %d %s %s %s  %d/%d  off %d  wait %d  [%s]" % [car.lift_id, Floors.label(f),
+		["v", "-", "^"][car.dir + 1], LiftCar.Door.keys()[car.door], car.passengers.size(), car.capacity,
+		off, car.waiting.get(f, []).size(), " ".join(waits)]
+
+
+func _draw_diagnostics(zoom: float) -> void:
+	var font := ThemeDB.fallback_font
+	var size := maxi(8, roundi(11.0 / maxf(zoom, 0.01)))
+	var tl := _view_rect().position + Vector2(12, 64) / maxf(zoom, 0.01) # below the HUD's top bar
+	draw_string(font, tl + Vector2(0, size), "DIAGNOSTICS (QA overlay, not a game feature): F3 to hide",
+		HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(1.0, 0.45, 0.35))
+	# Tags of people standing close together are stacked upwards instead of printed on top of
+	# each other.
+	var line := float(size) * 1.05
+	var placed: Array[Rect2] = []
+	for tg: Array in _tags:
+		var pos: Vector2 = tg[0]
+		var box := Rect2(pos - Vector2(0, line), Vector2(font.get_string_size(tg[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, line))
+		var tries := 0
+		while tries < 8 and placed.any(func(o: Rect2) -> bool: return o.intersects(box)):
+			box.position.y -= line
+			tries += 1
+		placed.append(box)
+		pos = box.position + Vector2(0, line)
+		draw_string(font, pos + Vector2(1, 1), tg[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.8))
+		draw_string(font, pos, tg[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(1.0, 0.95, 0.6))
+
+
+# --- people -----------------------------------------------------------------------------------
+
+## Height of the walkable floor surface of a storey (world y).
+static func floor_surface_y(floor_index: int) -> float:
+	return -floor_index * WorldGrid.FLOOR_H - WorldGrid.SLAB
+
+
+static func x_to_world(x_units: float) -> float:
+	return x_units * WorldGrid.BAY_W / TransportNetwork.X_UNITS_PER_BAY
+
+
+## Where a travelling person is drawn: Vector3(world x, world y of the feet, facing), or null
+## for people not visible in the corridors (in their room, away, or inside a lift car).
+func person_view(p: Person, queue_slot: int = 0) -> Variant:
+	var leg := p.current_leg()
+	match p.state:
+		Person.State.WALKING:
+			if leg == null:
+				return null
+			var dx := leg.x - p.x
+			var step := clampf(dx, -TransportNetwork.WALK_UNITS_PER_TICK, TransportNetwork.WALK_UNITS_PER_TICK)
+			var x := float(p.x) + step * alpha
+			var wx := x_to_world(x)
+			var next := p.leg_index + 1
+			if next < p.legs.size() and p.legs[next].kind == TransportNetwork.LegKind.LIFT and dx != 0:
+				wx = _lift_approach(wx, x_to_world(leg.x), queue_side(signi(p.legs[next].to_floor - p.legs[next].floor)))
+			return Vector3(wx, floor_surface_y(p.floor), 1.0 if dx >= 0 else -1.0)
+		Person.State.ON_STAIRS:
+			if leg == null:
+				return null
+			var k := 1.0 - clampf((p.timer - alpha) / TransportNetwork.STAIR_TICKS_PER_FLOOR, 0.0, 1.0)
+			var wx := x_to_world(lerpf(p.x, leg.x, k))
+			var lo := mini(p.floor, leg.to_floor)
+			# Feet on the flight: TransportArt draws it rising from x0 (left, lower floor) to x1
+			# (right, upper floor) across the stairwell.
+			var flight := TransportArt.stairs_flight_x(state.get_room(leg.link_id))
+			var up := clampf(inverse_lerp(flight.x, flight.y, wx), 0.0, 1.0) if flight.y > flight.x else k
+			var y := lerpf(floor_surface_y(lo), floor_surface_y(lo + 1), up)
+			return Vector3(wx, y, 1.0 if leg.x >= p.x else -1.0)
+		Person.State.WAITING:
+			# Their place in the queue (see queue_places), on the side for their direction.
+			return _queue_view(p, float(queue_slot))
+	return null
+
+
+## How far out from the lift centre the easing towards the doors starts (three queue places).
+const APPROACH_PX := 3.0 * QUEUE_START
+
+
+## Someone walking to a lift (the simulation ends their walk at the lift centre) is drawn arriving
+## at the door edge on their own queue side instead (review 7980106966): over the last
+## APPROACH_PX their drawn position is mapped linearly onto the door edge, crossing in front of
+## the doors if they come from the other side. Continuous, and exact further out.
+static func _lift_approach(wx: float, lift_wx: float, side: float) -> float:
+	var u := wx - lift_wx
+	if absf(u) >= APPROACH_PX:
+		return wx
+	var a := signf(u) if u != 0.0 else side
+	var target := side * QUEUE_START
+	return lift_wx + a * APPROACH_PX + (u - a * APPROACH_PX) * (1.0 - target / (a * APPROACH_PX))
+
+
+## People going up queue left of the doors, people going down right of them (P2 review
+## 7980106966: a stable side per person, so nobody swaps sides when the queue moves on).
+static func queue_side(direction: int) -> float:
+	return -1.0 if direction >= 0 else 1.0
+
+
+## World pixels a person walks per tick.
+const WALK_PX_PER_TICK := WorldGrid.BAY_W * TransportNetwork.WALK_UNITS_PER_TICK / TransportNetwork.X_UNITS_PER_BAY
+
+
+## Transfer progress 0..1 of a car's current crossing (frozen while paused).
+func crossing_progress(car: LiftCar) -> float:
+	return clampf((LiftCar.TRANSFER_TICKS - car.step + alpha) / LiftCar.TRANSFER_TICKS, 0.0, 1.0)
+
+
+## Continuous queue places (review 7980106966, finding 3), person id -> place (a float, 0 = the
+## front of their side). Each direction keeps its own line in queue order; while a boarder is
+## crossing, the people behind them on that side move up one place over the transfer instead of
+## jumping. Only queues of cars that match their shaft (not mid-edit).
+func queue_places() -> Dictionary:
+	var out: Dictionary = {}
+	var caps: Dictionary[Vector3i, int] = {}
+	_cap_of.clear()
+	_queue_of.clear()
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		var r := state.get_room(lid)
+		if r == null or car.bottom != r.floor_index or car.top != r.top_floor():
+			continue
+		var shuffling := 0 # direction of a boarder crossing now (their side moves up), else 0
+		if car.step > 0 and car.crossing > 0 and car.passengers.has(car.crossing):
+			var b: Person = sim.people.get(car.crossing)
+			if b != null:
+				shuffling = 1 if car.stop_dir >= 0 else -1
+		var k := crossing_progress(car)
+		for f: int in car.waiting:
+			var n_up := 0
+			var n_down := 0
+			for pid: int in car.waiting[f]:
+				var p: Person = sim.people.get(pid)
+				if p == null:
+					continue
+				var d := p.lift_direction()
+				var i := n_up if d >= 0 else n_down
+				if d >= 0:
+					n_up += 1
+				else:
+					n_down += 1
+				var place := float(i)
+				if shuffling != 0 and f == car.floor_index() and (d >= 0) == (shuffling > 0):
+					place += 1.0 - k
+				out[pid] = place
+				var side := queue_side(d)
+				var key := Vector3i(lid, f, int(side))
+				if not caps.has(key):
+					caps[key] = queue_cap(r, f, side)
+				_cap_of[pid] = caps[key]
+				_queue_of[pid] = key
+	return out
+
+
+## Kept clear between the last queue place and the cap's limit (half a figure).
+const QUEUE_EDGE_MARGIN := 4.0
+## Each waiting person's cap and queue (lift id, floor, side), from the last queue_places().
+var _cap_of: Dictionary[int, int] = {}
+var _queue_of: Dictionary[int, Vector3i] = {}
+var _last_places: Dictionary = {}
+
+
+## U4 §7: how many places the queue on `side` (-1: left, people going up; 1: right, going down)
+## of lift `r` on floor `f` may draw: up to half the way to the nearest other core serving that
+## floor on that side, and no further than what is built on the floor. Places start QUEUE_START
+## from the lift centre, QUEUE_GAP apart.
+func queue_cap(r: RoomInstance, f: int, side: float) -> int:
+	var cx := x_to_world(TransportNetwork.lift_x(r))
+	var limit := INF
+	for o: RoomInstance in state.rooms():
+		if o.id == r.id or o.floor_index > f or o.top_floor() < f:
+			continue
+		var t := state.rules.get_type(o.type_id)
+		if t == null or not t.is_lift():
+			continue
+		var d := (x_to_world(TransportNetwork.lift_x(o)) - cx) * side
+		if d > 0.0:
+			limit = minf(limit, d * 0.5)
+	var b := r.bay if side < 0.0 else r.end_bay() - 1
+	var step := -1 if side < 0.0 else 1
+	while true:
+		var nb := b + step
+		if nb < 0 or nb >= state.rules.plot_width or (state.base_at(nb, f) == null and state.shaft_at(nb, f) == null):
+			break
+		b = nb
+	var edge := float(b if side < 0.0 else b + 1) * WorldGrid.BAY_W
+	limit = minf(limit, absf(edge - cx))
+	return maxi(0, floori((limit - QUEUE_EDGE_MARGIN - QUEUE_START) / QUEUE_GAP) + 1)
+
+
+## People beyond their queue's cap, counted per queue: Vector3i(lift id, floor, side) -> N. Each
+## is shown as "+N" at the end of that line.
+func queue_overflow() -> Dictionary:
+	return _overflow_of(queue_places())
+
+
+func _overflow_of(places: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for pid: int in places:
+		if (places[pid] as float) >= _cap_of.get(pid, 1 << 30):
+			var key: Vector3i = _queue_of[pid]
+			out[key] = int(out.get(key, 0)) + 1
+	return out
+
+
+## Painters (P2-DESIGN 7.2), exactly one per person: queue (back lane, drawn first), crossing
+## (a boarder between the queue and their car slot), walkers and climbers (front lane). Riders
+## are drawn by the car painter; people in rooms or away are not drawn.
+func _paint_people(rec: ArtMesh, view: Rect2, detail: bool) -> void:
+	for e: Array in _layout_entries(view):
+		var p: Person = sim.people[e[0]]
+		var sit: float = e[5] if e.size() > 5 else 0.0
+		var seat_h: float = e[6] if e.size() > 6 else 0.0
+		var lying: Variant = e[7] if e.size() > 7 else null
+		var typing: bool = e[8] if e.size() > 8 else false
+		if _paint_one(rec, view, p, e[1], e[2], e[3], detail, e[4], sit, seat_h, lying, typing) and p.state == Person.State.IN_ROOM:
+			drawn_in_rooms += 1
+
+
+## "+N" over the end of every capped queue: the people waiting there who are not drawn (U4 §7).
+var overflow_total: int = 0
+
+
+func _paint_queue_counts(rec: ArtMesh, view: Rect2, zoom: float) -> void:
+	overflow_total = 0
+	var over := _overflow_of(_last_places) # the places the people painter just used
+	for key: Vector3i in over:
+		var r := state.get_room(key.x)
+		if r == null:
+			continue
+		var cap: int = queue_cap(r, key.y, float(key.z))
+		var off := QUEUE_START + maxf(cap - 1, 0) * QUEUE_GAP
+		var at := Vector2(x_to_world(TransportNetwork.lift_x(r)) + key.z * off, floor_surface_y(key.y) - 52.0) # clears the tallest head
+		if not view.has_point(at):
+			continue
+		overflow_total += int(over[key])
+		_paint_count(rec, at, int(over[key]), zoom, false, true)
+
+
+## Below DETAIL_ZOOM (figures are simple shapes, or not drawn): an exact "N inside" count on every
+## room with anyone in it (the P2 car badge rule), the
+## same number as the inspector's "Inside now" (TowerSim.inside_count).
+func _paint_inside_badges(rec: ArtMesh, view: Rect2, zoom: float) -> void:
+	var holders := sim.spot_holders()
+	for rid: int in holders:
+		var n := (holders[rid] as Dictionary).size()
+		var r := state.get_room(rid)
+		if r == null or n <= 0:
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
+		if not rect.intersects(view):
+			continue
+		inside_badge_total += n
+		_paint_count(rec, rect.get_center() + Vector2(0, WorldGrid.FLOOR_H * 0.12), n, zoom, false)
+
+
+# --- in rooms (P3.1) --------------------------------------------------------------------------
+
+## Seconds (ticks) to sit down or stand up once at the spot.
+const SIT_TICKS := 1.0
+
+
+## Where someone in their room is drawn: [feet, facing, moving, shade, sit, seat height, lying,
+## typing], or null. `lying` is null or [head (world), length, cover colour] once they lie down;
+## `typing` is true while seated at work.
+## P3.1: they walk between the room's door point (where trips start and end) and their place,
+## timed from `room_since` (coming in) and `next_tick` (setting off), so arriving and leaving are
+## continuous with walking in the corridor; `room_since` -1 means already in place.
+## RL1: in a flat or office their place follows RoomActivity; when one activity ends they stand
+## up, walk to the next place (starting exactly at the activity's start) and settle there, so the
+## picture is continuous at any speed and the same after reloading.
+func room_view(p: Person) -> Variant:
+	if p.state != Person.State.IN_ROOM or p.spot < 0:
+		return null
+	if room_view_probe.is_valid():
+		room_view_probe.call()
+	var room := state.get_room(p.room_id)
+	if room == null:
+		return null
+	var seg: RoomActivity.Segment = _segment_at(p, sim.now(), room) if _has_activity(p, room) else null
+	var act := seg.act if seg != null else -1
+	var place := _place_world(p.room_id, act, p.spot)
+	if place.is_empty():
+		return null
+	var now := float(sim.now()) + alpha
+	var door := Vector2(x_to_world(p.x), floor_surface_y(p.floor))
+	var target: Vector2 = place[0]
+	# Where the walk to this place starts, and when.
+	var origin := door
+	var origin_shade := 1.0
+	var t0 := -INF if p.room_since < 0 else float(p.room_since)
+	# Once the walk from the previous place is surely over (longer ago than crossing the room and
+	# sitting or lying down), where it began no longer changes anything drawn: skip looking it up.
+	var walked := seg != null and now - float(seg.start) > float(room.width * WorldGrid.BAY_W) / WALK_PX_PER_TICK + SIT_TICKS + LIE_TICKS + 4.0
+	if walked and (p.room_since < 0 or p.room_since <= seg.start):
+		origin = target
+		origin_shade = float(place[3])
+		t0 = float(seg.start)
+	elif seg != null and (p.room_since < 0 or p.room_since <= seg.start):
+		var prev: RoomActivity.Segment = _segment_at(p, seg.start - 1, room)
+		var pp := _place_world(p.room_id, prev.act if prev != null else act, p.spot)
+		if not pp.is_empty():
+			origin = pp[0]
+			origin_shade = pp[3]
+			t0 = float(seg.start)
+			# Came in only just before this activity began: start from where they then were.
+			if p.room_since >= 0 and float(seg.start - p.room_since) < door.distance_to(origin) / WALK_PX_PER_TICK + 2.0:
+				origin = door.lerp(origin, clampf(float(seg.start - p.room_since) * WALK_PX_PER_TICK / maxf(door.distance_to(origin), 0.001), 0.0, 1.0))
+				origin_shade = lerpf(1.0, origin_shade, 0.5)
+	var full := origin.distance_to(target)
+	var k_in := clampf((now - t0) * WALK_PX_PER_TICK / full, 0.0, 1.0) if full > 0.0 else 1.0
+	var at := origin.lerp(target, k_in)
+	var shade := lerpf(origin_shade, float(place[3]), k_in)
+	# Settled time: since arriving, until standing up for the next place or for leaving.
+	var rest := now - (t0 + full / WALK_PX_PER_TICK)
+	if seg != null and float(seg.stop) - now < SIT_TICKS + LIE_TICKS + 2.0:
+		var nxt: RoomActivity.Segment = _segment_at(p, seg.stop, room)
+		if nxt != null and nxt.act != act:
+			var np := _place_world(p.room_id, nxt.act, p.spot)
+			if np.is_empty() or (np[0] as Vector2) != target or int(np[4]) != int(place[4]):
+				rest = minf(rest, float(seg.stop) - now)
+	var until_out := INF if p.next_tick < 0 else float(p.next_tick) - now
+	if until_out < INF:
+		rest = minf(rest, until_out - door.distance_to(target) / WALK_PX_PER_TICK)
+	# Setting off: from where they are to the door.
+	var out_d := door.distance_to(at)
+	var k_out := clampf(until_out * WALK_PX_PER_TICK / out_d, 0.0, 1.0) if out_d > 0.0 and until_out < INF else 1.0
+	var foot := door.lerp(at, k_out)
+	shade = lerpf(1.0, shade, k_out)
+	var moving := k_in < 1.0 or k_out < 1.0
+	var facing: float = place[1]
+	if k_out < 1.0:
+		facing = 1.0 if door.x >= at.x else -1.0
+	elif k_in < 1.0 and full > 0.0:
+		facing = 1.0 if target.x >= origin.x else -1.0
+	var seat_h: float = place[2]
+	var sit := clampf(rest / SIT_TICKS, 0.0, 1.0) if seat_h > 0.0 and not moving else 0.0
+	var lying: Variant = null
+	if int(place[4]) == RoomActivity.POSE_LIE and not moving and rest >= SIT_TICKS + LIE_TICKS:
+		lying = [place[5], place[6], place[7]]
+	var typing := act == RoomActivity.DESK and sit >= 1.0
+	return [foot, facing, moving, shade, sit, seat_h, lying, typing]
+
+
+## Seconds to lie down once seated on the bed (and to sit up before getting up).
+const LIE_TICKS := 2.0
+
+
+## Whether RoomActivity schedules this person here (residents at home, staff at work).
+static func _has_activity(p: Person, r: RoomInstance) -> bool:
+	return (r.type_id == "apartment" and p.kind == Person.Kind.RESIDENT) or (r.type_id == "office" and p.kind == Person.Kind.WORKER)
+
+
+func _segment_at(p: Person, tick: int, r: RoomInstance = null) -> RoomActivity.Segment:
+	if r == null:
+		r = state.get_room(p.room_id)
+	if r == null:
+		return null
+	if r.type_id == "office":
+		return RoomActivity.worker(p.id, p.spot, tick)
+	return RoomActivity.resident(p.id, p.spot, tick, RoomActivity.is_studio(state, r))
+
+## Queue figures stand in a back lane: this much higher on screen and slightly shaded.
+const QUEUE_LANE_RISE := 2.0
+const QUEUE_SHADE := 0.86
+
+
+func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: float, moving: bool,
+		detail: bool, shade: float, sit: float = 0.0, seat_h: float = 0.0, lying: Variant = null, typing: bool = false) -> bool:
+	if not view.has_point(foot):
+		return false
+	if lying != null:
+		var lie: Array = lying
+		PeopleArt.draw_lying(rec, lie[0], lie[1], look(p), shade, detail, lie[2])
+		drawn_lying += 1
+	else:
+		var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
+		var type_phase := anim_time * 9.0 + float(p.id % 97) if typing else -1.0
+		PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h, type_phase)
+		if typing:
+			drawn_typing += 1
+	drawn_people += 1
+	drawn_ids.append(p.id)
+	if diagnostics and detail:
+		_tags.append([foot + Vector2(-8, -30), _tag(p)])
+	return true
+
+
+## Where a boarder crossing the doors is drawn: Vector3(world x, feet y, facing). They move from
+## the head of the queue (left of the doors) to their slot in the car over their transfer,
+## progress (TRANSFER_TICKS - step + alpha) / TRANSFER_TICKS (frozen while paused).
+func crossing_view(car: LiftCar, r: RoomInstance) -> Vector3:
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+	var k := crossing_progress(car)
+	var f := car.floor_index()
+	# They start exactly where they stood: the front place of their side (where a late arrival
+	# also reaches the doors).
+	var side := queue_side(car.stop_dir)
+	var start_x := x_to_world(TransportNetwork.lift_x(r)) + side * QUEUE_START
+	var start := Vector2(start_x, floor_surface_y(f) - QUEUE_LANE_RISE)
+	var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor() - f))
+	var slot := car.slots.find(car.crossing)
+	var sf := TransportArt.rider_slot_foot(car_rect, maxi(slot, 0))
+	var end := rect.position + Vector2(sf.x, sf.y)
+	var at := start.lerp(end, k)
+	return Vector3(at.x, at.y, 1.0 if end.x >= start.x else -1.0)
+
+
+## Where someone getting off is drawn while crossing: from their slot in the car (kept until the
+## transfer ends) to where they are walking, so they step out instead of appearing at the doors.
+func exit_view(car: LiftCar, r: RoomInstance, p: Person) -> Variant:
+	var walk: Variant = person_view(p)
+	if walk == null:
+		return null
+	var w: Vector3 = walk
+	var slot := car.slots.find(p.id)
+	if slot < 0:
+		return w # (older saves free the slot at once)
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+	var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor() - car.floor_index()))
+	var sf := TransportArt.rider_slot_foot(car_rect, slot)
+	var start := rect.position + Vector2(sf.x, sf.y)
+	var at := start.lerp(Vector2(w.x, w.y), crossing_progress(car))
+	return Vector3(at.x, at.y, w.z)
+
+
+## Every person drawn now and their feet in world space (person id -> Vector2): queue, crossing,
+## walkers and climbers, and riders in their slots. The painters draw exactly these; tests check
+## them (one entry per person, and continuity from frame to frame).
+func people_layout() -> Dictionary:
+	var out: Dictionary = {}
+	for e: Array in _layout_entries():
+		out[e[0]] = e[1]
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		var r := state.get_room(lid)
+		if r == null or car.bottom != r.floor_index or car.top != r.top_floor():
+			continue
+		var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+		var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor()) - car_view(car).x)
+		for i in car.slots.size():
+			var pid := car.slots[i]
+			if pid == 0 or (pid == car.crossing and car.step > 0) or not sim.people.has(pid):
+				continue
+			var f := TransportArt.rider_slot_foot(car_rect, i)
+			out[pid] = rect.position + Vector2(f.x, f.y)
+	return out
+
+
+## Room, queue, crossing and walker entries: [person id, feet, facing, moving, shade] (room
+## entries add sit and seat height), in draw order: people in rooms first (back row first), then
+## the queue lane, then people crossing doors and walking.
+func _layout_entries(view: Rect2 = Rect2()) -> Array:
+	var out: Array = []
+	var front: Array = []
+	for pid: int in _sorted_room_people(view):
+		var v: Variant = room_view(sim.people[pid])
+		if v == null:
+			continue
+		var rv: Array = v
+		var entry := [pid, rv[0], rv[1], rv[2], rv[3], rv[4], rv[5], rv[6], rv[7]]
+		if rv[3] < 1.0:
+			out.append(entry)
+		else:
+			front.append(entry)
+	out.append_array(front)
+	var places := queue_places()
+	_last_places = places
+	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		if car.step > 0 and car.crossing > 0 and not car.passengers.has(car.crossing):
+			exiting[car.crossing] = lid
+	var ids: Array[int] = []
+	ids.assign(sim.people.keys())
+	ids.sort() # stable draw order
+	# Queue: the back lane, slightly higher and shaded, so people walking out pass in front.
+	for pid: int in ids:
+		var p: Person = sim.people[pid]
+		if p.state != Person.State.WAITING:
+			continue
+		var place: float = places.get(pid, -1.0)
+		if place >= 0.0 and place >= _cap_of.get(pid, 1 << 30):
+			continue # beyond the cap: counted in the queue's "+N" (U4 §7)
+		var v: Variant = person_view(p, 0) if place < 0.0 else _queue_view(p, place)
+		if v != null:
+			var pv: Vector3 = v
+			var walking := absf(pv.z - queue_side(p.lift_direction())) < 0.01
+			out.append([pid, Vector2(pv.x, pv.y - QUEUE_LANE_RISE), pv.z, walking, QUEUE_SHADE])
+	# Boarders crossing the doors: from their place in the queue to their slot in the car.
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		if car.step <= 0 or not car.passengers.has(car.crossing):
+			continue
+		var p: Person = sim.people.get(car.crossing)
+		var r := state.get_room(lid)
+		if p == null or r == null or car.bottom != r.floor_index or car.top != r.top_floor():
+			continue
+		var v := crossing_view(car, r)
+		out.append([p.id, Vector2(v.x, v.y), v.z, true, 1.0])
+	# Walkers and climbers: the front lane (people just off a car step out of their slot).
+	for pid: int in ids:
+		var p: Person = sim.people[pid]
+		if not p.state in [Person.State.WALKING, Person.State.ON_STAIRS]:
+			continue
+		var v: Variant = null
+		if exiting.has(pid):
+			var lid: int = exiting[pid]
+			var r := state.get_room(lid)
+			var car := sim.cars[lid]
+			if r != null and car.bottom == r.floor_index and car.top == r.top_floor():
+				v = exit_view(car, r, p)
+		if v == null:
+			v = person_view(p)
+		if v == null:
+			continue
+		var pv: Vector3 = v
+		out.append([pid, Vector2(pv.x, pv.y), pv.z, true, 1.0])
+	return out
+
+
+## People in rooms, by id; with a view, only rooms that intersect it.
+func _sorted_room_people(view: Rect2 = Rect2()) -> Array[int]:
+	var ids: Array[int] = []
+	var holders := sim.spot_holders()
+	for rid: int in holders:
+		if view.has_area():
+			var r := state.get_room(rid)
+			if r == null or not WorldGrid.room_rect(r.bay, r.floor_index, r.width).intersects(view):
+				continue
+		for pid: int in (holders[rid] as Dictionary).values():
+			ids.append(pid)
+	ids.sort()
+	return ids
+
+
+## Spot positions in world space: [feet, facing, seat height, shade] (RoomArt.spot_place), cached
+## per room and spot; each entry remembers the room it was made for, so a room id reused after an
+## undo never serves a stale position.
+var _spot_cache: Dictionary = {}
+## Bumped whenever shafts change which rooms they cross (U4b), so cached spots are re-read.
+var _layout_rev: int = 0
+
+
+## The re-laid rooms changed (TowerView, after a shaft or room came or went).
+func layouts_changed() -> void:
+	_layout_rev += 1
+	queue_redraw()
+
+
+## RL1: where activity `act` (-1: the spot itself) of the person at `spot` is drawn, in world
+## space: RoomActivity.place with feet and head moved to the world; cached like _spot_world.
+var _place_cache: Dictionary = {}
+
+
+func _place_world(room_id: int, act: int, spot: int) -> Array:
+	var r := state.get_room(room_id)
+	if r == null:
+		return []
+	var key := Vector3i(room_id, spot, act)
+	var hit: Variant = _place_cache.get(key)
+	if hit != null:
+		var h := hit as Array
+		if h[4] == _layout_rev and h[1] == r.bay and h[2] == r.floor_index and h[3] == r.width and h[0] == r.type_id:
+			return h[5]
+	if _place_cache.size() > 32768:
+		_place_cache.clear()
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
+	var seed_value := TowerView.seed_for(r)
+	var lay := RoomLayout.for_room(state, r)
+	var pl: Array = RoomActivity.place(act, spot, r.type_id, rect.size, seed_value, lay) if act >= 0 \
+			else _with_pose(RoomArt.spot_place(r.type_id, rect.size, seed_value, spot, lay))
+	var cover := Color.TRANSPARENT
+	if int(pl[4]) == RoomActivity.POSE_LIE:
+		cover = RoomArt.apartment_duvet(seed_value, lay) if not bool(pl[7]) else _blanket(r.id, spot)
+	var out := [rect.position + (pl[0] as Vector2), pl[1], pl[2], pl[3], pl[4], rect.position + (pl[5] as Vector2), pl[6], cover]
+	_place_cache[key] = [r.type_id, r.bay, r.floor_index, r.width, _layout_rev, out]
+	return out
+
+
+static func _with_pose(sp: Array) -> Array:
+	return [sp[0], sp[1], sp[2], sp[3], RoomActivity.POSE_SIT if float(sp[2]) > 0.0 else RoomActivity.POSE_STAND, Vector2.ZERO, 0.0, false]
+
+
+## A sofa-bed sleeper's own blanket: a soft colour fixed per flat and place.
+static func _blanket(room_id: int, spot: int) -> Color:
+	const BLANKETS: Array[Color] = [Color("c9b6d8"), Color("b8cfc0"), Color("d8c3a5"), Color("aec4d9"), Color("d9b3ae")]
+	return BLANKETS[TowerSim.hash3(room_id, spot, 41) % BLANKETS.size()]
+
+
+func _spot_world(room_id: int, spot: int) -> Array:
+	var r := state.get_room(room_id)
+	if r == null:
+		return []
+	var key := Vector2i(room_id, spot)
+	var tag := [r.type_id, r.bay, r.floor_index, r.width, _layout_rev]
+	var hit: Variant = _spot_cache.get(key)
+	if hit != null and (hit as Array)[0] == tag:
+		return (hit as Array)[1]
+	if _spot_cache.size() > 16384:
+		_spot_cache.clear()
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
+	var place := RoomArt.spot_place(r.type_id, rect.size, TowerView.seed_for(r), spot, RoomLayout.for_room(state, r))
+	var out := [rect.position + (place[0] as Vector2), place[1], place[2], place[3]]
+	_spot_cache[key] = [tag, out]
+	return out
+
+
+## A waiting person at a continuous queue place (see queue_places), walking out from the doors
+## to it when they have just joined.
+func _queue_view(p: Person, place: float) -> Vector3:
+	var side := queue_side(p.lift_direction())
+	var off := QUEUE_START + place * QUEUE_GAP
+	# They arrive at the door edge (see _lift_approach) and walk out to their place.
+	var d := QUEUE_START + (sim.now() - p.wait_since + alpha) * WALK_PX_PER_TICK
+	return Vector3(x_to_world(p.x) + side * minf(d, off), floor_surface_y(p.floor), side if d < off else -side)
+
+
+## Forwards drawing calls with an offset, so artwork written in a structure's local
+## coordinates can be recorded straight into the layer's world-space mesh. (Filled polygons
+## arrive through Paint as add_triangles, like everything else in the game's artwork.)
+class _LocalCanvas:
+	var rec: ArtMesh
+	var o: Vector2
+
+	func _init(p_rec: ArtMesh, origin: Vector2) -> void:
+		rec = p_rec
+		o = origin
+
+	func draw_rect(r: Rect2, color: Color, filled: bool = true, width: float = -1.0, aa: bool = false) -> void:
+		rec.draw_rect(Rect2(r.position + o, r.size), color, filled, width, aa)
+
+	func draw_line(a: Vector2, b: Vector2, color: Color, width: float = -1.0, aa: bool = false) -> void:
+		rec.draw_line(a + o, b + o, color, width, aa)
+
+	func draw_circle(c: Vector2, radius: float, color: Color, filled: bool = true, width: float = -1.0, aa: bool = false) -> void:
+		rec.draw_circle(c + o, radius, color, filled, width, aa)
+
+	func draw_arc(c: Vector2, radius: float, a0: float, a1: float, n: int, color: Color, width: float = -1.0, aa: bool = false) -> void:
+		rec.draw_arc(c + o, radius, a0, a1, n, color, width, aa)
+
+	func add_triangles(indices: PackedInt32Array, pts: PackedVector2Array, colors: PackedColorArray) -> void:
+		rec.add_triangles(indices, _shift(pts), colors)
+
+	func draw_style_box(sb: StyleBox, r: Rect2) -> void:
+		rec.draw_style_box(sb, Rect2(r.position + o, r.size))
+
+	func _shift(pts: PackedVector2Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		out.resize(pts.size())
+		for i in pts.size():
+			out[i] = pts[i] + o
+		return out

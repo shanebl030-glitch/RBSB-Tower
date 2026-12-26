@@ -92,6 +92,55 @@ func _first_focusable(node: Node) -> Control:
 	return null
 
 
+func _enter_tree() -> void:
+	var vp := get_viewport()
+	if vp != null and not vp.gui_focus_changed.is_connected(_on_focus_changed):
+		vp.gui_focus_changed.connect(_on_focus_changed)
+
+
+func _exit_tree() -> void:
+	var vp := get_viewport()
+	if vp != null and vp.gui_focus_changed.is_connected(_on_focus_changed):
+		vp.gui_focus_changed.disconnect(_on_focus_changed)
+
+
+## Keyboard focus stays inside the top dialog: Tab past the last control wraps to the first,
+## Shift+Tab past the first wraps to the last (focus never reaches the menu or HUD underneath).
+var _last_focus: Control
+
+func _on_focus_changed(c: Control) -> void:
+	if c == null or not is_inside_tree() or is_queued_for_deletion() or not is_top():
+		return
+	if is_ancestor_of(c):
+		_last_focus = c
+		return
+	var items := _focusables(content, false)
+	if items.is_empty():
+		return
+	# Leaving from at or before the first control (e.g. the scroll area above it) means Shift+Tab:
+	# wrap to the last; otherwise Tab: wrap to the first. Done at once, so focus is never seen
+	# outside the dialog.
+	var order := _focusables(content, true)
+	var from := order.find(_last_focus) if _last_focus != null and is_instance_valid(_last_focus) else -1
+	var backwards := from != -1 and from <= order.find(items[0])
+	(items[items.size() - 1] if backwards else items[0]).grab_focus()
+
+
+## Focusable controls in tree order. Containers (a ScrollContainer takes focus for keyboard
+## scrolling) are listed only with `with_containers`: they are never wrap targets.
+func _focusables(node: Node, with_containers: bool) -> Array[Control]:
+	var out: Array[Control] = []
+	for c: Node in node.get_children():
+		var ctl := c as Control
+		if ctl == null or not ctl.visible:
+			continue
+		if ctl.focus_mode == Control.FOCUS_ALL and (with_containers or not ctl is Container) \
+				and not (ctl is BaseButton and (ctl as BaseButton).disabled):
+			out.append(ctl)
+		out.append_array(_focusables(ctl, with_containers))
+	return out
+
+
 func close() -> void:
 	if is_queued_for_deletion():
 		return

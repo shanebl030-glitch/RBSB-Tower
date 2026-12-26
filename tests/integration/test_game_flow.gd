@@ -92,6 +92,8 @@ func _start() -> void:
 	var b := _button("NewGameButton")
 	check(b != null, "main menu has New Game")
 	_press(b)
+	# Time stands still unless a test runs it, so construction checks compare like with like.
+	game.set_speed(SimClock.Speed.PAUSED)
 	await wait_frames(3)
 	# Frame the lower floors at 100% zoom so world clicks land on known cells.
 	game.camera.set_zoom_level(1.0)
@@ -427,8 +429,9 @@ func test_camera_zoom_and_reset() -> void:
 	for i in 40:
 		_wheel(tree.root.get_visible_rect().size * 0.5, true)
 	check_eq(game.camera.target_zoom(), CameraController.MAX_ZOOM, "zoom clamps at maximum")
+	# A corner of the tower view area (U1: wheel steps over the docked HUD no longer zoom).
 	for i in 80:
-		_wheel(Vector2(10, 10), false)
+		_wheel(game.hud.world_rect().position + Vector2(10, 10), false)
 	check_eq(game.camera.target_zoom(), CameraController.MIN_ZOOM, "zoom clamps at minimum")
 	await wait_frames(60)
 	check(game.camera.zoom.x >= CameraController.MIN_ZOOM - 0.001, "actual zoom within range")
@@ -464,4 +467,629 @@ func test_about_shows_credit_and_version() -> void:
 	var text := ""
 	for l: Node in game.find_child("AboutDialog", true, false).find_children("*", "Label", true, false):
 		text += (l as Label).text
-	check(text.contains("0.1.0"), "version shown")
+	check(text.contains(str(ProjectSettings.get_setting("application/config/version"))) and not str(ProjectSettings.get_setting("application/config/version")).is_empty(), "version shown")
+
+
+func test_engine_fullscreen_start_is_detected() -> void:
+	check(GameController.started_fullscreen(DisplayServer.WINDOW_MODE_FULLSCREEN), "fullscreen")
+	check(GameController.started_fullscreen(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN), "exclusive fullscreen")
+	check(not GameController.started_fullscreen(DisplayServer.WINDOW_MODE_WINDOWED), "windowed")
+	check(not GameController.started_fullscreen(DisplayServer.WINDOW_MODE_MAXIMIZED), "maximized")
+	check_eq(int(ProjectSettings.get_setting("display/window/size/mode", 0)), DisplayServer.WINDOW_MODE_WINDOWED,
+			"project starts windowed, so a fullscreen start can only come from the command line")
+
+
+# --- S2: stairs and lift shafts ----------------------------------------------------------------
+
+## Sends a mouse event through the Input singleton, as real hardware does (this also updates
+## Input.is_mouse_button_pressed, which the lift drag relies on to detect lost releases).
+func _hw_mouse(pos: Vector2, pressed: Variant = null) -> void:
+	var e: InputEventMouse
+	if pressed == null:
+		e = InputEventMouseMotion.new()
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			(e as InputEventMouseMotion).button_mask = MOUSE_BUTTON_MASK_LEFT
+	else:
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = pressed
+		if pressed:
+			b.button_mask = MOUSE_BUTTON_MASK_LEFT
+		e = b
+	e.position = pos
+	e.global_position = pos
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func test_build_stairs_and_drag_a_lift_shaft() -> void:
+	await _start()
+	_key(KEY_1)
+	_click(_cell_screen(23, 0)) # lobby, bays 20-25
+	_key(KEY_5)
+	check_eq(game.current_tool, "stairs", "key 5 selects Stairs")
+	_click(_cell_screen(20.5, 1))
+	await wait_frames(2)
+	var stairs := game.state.room_at(20, 1)
+	check(stairs != null and stairs.type_id == "stairs" and stairs.height == 2, "click builds two-storey stairs")
+	check(stairs != null and game.state.room_at(stairs.bay, 2) == stairs if stairs != null else false, "stairs reach the floor above")
+	_key(KEY_6)
+	check_eq(game.current_tool, "lift", "key 6 selects Lift Shaft")
+	var lift_t := game.rules.get_type("lift")
+	var before := game.state.balance
+	_hw_mouse(_cell_screen(24, 1))
+	_hw_mouse(_cell_screen(24, 1), true)
+	await wait_frames(2)
+	check(game.is_dragging_lift(), "pressing starts a lift drag")
+	check_eq(game.state.room_count(), 2, "nothing built on press")
+	_hw_mouse(_cell_screen(24, 4))
+	await wait_frames(2)
+	check(game.view.preview.visible, "the dragged span is previewed")
+	check(game.hud.cursor_tip_text().contains("(4 floors)"), "tip shows the span: %s" % game.hud.cursor_tip_text())
+	check(game.hud.cursor_tip_text().contains(Money.format(-lift_t.cost_for(4))), "tip shows the exact cost")
+	_hw_mouse(_cell_screen(24, 4), false)
+	await wait_frames(2)
+	check(not game.is_dragging_lift(), "release ends the drag")
+	var lift := game.state.room_at(24, 1)
+	check(lift != null and lift.type_id == "lift", "release builds the shaft")
+	if lift == null:
+		return
+	check_eq([lift.bay, lift.floor_index, lift.height], [23, 1, 4], "shaft centred on the pointer, floors 1-4")
+	check_eq(game.state.balance, before - lift_t.cost_for(4), "charged for four floors")
+	check(game.view.has_visual(lift.id), "shaft is rendered")
+
+	# Inspect it and extend it from the inspector, then undo.
+	_key(KEY_Q)
+	_click(_cell_screen(24, 3))
+	await wait_frames(2)
+	check_eq(game.selected_room_id, lift.id, "shaft selected")
+	var up := game.hud.lift_buttons["extend_up"]
+	var down_short := game.hud.lift_buttons["shorten_bottom"]
+	check(up.is_visible_in_tree() and not up.disabled, "Extend up available")
+	check(down_short.disabled, "Shorten bottom refused: the shaft would float")
+	check(not HoverTip.hint_of(down_short).is_empty(), "refused button explains why: %s" % HoverTip.hint_of(down_short))
+	var unchanged := JSON.stringify(SaveCodec.state_to_dict(game.state))
+	_press(down_short)
+	await wait_frames(2)
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), unchanged, "pressing a disabled lift button changes nothing")
+	var b2 := game.state.balance
+	_press(up)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift.id).height, 5, "extended to five floors")
+	check_eq(game.state.balance, b2 - lift_t.cost_per_floor, "charged one floor")
+	_key(KEY_Z, true)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift.id).height, 4, "undo restores four floors")
+	check_eq(game.state.balance, b2, "undo restores the money exactly")
+	check(game.state.verify_integrity().is_empty(), "integrity")
+
+
+func test_lift_drag_released_over_the_hud_builds_nothing() -> void:
+	await _start()
+	_key(KEY_1)
+	_click(_cell_screen(23, 0))
+	_key(KEY_6)
+	await wait_frames(1)
+	var before := JSON.stringify(SaveCodec.state_to_dict(game.state))
+	_hw_mouse(_cell_screen(24, 1))
+	_hw_mouse(_cell_screen(24, 1), true)
+	await wait_frames(2)
+	check(game.is_dragging_lift(), "drag started")
+	var over_bar := game.hud.build_bar.get_global_rect().get_center()
+	_hw_mouse(over_bar)
+	_hw_mouse(over_bar, false)
+	await wait_frames(3)
+	check(not game.is_dragging_lift(), "releasing over the HUD ends the drag")
+	check_eq(game.hud.toasts.latest_text(), "Lift shaft placement cancelled.", "player told it was cancelled")
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), before, "nothing built")
+	# A dialog opening mid-drag swallows the release: the drag must not stay stuck to the pointer.
+	_hw_mouse(_cell_screen(24, 1))
+	_hw_mouse(_cell_screen(24, 1), true)
+	await wait_frames(2)
+	game.open_pause_menu()
+	await wait_frames(2)
+	check(not game.is_dragging_lift(), "a dialog ends the drag")
+	game.close_all_modals()
+	await wait_frames(2)
+	_hw_mouse(_cell_screen(24, 4), false)
+	await wait_frames(2)
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), before, "nothing built after the dialog")
+	# Esc during a drag cancels it without leaving the tool.
+	_hw_mouse(_cell_screen(24, 1))
+	_hw_mouse(_cell_screen(24, 1), true)
+	await wait_frames(2)
+	_key(KEY_ESCAPE)
+	await wait_frames(1)
+	check(not game.is_dragging_lift(), "Esc cancels the drag")
+	check_eq(game.current_tool, "lift", "the lift tool stays selected")
+	_hw_mouse(_cell_screen(24, 1), false)
+	await wait_frames(2)
+	check_eq(JSON.stringify(SaveCodec.state_to_dict(game.state)), before, "nothing built after Esc")
+
+
+func test_tool_bar_fits_the_minimum_window() -> void:
+	await _start()
+	await wait_frames(3)
+	var vp := tree.root.get_visible_rect()
+	var bar := game.hud.build_bar.get_global_rect()
+	check(vp.size.x <= 1100.0, "test runs at the minimum layout width (%s)" % vp.size)
+	check(bar.position.x >= 0.0 and bar.end.x <= vp.size.x, "tool bar %s inside the %s window" % [bar, vp.size])
+	for id: String in game.hud.tool_buttons:
+		var r := game.hud.tool_buttons[id].get_global_rect()
+		check(vp.encloses(r), "tool %s fully visible (%s)" % [id, r])
+	var top := game.hud.top_bar.get_global_rect()
+	check(top.end.x <= vp.size.x + 0.5, "top bar inside the window (%s)" % top)
+
+
+func test_many_long_toasts_never_push_the_tool_bar_off_screen() -> void:
+	await _start()
+	var long_text := "A long notification that wraps over several lines in the toast area. ".repeat(4)
+	for i in 8:
+		game.hud.toast("%d %s" % [i, long_text], ToastStack.Kind.ERROR)
+	await wait_frames(4)
+	var vp := tree.root.get_visible_rect()
+	check(vp.encloses(game.hud.build_bar.get_global_rect()), "tool bar %s still inside %s" % [game.hud.build_bar.get_global_rect(), vp])
+	check(vp.encloses(game.hud.top_bar.get_global_rect()), "top bar still inside")
+	check(game.hud.toasts.latest_text().begins_with("7 "), "the newest toast is kept")
+	var toasts_rect := game.hud.toasts.get_global_rect()
+	check(toasts_rect.end.y <= game.hud.build_bar.get_global_rect().position.y + 0.5, "toasts stay above the tool bar (%s)" % toasts_rect)
+	check(toasts_rect.position.y >= game.hud.top_bar.get_global_rect().end.y - 0.5, "toasts stay below the top bar (%s)" % toasts_rect)
+
+
+func test_every_tool_panel_and_the_lift_inspector_fit_the_minimum_window() -> void:
+	await _start()
+	var vp := tree.root.get_visible_rect()
+	for id: String in game.hud.tool_buttons:
+		game.set_tool(id)
+		await wait_frames(3)
+		check(vp.encloses(game.hud.build_bar.get_global_rect()), "tool bar inside the window with %s selected (%s)" % [id, game.hud.build_bar.get_global_rect()])
+		check(vp.encloses(game.hud.info_panel.get_global_rect()), "info panel inside the window for %s (%s)" % [id, game.hud.info_panel.get_global_rect()])
+		check(game.hud.info_panel.get_global_rect().end.y <= game.hud.build_bar.get_global_rect().position.y, "info panel above the tool bar for %s" % id)
+	# The lift inspector (with its resize buttons) on a tall shaft.
+	game.build_at("lift", 30, -3, 20)
+	var lift := game.state.room_at(31, 5)
+	check(lift != null, "lift built")
+	if lift == null:
+		return
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = lift.id
+	game.hud.show_room_info(game.state, lift)
+	await wait_frames(3)
+	check(vp.encloses(game.hud.build_bar.get_global_rect()), "tool bar inside the window with the lift inspector open")
+	check(vp.encloses(game.hud.info_panel.get_global_rect()), "lift inspector inside the window (%s)" % game.hud.info_panel.get_global_rect())
+
+
+# --- S4: time, people and lifts in the running game -------------------------------------------
+
+## Builds the 6-storey DemoTowers block (affordable from the standard capital) through the
+## controller and returns its lift.
+func _people_tower() -> RoomInstance:
+	var problem := DemoTowers.people_tower(game.build_at)
+	check_eq(problem, "", "demo tower builds")
+	game.close_all_modals()
+	return game.state.room_at(28, 0)
+
+
+## Runs single ticks until `want` holds, at most `limit`. Returns whether it did.
+func _tick_until(want: Callable, limit: int) -> bool:
+	for i in limit:
+		if want.call():
+			return true
+		game.run_ticks(1)
+	return want.call()
+
+
+## The live simulation passes the same strict validation a save file must pass, and nobody is
+## left riding a car that does not carry them.
+func _check_sim_consistent(label: String) -> void:
+	var restored: Variant = TowerSim.from_snapshot(game.state, game.sim.snapshot())
+	check(restored is TowerSim, "%s: simulation is consistent (%s)" % [label, restored if restored is String else "ok"])
+	var aboard: Dictionary[int, bool] = {}
+	for car: LiftCar in game.sim.cars.values():
+		for pid: int in car.passengers:
+			aboard[pid] = true
+	for p: Person in game.sim.people.values():
+		if p.state == Person.State.RIDING:
+			check(aboard.has(p.id), "%s: rider %d is in a car" % [label, p.id])
+
+
+## Frames the demo tower and holds the camera still: setting only `zoom` left the camera easing
+## back to its previous target zoom, so a click computed a few frames later landed elsewhere
+## (the lift-selection check failed about half the time).
+func _frame_tower() -> void:
+	game.camera.set_zoom_level(0.6)
+	game.camera.zoom = Vector2(0.6, 0.6)
+	game.camera.position = Vector2(29 * WorldGrid.BAY_W, -WorldGrid.FLOOR_H * 3.5)
+	await wait_frames(3)
+
+
+func test_time_controls_pause_speed_and_keys() -> void:
+	await _start()
+	_people_tower()
+	var t0 := game.state.clock.seconds
+	check_eq(game.advance_time(1.0), 0, "paused: no ticks")
+	check_eq(game.state.clock.seconds, t0, "paused: clock stands still")
+	_press(game.hud.speed_buttons[SimClock.Speed.NORMAL])
+	await wait_frames(1)
+	check_eq(game.speed, SimClock.Speed.NORMAL, "1× button selects normal speed")
+	t0 = game.state.clock.seconds
+	check_eq(game.advance_time(1.0), 30, "1×: one real second is 30 game seconds")
+	check_eq(game.state.clock.seconds, t0 + 30, "clock advanced by the ticks run")
+	_key(KEY_BRACKETRIGHT)
+	check_eq(game.speed, SimClock.Speed.FAST, "] speeds up to 3×")
+	check_eq(game.advance_time(1.0), 90, "3×: 90 game seconds per real second")
+	_key(KEY_BRACKETRIGHT)
+	_key(KEY_BRACKETRIGHT)
+	check_eq(game.speed, SimClock.Speed.FASTEST, "] stops at 10×")
+	check_eq(game.advance_time(0.5), 150, "10×: 300 game seconds per real second")
+	_key(KEY_SPACE)
+	check_eq(game.speed, SimClock.Speed.PAUSED, "Space pauses")
+	check(game.hud.speed_buttons[SimClock.Speed.PAUSED].button_pressed, "pause button shows pressed")
+	_key(KEY_SPACE)
+	check_eq(game.speed, SimClock.Speed.FASTEST, "Space resumes at the previous speed")
+	_key(KEY_BRACKETLEFT)
+	check_eq(game.speed, SimClock.Speed.FAST, "[ slows down")
+	# A dialog stops time.
+	_key(KEY_F1)
+	await wait_frames(2)
+	check(game.has_modal(), "help open")
+	t0 = game.state.clock.seconds
+	check_eq(game.advance_time(1.0), 0, "no time passes while a dialog is open")
+	check_eq(game.state.clock.seconds, t0, "clock still while a dialog is open")
+	game.close_all_modals()
+	await wait_frames(1)
+	check(game.advance_time(1.0) > 0, "time resumes when the dialog closes")
+	check(game.is_unsaved(), "time passing in a built tower counts as unsaved")
+
+
+func test_people_and_lift_car_drawn_from_the_simulation() -> void:
+	await _start()
+	var lift := _people_tower()
+	check(lift != null and game.sim.cars.has(lift.id), "lift has a simulated car")
+	if lift == null or not game.sim.cars.has(lift.id):
+		return
+	await _frame_tower()
+	check(game.view.sim_layer.drawn_cars >= 1, "car drawn while paused (%d)" % game.view.sim_layer.drawn_cars)
+	var car: LiftCar = game.sim.cars[lift.id]
+	var busy := func() -> bool: return car.passengers.size() >= 1 or game.sim.count_in_state(Person.State.WALKING) >= 1
+	check(_tick_until(busy, 2 * 86400), "someone travels on the first day")
+	await wait_frames(2)
+	var on_view := game.sim.count_in_state(Person.State.WALKING) + game.sim.count_in_state(Person.State.WAITING) \
+			+ game.sim.count_in_state(Person.State.ON_STAIRS) + game.sim.count_in_state(Person.State.RIDING)
+	check(game.view.sim_layer.drawn_people >= 1 and game.view.sim_layer.drawn_people <= on_view,
+			"travellers drawn from the simulation (%d drawn, %d travelling)" % [game.view.sim_layer.drawn_people, on_view])
+	# The car drawn where the simulation has it, and the inspector shows the same.
+	var v: Vector2 = game.view.sim_layer.car_view(car)
+	check(absf(v.x - car.floor_position()) <= 1.0, "car drawn at its simulated floor (%.2f vs %.2f)" % [v.x, car.floor_position()])
+	game.set_tool(Hud.TOOL_SELECT)
+	_click(_cell_screen(29.5, 0))
+	await wait_frames(2)
+	check_eq(game.selected_room_id, lift.id, "lift selected")
+	var shown := RoomStatus.describe(game.sim, lift)
+	check(shown.contains("Aboard: %d of" % car.passengers.size()), "inspector reports riders: %s" % shown)
+
+
+func test_resize_and_remove_a_lift_while_carrying_riders() -> void:
+	await _start()
+	var lift := _people_tower()
+	if lift == null:
+		check(false, "lift built")
+		return
+	var car: LiftCar = game.sim.cars[lift.id]
+	var carrying := func() -> bool: return car.passengers.size() >= 1 and car.floor_position() > 0.5
+	check(_tick_until(carrying, 2 * 86400), "car carrying riders above the ground floor")
+	# Shorten the top through the inspector's button, exactly as a player would.
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = lift.id
+	game.hud.show_room_info(game.state, lift)
+	await wait_frames(2)
+	var shorten := _button("Lift_shorten_top")
+	check(shorten != null and not shorten.disabled, "Shorten top offered")
+	_press(shorten)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift.id).height, 6, "shaft shortened")
+	_check_sim_consistent("after shortening with riders")
+	game.run_ticks(1800)
+	_check_sim_consistent("half an hour after shortening")
+	# Undo restores the shaft; the simulation follows.
+	_key(KEY_Z, true)
+	await wait_frames(2)
+	check_eq(game.state.get_room(lift.id).height, 7, "undo restores the shaft")
+	_check_sim_consistent("after undo")
+	check(_tick_until(func() -> bool: return car.passengers.size() >= 1, 86400), "car carrying riders again")
+	var riders := car.passengers.duplicate()
+	# Remove the lift outright from the inspector.
+	game.selected_room_id = lift.id
+	game.hud.show_room_info(game.state, lift)
+	await wait_frames(2)
+	_press(_button("InfoDemolishButton"))
+	await wait_frames(2)
+	check(game.state.get_room(lift.id) == null, "lift removed")
+	check(not game.sim.cars.has(lift.id), "its car is gone")
+	for pid: int in riders:
+		var p: Person = game.sim.people.get(pid)
+		check(p == null or p.state != Person.State.RIDING, "rider %d set down when the car was removed" % pid)
+	_check_sim_consistent("after removing a carrying lift")
+	game.run_ticks(3600)
+	_check_sim_consistent("an hour after removal")
+
+
+func test_save_and_load_mid_journey_through_the_menus() -> void:
+	await _start()
+	var lift := _people_tower()
+	var car: LiftCar = game.sim.cars[lift.id]
+	var mid := func() -> bool: return car.passengers.size() >= 1 and game.sim.count_in_state(Person.State.WAITING) + game.sim.count_in_state(Person.State.WALKING) >= 1
+	check(_tick_until(mid, 2 * 86400), "a moment with people riding and others on their way")
+	var at_save := JSON.stringify(game.sim.snapshot())
+	var clock := game.state.clock.seconds
+	check(game.save_to_slot(2), "saved")
+	check(not game.is_unsaved(), "clean after saving")
+	game.run_ticks(3600)
+	var later := JSON.stringify(game.sim.snapshot())
+	# Close and relaunch, then load through the main menu.
+	game.queue_free()
+	await wait_frames(2)
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(3)
+	_press(_button("LoadGameButton"))
+	await wait_frames(2)
+	var dialog := game.find_child("LoadDialog", true, false)
+	check(dialog != null, "load dialog opened")
+	if dialog == null:
+		return
+	_press(dialog.find_child("Slot2", true, false).find_child("LoadButton", true, false) as Button)
+	await wait_frames(2)
+	check_eq(game.mode, GameController.Mode.PLAYING, "playing after load")
+	check_eq(game.speed, SimClock.Speed.PAUSED, "a loaded game starts paused")
+	check_eq(game.state.clock.seconds, clock, "clock restored")
+	check_eq(JSON.stringify(game.sim.snapshot()), at_save, "people and cars restored exactly mid-journey")
+	game.run_ticks(3600)
+	check_eq(JSON.stringify(game.sim.snapshot()), later, "identical to the original an hour later")
+	await _frame_tower()
+	check(game.view.sim_layer.drawn_cars >= 1, "restored car drawn")
+
+
+func test_older_save_migrates_when_loaded_through_the_menu() -> void:
+	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	var src := FileAccess.get_file_as_string("res://tests/fixtures/save_schema1_v0.1.0.json")
+	check(src != "", "schema 1 fixture readable")
+	var f := FileAccess.open(SAVE_DIR.path_join("slot_1" + SaveStore.EXTENSION), FileAccess.WRITE)
+	f.store_string(src)
+	f.close()
+	game.queue_free()
+	await wait_frames(2)
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(3)
+	_press(_button("LoadGameButton"))
+	await wait_frames(2)
+	var dialog := game.find_child("LoadDialog", true, false)
+	check(dialog != null, "load dialog opened")
+	if dialog == null:
+		return
+	_press(dialog.find_child("Slot1", true, false).find_child("LoadButton", true, false) as Button)
+	await wait_frames(2)
+	check_eq(game.mode, GameController.Mode.PLAYING, "a 0.1.0 save loads")
+	var fixture_rooms: int = (JSON.parse_string(src)["state"]["rooms"] as Array).size()
+	check(fixture_rooms > 0, "fixture has rooms")
+	check_eq(game.state.room_count(), fixture_rooms, "its rooms are kept")
+	check(game.sim != null, "a fresh simulation starts for it")
+	game.set_speed(SimClock.Speed.NORMAL)
+	check_eq(game.advance_time(1.0), 30, "time runs in the migrated game")
+	check(game.save_to_slot(1), "re-saved")
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE_DIR.path_join("slot_1" + SaveStore.EXTENSION)))
+	check_eq(int(saved.get("schema_version", 0)), SaveCodec.PLAIN_SCHEMA_VERSION, "re-saved at the current schema (format 7: no lift inside a lobby, U3)")
+	check(saved["state"].has("sim"), "re-save includes the simulation")
+
+
+# --- S5: occupancy and the daily accounts ------------------------------------------------------
+
+func test_units_start_vacant_then_tenants_move_in_and_the_inspector_says_so() -> void:
+	await _start()
+	_people_tower()
+	var office := game.state.room_at(20, 1)
+	check(office != null and not game.sim.is_let(office.id), "a new office starts vacant")
+	await _frame_tower()
+	check(game.view.sim_layer.drawn_vacant >= 1, "vacant units are marked (%d)" % game.view.sim_layer.drawn_vacant)
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = office.id
+	game._show_selected_info()
+	var text := RoomStatus.describe(game.sim, office)
+	check(text.contains("Vacant: a tenant moves in at about"), "inspector gives the move-in time: %s" % text)
+	check(game.hud.info_text().contains("Rent $3,000 a day while let"), "inspector shows the rent: %s" % game.hud.info_text())
+	game.run_ticks(game.sim.move_in_time(office.id) - game.state.clock.seconds)
+	check(game.sim.is_let(office.id), "let at the time given")
+	# The HUD refreshes live figures four times a (real) second: wait that long, whatever the frame rate.
+	await tree.create_timer(0.4).timeout
+	await wait_frames(2)
+	check(RoomStatus.describe(game.sim, office).contains("Let: rent is paid at midnight."), "inspector shows it let")
+	var shown := int((game.hud.find_child("PopulationLabel", true, false) as Label).text)
+	check(shown >= 6 and shown == game.sim.population(), "population shown in the top bar (%d)" % shown)
+
+
+func test_midnight_closes_the_day_books_the_ledger_and_reports_it() -> void:
+	await _start()
+	_people_tower()
+	game.sim.stage_full_occupancy()
+	var income0 := game.state.total_income
+	game.run_ticks(SimClock.SECONDS_PER_DAY - game.state.clock.seconds) # to midnight
+	await wait_frames(2)
+	var r := game.sim.book.last_report()
+	check(not r.is_empty(), "day 1 closed")
+	if r.is_empty():
+		return
+	check_eq(game.state.total_income - income0, int(r["income_booked"]), "the ledger took the day's income")
+	check(int(r["income_booked"]) > 0, "rent was paid (%d)" % int(r["income_booked"]))
+	check(game.hud.toasts.latest_text().begins_with("Day 1 closed: income"), "the day's summary is shown: %s" % game.hud.toasts.latest_text())
+	check(game.state.ledger_balanced(), "ledger balances")
+	check(game.is_unsaved(), "the new day counts as unsaved")
+	# The accounts open with B and fit the smallest window.
+	_key(KEY_B)
+	await wait_frames(3)
+	var d := game.find_child("FinancesDialog", true, false) as Control
+	check(d != null, "B opens Finances")
+	if d == null:
+		return
+	var panel := (d as ModalDialog).panel.get_global_rect()
+	check(tree.root.get_visible_rect().encloses(panel), "Finances fits the window (%s)" % panel)
+	check(d.find_child("YesterdayColumn", true, false) != null, "yesterday's accounts shown")
+	check(d.find_child("WeekColumn", true, false) != null, "the week's totals shown")
+	check_eq((d.find_child("HistoryTable", true, false) as GridContainer).get_child_count(), 5 * 2, "day 1 in the history (label column + one day)")
+	check(_label_texts(d).has("Created By Shane BlackbuRn"), "credit shown")
+	var t0 := game.state.clock.seconds
+	game.set_speed(SimClock.Speed.FASTEST)
+	check_eq(game.advance_time(1.0), 0, "time stands still while the accounts are open")
+	check_eq(game.state.clock.seconds, t0, "clock unchanged")
+	_key(KEY_ESCAPE)
+	await wait_frames(2)
+	check(game.find_child("FinancesDialog", true, false) == null, "Esc closes Finances")
+
+
+func test_accounts_and_occupancy_survive_save_and_load_through_the_menus() -> void:
+	await _start()
+	_people_tower()
+	game.run_ticks(SimClock.SECONDS_PER_DAY + 3600 - game.state.clock.seconds) # 01:00 on day 2
+	check(game.sim.units_let() > 0, "tenants moved in on their own")
+	check_eq(game.sim.book.history.size(), 1, "day 1 closed")
+	var snap := JSON.stringify(game.sim.snapshot())
+	var money := [game.state.balance, game.state.total_income, game.state.total_expenses]
+	check(game.save_to_slot(3), "saved")
+	game.queue_free()
+	await wait_frames(2)
+	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
+	tree.root.add_child(game)
+	await wait_frames(3)
+	_press(_button("LoadGameButton"))
+	await wait_frames(2)
+	var dialog := game.find_child("LoadDialog", true, false)
+	if dialog == null:
+		check(false, "load dialog opened")
+		return
+	_press(dialog.find_child("Slot3", true, false).find_child("LoadButton", true, false) as Button)
+	await wait_frames(2)
+	check_eq(JSON.stringify(game.sim.snapshot()), snap, "occupancy, accounts and people restored exactly")
+	check_eq([game.state.balance, game.state.total_income, game.state.total_expenses], money, "ledger restored")
+	game.open_finances()
+	await wait_frames(2)
+	check(game.find_child("YesterdayColumn", true, false) != null, "the restored accounts show day 1")
+
+
+func test_finances_with_a_full_week_fits_the_minimum_window() -> void:
+	await _start()
+	_people_tower()
+	game.sim.stage_full_occupancy()
+	game.run_ticks(8 * SimClock.SECONDS_PER_DAY)
+	check_eq(game.sim.book.history.size(), 8, "eight closed days")
+	game.close_all_modals()
+	game.open_finances()
+	await wait_frames(3)
+	var d := game.find_child("FinancesDialog", true, false) as ModalDialog
+	check(d != null, "Finances open")
+	if d == null:
+		return
+	var vp := tree.root.get_visible_rect()
+	check(vp.size.y <= 760.0, "test runs at the minimum layout height (%s)" % vp.size)
+	check(vp.encloses(d.panel.get_global_rect()), "Finances fits %s (%s)" % [vp.size, d.panel.get_global_rect()])
+	var close_button := d.find_child("CloseButton", true, false) as Button
+	check(close_button != null and vp.encloses(close_button.get_global_rect()), "Close button reachable")
+	check_eq((d.find_child("HistoryTable", true, false) as GridContainer).columns, 8, "seven days shown (plus labels)")
+	_press(close_button)
+	await wait_frames(2)
+	check(game.find_child("FinancesDialog", true, false) == null, "closed")
+
+
+func _label_texts(n: Node) -> PackedStringArray:
+	var out := PackedStringArray()
+	if n is Label:
+		out.append((n as Label).text)
+	for c: Node in n.get_children():
+		out.append_array(_label_texts(c))
+	return out
+
+
+# --- S6: settings, system report -------------------------------------------------------------
+
+func test_interface_size_and_frame_cap_apply_persist_and_keep_the_layout_inside() -> void:
+	game.open_settings()
+	await wait_frames(2)
+	var smaller := game.find_child("InterfaceSizeChoice2", true, false) as Button
+	var cap60 := game.find_child("FrameCapChoice2", true, false) as Button
+	check(smaller != null and cap60 != null, "interface size and frame cap choices present")
+	if smaller == null or cap60 == null:
+		return
+	check((game.find_child("InterfaceSizeChoice0", true, false) as Button).button_pressed, "100% selected by default")
+	_press(smaller)
+	_press(cap60)
+	await wait_frames(3)
+	check_eq(game.settings.ui_scale, 0.8, "80% chosen")
+	check(is_equal_approx(tree.root.content_scale_factor, 0.8), "applied to the window (%f)" % tree.root.content_scale_factor)
+	check_eq(Engine.max_fps, 60, "frame cap applied")
+	var reloaded := SettingsStore.new()
+	reloaded.path = SETTINGS
+	reloaded.load_settings()
+	check(reloaded.ui_scale == 0.8 and reloaded.max_fps == 60, "both persisted to disk")
+	game.close_all_modals()
+	game.start_new_game()
+	await wait_frames(3)
+	var vp := tree.root.get_visible_rect()
+	check(vp.size.x >= 1024.0 / 0.8 - 1.0, "a smaller interface leaves more room (%s)" % vp.size)
+	check(vp.encloses(game.hud.build_bar.get_global_rect()) and vp.encloses(game.hud.top_bar.get_global_rect()), "HUD inside the window at 80%")
+	# Back to the defaults (the window and engine outlive this test's scene).
+	game.settings.ui_scale = 1.0
+	game.settings.max_fps = 0
+	game._apply_settings()
+	check(tree.root.content_scale_factor == 1.0 and Engine.max_fps == 0, "defaults restored")
+
+
+func test_settings_file_with_bad_values_keeps_safe_defaults() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("display", "ui_scale", 3.5) # larger than offered: would push the HUD off screen
+	cfg.set_value("display", "max_fps", 7)
+	cfg.set_value("display", "vsync", "yes")
+	cfg.save(SETTINGS)
+	var s := SettingsStore.new()
+	s.path = SETTINGS
+	s.load_settings()
+	check_eq(s.ui_scale, 1.0, "unknown interface size ignored")
+	check_eq(s.max_fps, 0, "unknown frame cap ignored")
+	check_eq(s.vsync, true, "wrongly typed value ignored")
+	cfg.set_value("display", "ui_scale", 0.9)
+	cfg.set_value("display", "max_fps", 144)
+	cfg.save(SETTINGS)
+	s.load_settings()
+	check(s.ui_scale == 0.9 and s.max_fps == 144, "offered values load")
+
+
+func test_system_report_from_about_copies_and_saves_without_personal_paths() -> void:
+	var text := SystemReport.build()
+	for needle: String in ["RBSB-Tower system report", "Created By Shane BlackbuRn", "[Rendering]", "Renderer:", "GPU:",
+			"Driver:", "Hardware acceleration:", "[System]", "CPU:", "Memory:", "[Display]", "Frame rate cap:"]:
+		check(text.contains(needle), "report has %s" % needle)
+	var home := OS.get_environment("HOME")
+	check(home == "" or not text.contains(home), "no home folder path in the report")
+	check(SystemReport.is_software_renderer("llvmpipe (LLVM 19.1.1, 256 bits)") and not SystemReport.is_software_renderer("NVIDIA GeForce RTX 4060/PCIe/SSE2"), "software renderer detection")
+	game.open_about()
+	await wait_frames(2)
+	_press(game.find_child("SystemreportButton", true, false) as Button)
+	await wait_frames(2)
+	var d := game.find_child("SystemReportDialog", true, false) as ModalDialog
+	check(d != null, "System report opens from About")
+	if d == null:
+		return
+	check(tree.root.get_visible_rect().encloses(d.panel.get_global_rect()), "report dialog fits the window")
+	var dir := TestCase.scratch("report_dir")
+	DirAccess.make_dir_recursive_absolute(dir)
+	d.queue_free()
+	var d2 := Dialogs.SystemReportDialog.new(dir)
+	d2.open_in(game.modal_host)
+	await wait_frames(2)
+	_press(d2.find_child("SaveReportButton", true, false) as Button)
+	await wait_frames(1)
+	var path := dir.path_join(SystemReport.FILE_NAME)
+	check(FileAccess.file_exists(path), "report saved")
+	check(FileAccess.get_file_as_string(path).begins_with("RBSB-Tower system report"), "saved text is the report")
+	check(not FileAccess.file_exists(path + ".tmp"), "no temporary file left")
+	check((d2.find_child("ReportStatus", true, false) as Label).text.begins_with("Saved to "), "the dialog says where")
+	DirAccess.remove_absolute(path)
+	game.close_all_modals()

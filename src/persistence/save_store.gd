@@ -4,6 +4,12 @@
 ##   1. write the new data to  slot_N.rbsbsave.tmp  and close it;
 ##   2. read the temporary file back and confirm it decodes as a valid save;
 ##   3. if the current slot_N.rbsbsave is itself a valid save, copy it to slot_N.rbsbsave.bak;
+##      and when it is format 7 or older and the new save is format 8 (a lift inside a lobby, U3),
+##      first keep a verified copy of it as slot_N.v7-K.rbsbsave (K = 1, 2, ...), never
+##      overwritten: the newest is the current pre-upgrade snapshot, older ones are kept (slot
+##      reuse, 8 -> 7 -> 8 cycles). An identical newest copy is reused instead of adding one.
+##      Likewise, when it is format 8 or older and the new save is format 9 (a lift through a
+##      room, U4), the copy is slot_N.pre-9-K.rbsbsave (a 7 -> 9 step makes only this copy);
 ##   4. rename the temporary file over slot_N.rbsbsave.
 ## A failure at any step leaves the existing save untouched (step 4 is an atomic rename on Linux;
 ## the .bak copy is a second line of defence). Loading reports damaged saves and can fall back
@@ -21,6 +27,8 @@ var rules: GameRules
 var fail_after_step: int = -1
 ## Size in bytes of the largest save file this store has read (diagnostics and tests).
 var largest_read_bytes: int = 0
+## Test hook (U3): make the pre-format-8 copy fail.
+var fail_pre_upgrade_copy: bool = false
 
 
 class SlotInfo:
@@ -38,6 +46,8 @@ class LoadResult:
 	var ok: bool = false
 	var error: String = ""
 	var state: TowerState = null
+	## The saved people and lift simulation, or null (start it afresh).
+	var sim: TowerSim = null
 	var from_backup: bool = false
 	var saved_at_unix: int = 0
 
@@ -61,6 +71,67 @@ func backup_path(slot: int) -> String:
 	return slot_path(slot) + ".bak"
 
 
+const V7_TAG := "v7"
+const PRE9_TAG := "pre-9"
+
+
+## Kept copies of older-format saves made before this slot was first saved as format 8 (U3),
+## oldest first. The last one is the current pre-upgrade snapshot.
+func pre_upgrade_copies(slot: int, tag: String = V7_TAG) -> PackedStringArray:
+	var numbered: Dictionary[int, String] = {}
+	var d := DirAccess.open(base_dir)
+	if d == null:
+		return PackedStringArray()
+	var prefix := "slot_%d.%s-" % [slot, tag]
+	for f: String in d.get_files():
+		if f.begins_with(prefix) and f.ends_with(EXTENSION):
+			var n := f.trim_prefix(prefix).trim_suffix(EXTENSION)
+			if n.is_valid_int() and int(n) > 0:
+				numbered[int(n)] = base_dir.path_join(f)
+	var keys: Array[int] = []
+	keys.assign(numbered.keys())
+	keys.sort()
+	var out := PackedStringArray()
+	for k: int in keys:
+		out.append(numbered[k])
+	return out
+
+
+func pre_upgrade_path(slot: int, tag: String = V7_TAG) -> String:
+	var copies := pre_upgrade_copies(slot, tag)
+	return copies[copies.size() - 1] if not copies.is_empty() else ""
+
+
+## U4: copies kept before a slot was first saved as format 9, oldest first.
+func pre9_copies(slot: int) -> PackedStringArray:
+	return pre_upgrade_copies(slot, PRE9_TAG)
+
+
+func pre9_path(slot: int) -> String:
+	return pre_upgrade_path(slot, PRE9_TAG)
+
+
+## Keeps a verified copy of the existing older-format save before it is replaced by format 8.
+## Returns "" on success (or when the newest copy already holds these exact bytes).
+func _keep_pre_upgrade_copy(slot: int, existing: PackedByteArray, tag: String = V7_TAG) -> String:
+	var copies := pre_upgrade_copies(slot, tag)
+	if not copies.is_empty() and FileAccess.get_file_as_bytes(copies[copies.size() - 1]) == existing:
+		return ""
+	var next := 1
+	if not copies.is_empty():
+		next = int(copies[copies.size() - 1].get_file().trim_prefix("slot_%d.%s-" % [slot, tag]).trim_suffix(EXTENSION)) + 1
+	var path := base_dir.path_join("slot_%d.%s-%d%s" % [slot, tag, next, EXTENSION])
+	var err := DirAccess.copy_absolute(slot_path(slot), path)
+	if err == OK and fail_pre_upgrade_copy:
+		err = ERR_FILE_CANT_WRITE
+	if err == OK and FileAccess.get_file_as_bytes(path) != existing:
+		err = ERR_FILE_CORRUPT
+	if err != OK:
+		_remove_quietly(path)
+		return error_string(err)
+	return ""
+
+
 func temp_path(slot: int) -> String:
 	return slot_path(slot) + ".tmp"
 
@@ -74,7 +145,8 @@ func is_valid_slot(slot: int) -> bool:
 	return slot >= 1 and slot <= SLOT_COUNT
 
 
-func save_slot(slot: int, state: TowerState) -> WriteResult:
+## `sim`: the people and lift simulation to store with the tower (optional).
+func save_slot(slot: int, state: TowerState, sim: TowerSim = null) -> WriteResult:
 	var out := WriteResult.new()
 	out.path = slot_path(slot)
 	if not is_valid_slot(slot):
@@ -84,7 +156,7 @@ func save_slot(slot: int, state: TowerState) -> WriteResult:
 	if err != OK and not DirAccess.dir_exists_absolute(base_dir):
 		out.error = "Could not create the save folder (%s)." % error_string(err)
 		return out
-	var text := SaveCodec.encode(state)
+	var text := SaveCodec.encode(state, -1, sim)
 	var tmp := temp_path(slot)
 
 	# Step 1: write the temporary file.
@@ -123,7 +195,20 @@ func save_slot(slot: int, state: TowerState) -> WriteResult:
 		# Size-checked first: an oversized or unreadable file is simply not valid, so it is not
 		# backed up (and is never read into memory); the existing backup stays as it is.
 		var existing := _read_bounded(final_path)
-		if existing.ok and SaveCodec.decode(existing.text, rules).ok:
+		var existing_save := SaveCodec.decode(existing.text, rules) if existing.ok else null
+		var tag := ""
+		if existing_save != null and existing_save.ok:
+			if existing_save.schema_version < SaveCodec.SCHEMA_VERSION and check.schema_version >= SaveCodec.SCHEMA_VERSION:
+				tag = PRE9_TAG
+			elif existing_save.schema_version < SaveCodec.LOBBY_LAYER_VERSION and check.schema_version >= SaveCodec.LOBBY_LAYER_VERSION:
+				tag = V7_TAG
+		if tag != "":
+			var copy_error := _keep_pre_upgrade_copy(slot, FileAccess.get_file_as_bytes(final_path), tag)
+			if copy_error != "":
+				_remove_quietly(tmp)
+				out.error = "Could not keep a copy of your older-format save (%s). Nothing was changed." % copy_error
+				return out
+		if existing_save != null and existing_save.ok:
 			err = DirAccess.copy_absolute(final_path, backup_path(slot))
 			if err != OK:
 				_remove_quietly(tmp)
@@ -162,6 +247,7 @@ func load_slot(slot: int, use_backup: bool = false) -> LoadResult:
 		return out
 	out.ok = true
 	out.state = result.state
+	out.sim = result.sim
 	out.saved_at_unix = result.saved_at_unix
 	return out
 

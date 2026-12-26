@@ -1,0 +1,282 @@
+{
+ "schema": 2,
+ "note": "Created By Shane BlackbuRn. Every tracked media file must be listed here once, with its SHA-256 and structured provenance and approval; tools/asset_inventory_check.py enforces it (schema in docs/ASSET-LICENSING.md). No legal guarantee is implied.",
+ "assets": [
+  {
+   "path": "docs/screenshots/01-main-menu-1920x1080.png",
+   "sha256": "326324377a201dd795eb94585977c212f5e99c3f64ddea5c6afbb6cff0e128e9",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "docs/screenshots/03-tower-valid-preview-1024x768.png",
+   "sha256": "f85991d319651803f003a7acd81a200fe58d119db8ce0a72ec92298ddb99a610",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "docs/screenshots/03-tower-valid-preview-1920x1080.png",
+   "sha256": "5ac70e001dfbcd2377a72545dfe54e9ec4adeafd474fa1c30baf6ef03784bbfe",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "docs/screenshots/03-tower-valid-preview-3840x2160.png",
+   "sha256": "2ef032ea5095fe6b80f681ace9471d3bd536082844c626f7115c8ef5a78a6a15",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "docs/screenshots/04-invalid-preview-1920x1080.png",
+   "sha256": "4969243bcd8107ad0f1a3ca7e711e5592b44f3349e55c467aa121edea5e3409e",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "docs/screenshots/05-detail-zoom-1920x1080.png",
+   "sha256": "8deda82e80c72da7529fb34886dbbba092b8f095737a9e4d3c3e086e055e8f05",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "docs/screenshots/07-save-dialog-1920x1080.png",
+   "sha256": "478f2953b89ce0281c9551286ea06c18d0bb14eadc559d89acdbd0a67f188b5c",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "docs/screenshots/09-about-1920x1080.png",
+   "sha256": "a49aed08a4f82f9377b2fbf4981f33562cf73164f379071ef0ba14733da09081",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "docs/screenshots/11-hover-hint-1920x1080.png",
+   "sha256": "10397ed36191dbe3c63689dc0658cc5846c1f674291e4d5b8ca167e2d3229072",
+   "kind": "documentation screenshot",
+   "in_game_package": false,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "captured from the game's own rendering",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "0.1.0 review (PR #2)"
+    }
+   }
+  },
+  {
+   "path": "packaging/rbsb-tower.svg",
+   "sha256": "2c419d83d782d7366da66657cb8efd2f760a97119c9de2e92eb8e9ed33bd7bea",
+   "kind": "application icon",
+   "in_game_package": true,
+   "provenance": {
+    "origin": "project-original",
+    "author": "RBSB-Tower project (Claude for Shane BlackbuRn)",
+    "source": "hand-written SVG drawn for this project",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "none"
+   },
+   "approval": {
+    "rights": {
+     "status": "cleared",
+     "by": "project-owned (made for RBSB-Tower)",
+     "ref": "docs/ASSET-LICENSING.md audit 2026-12-22"
+    },
+    "owner_review": {
+     "status": "pending",
+     "note": "pending owner visual approval"
+    }
+   }
+  }
+ ],
+ "engine_components": [
+  {
+   "name": "Godot Engine 4.7.2",
+   "licence": "MIT (Expat)",
+   "copyright": "2014-present Godot Engine contributors; 2007-2014 Juan Linietsky, Ariel Manzur",
+   "use": "engine runtime in the exported binary",
+   "notice_required": "MIT notice must ship with binaries"
+  },
+  {
+   "name": "Open Sans (bundled in Godot as the default font)",
+   "licence": "SIL OFL 1.1",
+   "copyright": "2020 The Open Sans Project Authors",
+   "use": "all interface text",
+   "notice_required": "OFL text must accompany the font when distributed"
+  }
+ ],
+ "audio": [],
+ "rejected_or_reference_only": [
+  {
+   "what": "elevator.mp3 and busy_restaurant_background_noise.mp3 supplied by Shano",
+   "status": "reference only: source site and licence unknown; not in the repo or game"
+  },
+  {
+   "what": "synthesised review samples v1 and v2",
+   "status": "rejected by Shano as artificial (PR #3 comment 7941013315); never committed"
+  }
+ ]
+}

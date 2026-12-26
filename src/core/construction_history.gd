@@ -8,7 +8,7 @@
 class_name ConstructionHistory
 extends RefCounted
 
-enum Kind { BUILD, DEMOLISH }
+enum Kind { BUILD, DEMOLISH, RESIZE, MOVE_STAIRS }
 
 const MAX_ENTRIES := 200
 
@@ -16,6 +16,15 @@ class Entry:
 	var kind: Kind
 	var room: RoomInstance
 	var amount: int
+	## RESIZE and MOVE_STAIRS: the structure before the change, and the exact ledger parts it
+	## booked (a move books its fee as `spent`).
+	var before: RoomInstance = null
+	var spent: int = 0
+	var refunded: int = 0
+	## DEMOLISH only: every room removed (a whole connected lobby, or just `room`), sorted by bay.
+	var rooms: Array[RoomInstance] = []
+	## U4 §6.2: the grandfathered close-pair table before the action; undo restores it exactly.
+	var pairs: Dictionary[Vector2i, Vector2i] = {}
 
 	func _init(p_kind: Kind, p_room: RoomInstance, p_amount: int) -> void:
 		kind = p_kind
@@ -24,6 +33,10 @@ class Entry:
 
 var _undo: Array[Entry] = []
 var _redo: Array[Entry] = []
+## U4d: asked before a flight moves (and before a move is undone or redone): how many people are
+## on the flight or crossing it now. Set by whoever runs the people simulation
+## (TowerSim.people_on_flight); unset in a tower with no simulation.
+var flight_guard: Callable = Callable()
 
 
 func clear() -> void:
@@ -48,18 +61,67 @@ func redo_count() -> int:
 
 
 ## Builds through the history so the action can be undone.
-func build(state: TowerState, type_id: String, bay: int, floor_index: int) -> ActionResult:
-	var result := state.build(type_id, bay, floor_index)
+func build(state: TowerState, type_id: String, bay: int, floor_index: int, height: int = 0) -> ActionResult:
+	var pairs := state.close_pairs_snapshot()
+	var result := state.build(type_id, bay, floor_index, height)
 	if result.is_ok():
-		_push(Entry.new(Kind.BUILD, result.room.copy(), -result.money_delta))
+		var e := Entry.new(Kind.BUILD, result.room.copy(), -result.money_delta)
+		e.pairs = pairs
+		_push(e)
 	return result
 
 
 func demolish(state: TowerState, room_id: int) -> ActionResult:
+	var pairs := state.close_pairs_snapshot()
 	var result := state.demolish(room_id)
 	if result.is_ok():
-		_push(Entry.new(Kind.DEMOLISH, result.room.copy(), result.money_delta))
+		var e := Entry.new(Kind.DEMOLISH, result.room.copy(), result.money_delta)
+		e.pairs = pairs
+		for r: RoomInstance in result.rooms:
+			e.rooms.append(r.copy())
+		if e.rooms.is_empty():
+			e.rooms.append(result.room.copy())
+		_push(e)
 	return result
+
+
+## Extends or shortens a lift shaft through the history (undo restores size and money exactly).
+func resize(state: TowerState, room_id: int, new_bottom: int, new_height: int) -> ActionResult:
+	var pairs := state.close_pairs_snapshot()
+	var result := state.resize(room_id, new_bottom, new_height)
+	if result.is_ok():
+		var e := Entry.new(Kind.RESIZE, result.room.copy(), result.money_delta)
+		e.pairs = pairs
+		e.before = result.previous.copy()
+		e.spent = result.spent
+		e.refunded = result.refunded
+		_push(e)
+	return result
+
+
+## Moves a stair flight through the history (U4d). Refused while anyone is on it.
+func move_stairs(state: TowerState, room_id: int, new_bay: int) -> ActionResult:
+	var busy := _flight_busy(room_id)
+	if busy != null:
+		return busy
+	var result := state.move_stairs(room_id, new_bay)
+	if result.is_ok():
+		var e := Entry.new(Kind.MOVE_STAIRS, result.room.copy(), result.money_delta)
+		e.before = result.previous.copy()
+		e.spent = result.spent
+		e.pairs = state.close_pairs_snapshot()
+		_push(e)
+	return result
+
+
+func _flight_busy(room_id: int) -> ActionResult:
+	if not flight_guard.is_valid():
+		return null
+	var n: int = flight_guard.call(room_id)
+	if n <= 0:
+		return null
+	return ActionResult.failure(ActionResult.Code.FLIGHT_BUSY,
+			"%d %s on or crossing the stairs: try again when the flight is clear." % [n, "person is" if n == 1 else "people are"])
 
 
 func undo(state: TowerState) -> ActionResult:
@@ -67,10 +129,18 @@ func undo(state: TowerState) -> ActionResult:
 		return ActionResult.failure(ActionResult.Code.NOTHING_TO_UNDO, "Nothing to undo.")
 	var entry: Entry = _undo.back()
 	var result: ActionResult
-	if entry.kind == Kind.BUILD:
-		result = state.revert_build(entry.room, entry.amount)
-	else:
-		result = state.revert_demolish(entry.room, entry.amount)
+	match entry.kind:
+		Kind.BUILD:
+			result = state.revert_build(entry.room, entry.amount, entry.pairs)
+		Kind.DEMOLISH:
+			result = state.revert_demolish_group(entry.rooms, entry.amount, entry.pairs)
+		Kind.MOVE_STAIRS:
+			var busy := _flight_busy(entry.room.id)
+			if busy != null:
+				return busy
+			result = state.apply_stairs_move(entry.room, entry.before, -entry.spent)
+		_:
+			result = state.apply_resize(entry.room, entry.before, -entry.spent, -entry.refunded, entry.pairs)
 	if result.is_ok():
 		_undo.pop_back()
 		_redo.append(entry)
@@ -82,13 +152,27 @@ func redo(state: TowerState) -> ActionResult:
 		return ActionResult.failure(ActionResult.Code.NOTHING_TO_REDO, "Nothing to redo.")
 	var entry: Entry = _redo.back()
 	var result: ActionResult
-	if entry.kind == Kind.BUILD:
-		result = state.reapply_build(entry.room, entry.amount)
-	else:
-		var current := state.get_room(entry.room.id)
-		if current == null or not current.equals(entry.room):
-			return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: the room no longer matches.")
-		result = state.demolish(entry.room.id)
+	match entry.kind:
+		Kind.BUILD:
+			result = state.reapply_build(entry.room, entry.amount)
+		Kind.DEMOLISH:
+			# Redo removes exactly the recorded rooms: each must still match, and (for a lobby)
+			# the connected group must be exactly those sections again.
+			for r: RoomInstance in entry.rooms:
+				var current := state.get_room(r.id)
+				if current == null or not current.equals(r):
+					return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: the room no longer matches.")
+			var group := state.lobby_group(entry.room.id)
+			if group.size() != entry.rooms.size():
+				return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: the lobby has changed.")
+			result = state.demolish(entry.room.id)
+		Kind.MOVE_STAIRS:
+			var busy := _flight_busy(entry.room.id)
+			if busy != null:
+				return busy
+			result = state.apply_stairs_move(entry.before, entry.room, entry.spent)
+		_:
+			result = state.apply_resize(entry.before, entry.room, entry.spent, entry.refunded)
 	if result.is_ok():
 		_redo.pop_back()
 		_undo.append(entry)

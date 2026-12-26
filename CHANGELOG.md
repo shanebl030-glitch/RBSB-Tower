@@ -2,6 +2,692 @@
 
 All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 
+## [0.2.0] "Living Tower" — in development (not released)
+
+Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
+released, and these entries describe work in progress.
+
+### RL1: room life (docs/ROOM-LIFE-INVESTIGATION.md §6; presentation only, awaiting review)
+- Residents now live through the evening and night instead of standing still:
+  - they watch TV, cook, lounge and potter in the bedroom;
+  - they get ready for bed, then actually lie down to sleep: two in the double bed, a third on
+    the sofa under a blanket;
+  - they wake, have breakfast and leave for work.
+  Each person keeps a varied but repeatable routine.
+- Office staff sit typing at their desks and make one or two short trips a day: to a colleague's
+  desk, to the plant, or to the meeting room.
+- Lighting follows what people are doing:
+  - in a lit flat, the part where someone sleeps stays dark;
+  - the TV glows only while someone is watching;
+  - the bedside lamp is on while someone gets ready for bed.
+- Every move is a walk, smooth at 1×, 3× and 10×. A save reloads to exactly the same picture.
+- No change to the simulation, the economy or the save format. Created By Shane BlackbuRn
+
+### Numbered lift shafts (docs/SHAFT-FLOOR-NUMBERS.md; drawing only)
+- Lift shafts are now dark and steel-panelled, with a large grey floor number (`G`, `1`, `2`...,
+  `B1`, `B2`...) centred on the rear panel at every landing, drawn in an original vector stroke
+  style that stays sharp at every zoom.
+- The car hides its floor's number as it passes and carries its own lit floor indicator on top.
+  The landing-door leaves and the per-landing indicator boxes are gone, following the approved
+  concept. Call lamps still light up where people wait.
+- No change to routing, capacity, construction, the simulation or saves.
+
+### SU2b: safe save-game backups, validation and recovery (SAFE-UPDATES-DESIGN §14.7; sandbox only, no user interface yet)
+- **Backups (snapshots):** a complete, verified, read-only copy of every save, `.bak`, `.tmp`,
+  numbered copy and the settings, with each file's original permissions and exact time recorded.
+  It is refused cleanly on low disk space, or when a save changes while it is being copied.
+- **Telling saves apart:** saves are checked by the target version's own loader, run on a copy in
+  a throwaway folder with a time limit:
+  - the game's new `--check-save` mode, or the 0.2.0 test build's `--save-info`;
+  - every case gets its own answer: missing, empty, too new, openable (with the tower's day and
+    time), damaged (with the reason) or unreadable;
+  - a test checks that both readers agree with the real Load on formats 1–9 and on damaged saves.
+- **Rollback plans:** for every slot, the plan decides what to keep, what to restore from the
+  backup and what to set aside. A tower made in a newer version is kept aside, and nothing is
+  overwritten silently. When both versions have progress, the player chooses.
+- **Restores:**
+  - one crash-safe transaction, with a fresh backup first;
+  - every replaced file is set aside rather than deleted;
+  - restored files get back their original permissions and times;
+  - a kill or failure at any step, a real full disk included, leaves exactly the old or the new
+    saves.
+- **Journal hardening (James 8077934920):** stricter record checks, no clean-up of folders the
+  transaction did not create, symlinked folders refused, and folders flushed to disk before the
+  journal is discarded. Renames can no longer turn into copies across bind mounts.
+- **Hardening (James 8080338494):**
+  - a save reader's answer is trusted only with the exit status its protocol gives, and only when
+    it gives exactly one clear verdict;
+  - a tower and its `.bak` always come from the same timeline (an orphan `.bak` is set aside, never
+    paired with another tower);
+  - a restore never removes or adopts a file it did not make, even one with identical bytes (it is
+    kept and reported);
+  - a move that reports failure is never trusted.
+- **Not yet:** there is no menu for this yet. Test fixtures only; nothing touches real saves,
+  installs or migrates. The session lock (SU3) and key custody (SU4) are still to come.
+
+### SU2a: crash-safe update journal (SAFE-UPDATES-DESIGN §14.6; sandbox only, not used by the game)
+- **Journal:** a write-ahead update journal with recovery. A crash or a failed write at any step
+  leaves the update files exactly as before, or exactly as after, never a mixture. This includes a
+  crash during recovery itself.
+- **Staging a release:** one transaction stages a verified release (trust record, floor and key
+  rotation) into a read-only version folder. Retries never apply a key rotation twice. Changed
+  staged files and revoked keys are refused.
+- **Replacing a folder:** stage, set the old folder aside under a unique name, then place the new
+  one (§8.6). Nothing is ever overwritten.
+- **Tightened:** a release may only retire its signing key, never revoke it; revocation is a
+  trust reset.
+- **Fixed:** read-only folders are moved correctly for a normal user. This was found by running the
+  tests as an unprivileged user.
+- **Hardening after James's review (8077064547):**
+  - a cancelled release's folder is always removed, even after a crash just after the commit;
+  - folders keep their exact permissions when set aside or rolled back (a 0750 folder had become
+    0700);
+  - a damaged or unreadable journal is refused before anything is touched;
+  - a failure whose recovery is still pending no longer claims "nothing was changed";
+  - renames across filesystems are refused instead of becoming a copy.
+- **Not yet:** test keys and throwaway folders only. Nothing installs, migrates or touches real
+  saves.
+
+### U4a: lifts through occupied rooms, core rules (RETROFIT-PROPOSAL rev 2 §15; owner approval 8054674565; work in progress)
+- A **lift shaft may pass through a café, office or flat**, as well as a lobby, in either build
+  order and at any position, with no room-size condition. The room keeps its id, tenants, staff,
+  rent and takings; nobody is evicted and nothing is demolished. Room types opt in through
+  `shaft_may_pass` in the rules. Stairs and other shafts still block a shaft.
+- **Lift spacing (Shano's decision): 3 clear bays edge to edge** between shafts on every floor they
+  share (`lift_min_gap_bays`, default 3, limit 0–8). Shafts on floors they don't share need no
+  gap. A 64-bay floor holds up to 11 shafts. Refusals name the near shaft, the floors and the
+  clearance ("needs 3 clear bays, has 2") and outline it.
+- **Older closer shafts are kept (grandfathered):** found when an older save loads; they can be
+  shortened or removed but never extended closer; undo restores the exact earlier state.
+- **No room is ever left without floor space:** a new room wholly covered by shafts (only possible
+  over grandfathered neighbours) is refused with the shafts named; existing rooms are never
+  removed or changed.
+- **Where people arrive in a crossed room:** its centre while uncovered, otherwise the middle of
+  the uncovered stretch nearest the centre. Rooms that no shaft crosses behave exactly as before.
+- **Save format 9** while a shaft crosses a non-lobby room, with a verified `pre-9` copy before
+  the first such save (see docs/SAVES.md).
+- Tests changed with the rule: the U3 test that a café or office blocks a shaft now checks the U4
+  matrix; "unit in the way" tests use stairs; U3 tests that need shafts closer than 3 bays use a
+  0-bay gap to stand in for older layouts.
+- **Not yet in this slice:** acceptance measurements and footage (U4c); moving a stair flight
+  (U4d).
+
+### Safe updates SU1: verification core (tooling only; not in the game, no real key)
+- New `updater/` (excluded from the game export):
+  - canonical JSON;
+  - the strict manifest schema;
+  - RSA-3072 signature checks;
+  - the trust state (rotation, revocation, trust reset, anti-replay floor with staged, active,
+    installed, removed and cancelled records);
+  - a strict streaming ustar reader that stages into a fresh private folder.
+- New tests, written first and seen failing: T2 (`test_su1_manifest`), T1 and T6
+  (`test_su1_trust`), T3 (`test_su1_ustar`).
+- New `tools/tests/test_update_package.sh` runs end to end in CI: a reproducible ustar update
+  package, signing with a throwaway test key, verification, staging identical to GNU tar's
+  extraction, and refusals.
+- Found while building it:
+  - Godot's `decompress_dynamic` hangs on data after a gzip stream, so streaming is used instead;
+  - Godot's file open follows dangling symlinks, so every path is checked first.
+
+### Safe updates: decisions recorded; SU1 primitives check (tooling only)
+- Shano accepted D1–D9. `docs/SAFE-UPDATES-DESIGN.md` revision 4 answers James's SU1 points
+  (a)–(d).
+- New `tools/su1/primitives_check.sh` (run in CI) shows at the system-call level:
+  - no-replace rename, exclusive creation, fsync and locking work with stock coreutils and
+    util-linux;
+  - Godot `Crypto` verifies and makes RSA-SHA256 signatures, cross-checked with OpenSSL;
+  - bounded gunzip refuses a decompression bomb.
+- Two findings shape the updater: Godot never calls fsync, and `DirAccess.rename` silently
+  replaces existing files.
+- Test keys only. No game change, no real key, no install.
+
+### About & Credits: motto line removed (owner request 8064023051)
+- The line "Quality. Honesty. Integrity." is no longer shown on the About & Credits screen, at
+  Shano's request. "RBSB — Respect Between Solid Brothers", every name and role, the
+  third-party acknowledgements and "Created By Shane BlackbuRn" are unchanged. `test_credits`
+  now checks that the line is absent (red before the change).
+
+### Upgrade tooling: edge cases from James's review 8062585603 (tests first)
+- `find-my-saves.sh` read only the first word of a shortcut's command, so a shortcut starting
+  `env __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia …/play-test-profile.sh` (the
+  owner's) was reported as "unknown". It now splits the command the way the Desktop Entry
+  Specification does, skips `env` and its NAME=value words, and shows them ("with: …").
+- `copy-saves-to-test-profile.sh`: if the test profile's saves folder already existed but was
+  empty, the checked copy was moved INSIDE it (`saves/.copy-XXXX/…`), so the game would not have
+  seen the saves. An empty folder is now replaced and the copy renamed into place (`mv -T`). A
+  file there, or a folder holding only folders, is refused with nothing changed.
+- `install-desktop-entry.sh --nvidia-offload` (with or without `--test-profile`) keeps the NVIDIA
+  PRIME choice in the menu entry. A second option was silently ignored before; unknown or
+  combined-with-`--remove` options are now refused.
+- Tests: `test_save_scripts.sh` 65 checks (root and ordinary user), `test_desktop_entry.sh`.
+- docs/LARGE-TOWER-REQUIREMENTS.md records the owner's large-tower request (8063111851) as a
+  future requirement. It authorises no implementation.
+
+### Upgrading from a build played with its test profile (James 8061732211, owner 8061782515)
+- **Found in review:** the backup and copy scripts only looked in the normal profile
+  (~/.local/share/RBSB-Tower). A tower played with an older build's `./play-test-profile.sh`
+  lives in that build's `test-profile/` instead, so the scripts could back up and copy a stale
+  tower without saying so. Fixed, with a regression that failed on the old scripts.
+- `find-my-saves.sh` (new; reads only): every place holding saves, newest first, each slot
+  with its game day and time, balance, rooms, people, format and when saved (read by the game
+  itself with a throwaway data folder, `-- --save-info=FILE`), and what each RBSB-Tower shortcut
+  or menu entry starts and which saves it opens.
+- `backup-my-saves.sh --from <folder>` and `copy-saves-to-test-profile.sh --from <folder>`: say
+  where the tower is (a build folder, its test-profile, or a saves folder). With saves in more
+  than one place and no `--from`, both refuse and list the places. Copying shows each slot and
+  asks for confirmation (`--yes` for scripts). The backup's name and MANIFEST record where it
+  came from and where to restore it.
+- `install-desktop-entry.sh --test-profile`: the menu entry starts `play-test-profile.sh`, so it
+  opens the same tower as a shortcut to that script; the installer says which saves an entry
+  opens.
+- TEST-NOTES rewritten for this path: find, back up and copy from the old build's test profile,
+  confirm day and balance before launch, keep the old build and shortcut, switch in the same
+  kind of place, restore into the folder the MANIFEST names.
+- Tests: `test_save_scripts.sh` (56 checks: the owner's layout with a stale normal profile,
+  refusals, `--from` forms, every file unchanged, shortcut report, throwaway data folder),
+  `test_desktop_entry.sh` (`--test-profile`), `test_save_summary` (3), CI smoke with a real
+  v0.1.0 save in an old build's test profile.
+- **Demolishing stairs under a rider (regression added):** `test_u4d_flight_live` now demolishes
+  a flight while someone riding the lift plans to walk to it, with and without another flight.
+  Both fail with the U4d rider fix disabled ("route walks where there is no floor"; the save is
+  refused) and pass with it, so the earlier "inferred" coverage is now tested.
+
+### About & Credits (owner-approved, Issue #4; UI only)
+- **About & Credits** replaces About in the main and pause menus: "RBSB — Respect Between Solid
+  Brothers", the motto *Quality. Honesty. Integrity.*, and the credits, with roles exactly as
+  approved:
+  - Shane BlackbuRn: Creator & Creative Director;
+  - Claude (Anthropic): AI Development & Software Engineering;
+  - James (ChatGPT / OpenAI): AI Design, Quality Assurance & Technical Review;
+  - Godot Engine and third-party contributors.
+- It says who is the human author and which helpers are AI, and that naming Anthropic, OpenAI
+  and Godot is an acknowledgement, not an endorsement. "Created By Shane BlackbuRn" stays.
+- **Third-party notices** opens inside the game. The text is the same as the package's
+  THIRD-PARTY-NOTICES.txt; both now come from one place (`ThirdPartyNotices`). The text scrolls
+  on small windows, so Close is always on screen.
+- **Fixed (all dialogs):** Tab and Shift+Tab could move keyboard focus out of a dialog to the
+  menu underneath. Focus now wraps inside the top dialog.
+- Changes no simulation or save code. Tests: `test_credits` (6). QA scenario `credits`.
+
+### U4d: move a stair flight (work in progress)
+- **Move this flight ($4,000):** a new button in the stair-flight inspector. The flight follows the
+  pointer along its own floors. The preview is green with the fee and the balance after, or red
+  with every conflict named and outlined:
+  - rooms, stairs or shafts in the way;
+  - missing support below;
+  - rooms resting on the flight where it stands;
+  - rooms that people can reach now but could not after the move;
+  - people on the flight.
+  A click moves it in one undoable step and charges $4,000 once. A refused click charges nothing
+  and keeps the move open. Esc, a right click or another tool cancels. Undo and redo reverse and
+  re-apply the place and the fee exactly.
+- **Only when the flight is clear:** if anyone is on the flight or crossing its bays, the move (and
+  its undo or redo) is refused with the count and "try again when the flight is clear". Nothing
+  waits to happen later.
+- **Reachability is compared with before:** no room that can be reached now may become
+  unreachable. Rooms already cut off do not block a move. The check uses the simulation's own
+  floors, landings and lobby entrances.
+- **Fixed (found while testing U4d):** someone riding a lift when the tower changed could keep a
+  plan to walk where a floor no longer was. A save made at that moment was refused on load, and the
+  walk crossed a missing cell. Such riders now re-plan when they get off. `verify()` now checks
+  every route as loading does, so the tests catch it.
+- Help: a "Move a stair flight" row. The fee is `economy.stair_move_fee` in the rules (4000).
+- **Fixed (found in the U4d footage):** after a build, demolition, shaft resize or flight move
+  the Undo and Redo buttons could show the state from before it (for example, Undo greyed out
+  right after building, until something else refreshed the bar). The bar now refreshes after the
+  action is recorded. Ctrl+Z always worked; only the buttons were stale.
+- The stair inspector now counts "On these stairs or crossing them", the same people the move
+  rule counts. Its demolish button reads "Demolish these stairs".
+- Known limitation: a fully stacked stair column cannot be moved in either order (the lower
+  flight holds up the upper one). Staggered flights can be moved one at a time.
+- QA scenario `u4d-move`: stills and a clip from the exported game, driven by the real pointer.
+
+### U4c: acceptance evidence for lifts through rooms (work in progress)
+- **Measurement harness** (`tools/transport_measure.gd`, test tooling, not exported): observes the
+  simulation without changing it (tested byte-for-byte) and reports completed and still-pending
+  trips, ages of people still waiting (sampled every minute), wait percentiles overall and by floor
+  and direction, re-plans, abandonments, full-car pass-bys and boardings per lift per hour, after a
+  discarded warm-up day. `tools/measure_retrofit.gd` runs the before/after protocol on the dense
+  G–29/B3 fixtures (`tools/transport_fixtures.gd`, including a staggered stair chain).
+- **Before/after on the same workload** (564 people, days 2–4): 90th-percentile lift wait 9,771 s
+  with the 2 edge lifts, 2,475 s with 2 interior shafts retrofitted, 1,172 s with 4; no room,
+  tenancy or daily income changed; built before the run or live at the morning rush, the measured
+  days match (wait percentiles identical; one still-waiting percentile differs by 1 s).
+- **Live edits at the dense rush** (new tests): build, extend, shorten and demolish a shaft
+  through occupied rooms with exact costs and refunds, every original room and tenancy kept, no
+  resident or member of staff lost, `verify()` clean on every tick; the same actions give the same
+  tower; saving before or after a retrofit and carrying on a day matches carrying on directly.
+- **Zoom never changes the simulation** (new test), and a `zoom-compare` QA scenario plus
+  `tools/zoom_compare.sh` for a short Intel/NVIDIA comparison on the owner's laptop (see
+  docs/HARDWARE-TESTING.md).
+- **"+N" queue count more legible:** 15 px digits (was 11) in a brighter amber box, raised to
+  clear heads; tested at every zoom.
+- QA scenario `u4-movie` records day and night rush footage from the exported game.
+
+### U4b: drawing, queues, preview and inspector for lifts through rooms (work in progress)
+- **Crossed rooms are re-laid, not cut.** Desks, tables, stools, sofas, kitchens and beds are
+  laid out again in the uncovered stretches, shared in proportion and scaled no smaller than
+  70%; if they cannot fit, a documented compact layout is used (bench row, standing ledge,
+  studio sofa). A plant fills a short niche and the entrance sign sits where people arrive.
+  People use the re-laid places; night lighting dims only the uncovered room, never a shaft;
+  flat windows and café steam follow the new layout.
+- **Passage plate** across the shaft at each landing it serves, so the lift reads as a core.
+- **Capped queues:** a queue stops halfway to the next lift on the same side, or at the built
+  edge; the rest are counted with a "+N" badge. Nobody is lost or drawn twice.
+- **Preview:** a legal drag lists what it passes through ("Passes through: Office Suite ×4
+  (floors 1–4). They stay open.") and how far the shaft can reach, and outlines those rooms. A
+  refused drag names the near shaft, outlines it, and marks the nearest columns that fit with
+  dashed green outlines ("Nearest columns that fit G–4: bays 20 and 32"). Handle drags name the
+  rooms too.
+- **Inspector:** a crossed room says "A lift passes through (bays a–b). The room stays open." and
+  links to the shaft; a shaft lists the rooms it passes through (with links) and any older,
+  closer neighbour ("Closer than the 3-bay spacing … built before the rule.").
+- **Help:** a new "Lift through rooms" row.
+- QA scenario `u4-wip` (exported build) records genuine WIP stills and checks.
+
+### P3.2: room state follows occupancy, day and night (P3 proposal §4/§6/§9.4; awaiting James's review)
+- **Lights follow real presence at the actual time.** An office is lit while anyone is in it, and
+  each desk's monitor is on only while its worker sits there. A flat is lit while a resident is
+  home and awake; its TV is on only while an awake resident sits on the sofa, and its curtains move
+  only while someone is home and awake. Nothing is lit or animated without a present person who
+  explains it (checked every 2 game minutes over a whole day in the tests).
+- **Sleep:** residents go to bed between 22:00 and 00:30 and wake between 05:45 and 06:45, spread
+  per person and per day, so lights go out one by one. A sleeper stays at their place in the dark
+  flat (a bed pose comes with P3.3); the flat's inspector says "(N asleep)".
+- **Cafés (interim until P3.4):** lit and steaming during the visitor window (10:00–20:00) or
+  while anyone is inside; a table steams only while a customer sits at it. The inspector shows
+  "Open (interim)" / "Closed (interim)" and Help gives the hours.
+- **Public and safety lighting kept:** lobbies, stairs and lift shafts are always lit; the exit
+  signs on stairs glow green as a separate, labelled safety layer (Help).
+- **Day and night:** a gradual sky (night, dawn, day, dusk) with the sun's and moon's arcs, stars
+  and skyline windows lit after dusk; unlit rooms are only slightly dimmer by day and dark at
+  night; flat windows show the night; the street and frame darken and the street lamps come on.
+- **Help** gains rows for room lights and the safety layer, and its rows now scroll when they do
+  not fit the window, so Close stays on screen at every size and UI scale (found by CI at
+  2560×1600). After James's QA (8051410943): under Godot 4.8 the last row could not be scrolled
+  into view, because the grid reported its height with each fractional row truncated but laid
+  the rows out rounded up. Help rows now have whole-pixel heights, and the scroll range is grown
+  to the rows' real extent after every layout. Tested on 4.7.2 and 4.8, headless and rendered.
+- No simulation, behaviour or save change (format 8 unchanged; identical transfer hash, snapshot
+  and save with or without lighting). Provisional artwork.
+
+### U3: lift shafts inside lobbies (design §12/§12.15, owner decisions U3-A to U3-E; design cleared by James 8043626329; awaiting James's review)
+- A **lift shaft may stand inside a lobby**, in either build order (a lobby section can also be
+  laid over a shaft). Both keep their own ids, prices and refunds. It is the only shared cell:
+  stairs, rooms and other shafts still cannot overlap anything.
+- **Every connected lobby keeps an entrance (U3-E):** a free run of at least 2 adjacent bays. A
+  shaft build, an extension into the lobby floor, a lobby laid over shafts, an undo, a redo or
+  an undone demolition that would leave a lobby without one is refused with "This would block
+  every entrance of Lobby, bays a–b: leave 2 free bays." Nothing changes on refusal.
+- **Where people arrive and leave:** a lobby section without a shaft over its centre keeps
+  exactly its old entrance point, so towers without a shaft in a lobby route exactly as before. A
+  covered centre moves to the middle of the nearest free 2-bay run, and a fully covered section
+  is no entrance. People re-plan when a shaft is added, resized or removed, and nobody arrives or
+  leaves inside a shaft.
+- **Pointing and inspecting:** a shared cell targets the shaft (hover, inspect, demolish). The
+  shaft's inspector has a link to every lobby it stands in (one shaft can touch two across an
+  empty bay), and a lobby's inspector links to each shaft in it, directly under the description.
+  A click on a lift's end grip without dragging now opens that lift (nothing changes), so a short
+  shaft whose grips cover it at low zoom can still be inspected.
+- **Fixes after James's QA (8045486728):** the inspector no longer hides and rebuilds its link
+  and lift buttons on its live refresh (4 times a second), which swallowed a click held across a
+  refresh. Unchanged links keep their buttons. The live figures (people, the lift's car) sit
+  straight under the details, above the links and buttons (Shano's choice), in a block whose
+  height is fixed per room type: room for the longest text each line can take, measured in the
+  panel's own font and width. Changing figures therefore never move a button. The build preview now
+  gives the approved §12.4 feedback: "Inside Lobby, bays a–b. The lobby is unchanged." (both
+  lobbies for a shaft across two), "Around Lift Shaft, … The shaft is unchanged." for a lobby laid
+  around a shaft, and for a refused placement every structure in the way is outlined in amber and
+  listed. Select hover on a shaft in lobbies says which (§12.5), also on its end grip.
+- **Structure:** support is judged on the layout after the change (a cell the lobby still holds
+  keeps supporting); a lobby cannot be demolished while a shaft stands in it, and the shaft is
+  named and outlined (L3).
+- **Drawing:** shafts are drawn above lobbies and below people. A lobby with a shaft is furnished
+  only outside the shaft spans, with the revolving door on its first real entrance and a glazed
+  entry with a green sign on every other entrance. Lobbies without a shaft look exactly as before.
+- **Saves:** format **8** is written only while a shaft stands in a lobby, otherwise format 7, so
+  such towers still open in the previous build (checked with the exact `eaaffed7d29f` export). The
+  first format 8 save over an older-format slot first keeps a verified copy,
+  `slot_N.v7-K.rbsbsave`, that is never overwritten. See docs/SAVES.md.
+
+### L: connected lobbies and whole-lobby demolition (Shano's 8026795012, L1–L3 approved 8028307342; awaiting James's review)
+- Lobby sections built end to end form **one connected lobby**, whatever the order or direction
+  they were built in. A section between two lobbies joins them, undoing it splits them again,
+  and a gap or any other room keeps lobbies apart. Each section still costs one section's price.
+- **Demolishing any section targets the whole connected lobby (L1).** It is one action with the
+  exact summed refund and one undo/redo step. Undo restores every section with its original id.
+- It is **refused as a whole** while anything stands on, or is dug below, any part of the lobby.
+  The preview outlines every blocker, and the tip and toast name them ("Cannot demolish this
+  lobby: Office Suite on floor 1 is on it or below it. Remove it first."). A refusal changes
+  nothing: money, rooms, people and history stay as they were. A refund that would pass the
+  money limit is refused before any change.
+- L3: a lift or stairs cannot stand inside a lobby today (one room per cell). The explicit
+  refusal for an overlapping shaft arrives with U3, which is where overlap becomes possible.
+  Lobby demolition never removes or resizes a shaft or stairs beside it.
+- The inspector shows one lobby from any section: span, number of sections, total cost and
+  refund, blockers, and a "Demolish this lobby" button. The Select hover outlines the whole lobby.
+- The lobby build preview says which lobby a section joins, or that it bridges two.
+- **Seamless joins:** no end walls between sections. The first section is the entrance (door,
+  feature wall, reception); the sections after it continue the hall as a lounge (original art).
+- **No save-schema change:** groups are derived from the rooms, so old saves group by themselves.
+  This is tested with the real v0.1.0 save, whose two touching lobbies sit under one office.
+- Tests: 12 core and 7 scene tests, written first and failing on the old behaviour. They cover
+  every build order, bridges, gaps, refusal from every section for blockers over either end or
+  the middle and across sections (multi-storey, basement below), the money limit, undo when
+  the space was reused, the old save, and a busy lobby removed while people walk through it.
+  In that case nobody is lost or duplicated, everyone re-routes, and saves replay exactly.
+- QA `l-lobbies`: real input at 1024×720, 1600×900, 2560×1600 and 3840×2160 (software
+  renderer), with a pixel probe at each join and a before/after against the pre-L build.
+
+### U2: lift-shaft end handles with an honest preview (Shano's R4; cleared by James 8028010396)
+- In the Select tool, the selected lift (or the lift under the cursor) shows grips at its top and
+  bottom ends. Dragging one previews, before release, exactly what will happen:
+  - added floors in green, removed floors in amber;
+  - the first floor that cannot change in red, with the unit in the way outlined;
+  - a tip beside the shaft giving the new floors and the exact price or refund, and, if the drag
+    asks for more than is possible, where it stops and why (for example "Office Suite on floor
+    7 is in the way", "Not enough money…", the plot's highest floor, the minimum height, rooms
+    resting on a floor, or nothing built under a raised bottom).
+- Releasing applies the largest legal span through the same resize the inspector uses, as one
+  undoable step. A blocked release changes nothing and says why. Esc, a right click, a release
+  over docked UI or a dialog cancel. Space + drag still pans. Wheel zoom works during a drag.
+- The inspector's Extend/Shorten buttons use the same plan, and each refusal is also written out
+  under them (not only as a hover hint).
+- The lift's car, riders, queues, transfer in progress and ids are kept when it is resized,
+  including mid-transfer. Tests check undo, redo and save/reload replay against the uninterrupted
+  game. No simulation, rules or save-format change. Service-floor selection is not part of this
+  (later slice).
+- Fixed in U1 (James 8024432000): `test_a_tall_inspector_scrolls_inside_its_column` no longer
+  races the inspector's live refresh.
+
+### U1: docked construction UI and natural panning (Shano's Linux Mint feedback; cleared by James 8024432000)
+- The construction tools, cursor position, clock and speed buttons live in a full-width strip
+  docked along the bottom, and the room inspector in a column docked on the right (Shano's
+  choice, D1). Both, and the top bar, are opaque and reserve their space: the tower is shown only
+  in the area left over and is never hidden behind them. The inspector scrolls inside its column;
+  in a narrow window the tools drop their second line (key and price stay in the hover hint).
+- The camera works on that tower area: every edge of the plot and the deepest basement can be
+  dragged into view above the strip and left of the inspector, Home centres the tower area, zoom
+  stays on the point under the cursor, and the view keeps its centre through resize, fullscreen
+  and interface-size changes.
+- **Panning:** in the Select tool, press and drag with the left button (a press that moves less
+  than 6 px is still a click and inspects). With any tool, hold Space and drag with the left
+  button; nothing is built or demolished. Tapping Space still pauses and resumes (on release).
+  Middle or right drag, WASD and the arrow keys still pan, and the wheel still zooms. Build,
+  demolish and lift-drag clicks are unchanged.
+- Fix: mouse wheel steps over the HUD no longer zoom the tower; presses over docked UI never reach
+  the world.
+- New QA scenario `--qa=u1-ui` drives every gesture through the engine's input with real events,
+  at any resolution, plus all interface sizes and fullscreen.
+- No simulation, rule or save change: the P3.1 behaviour-neutrality hashes are unchanged.
+
+### P3.1: people visible in their rooms (behaviour-neutral; awaiting James's review)
+- Everyone in a room is now drawn there: workers at their own desk (offices redrawn with six desks
+  in two staggered rows of three), residents on the sofa or in the kitchen, café guests on the
+  lowest free seat (four table seats and four counter stools), then standing places along the
+  counter when the seats are full (no café capacity is imposed in P3.1). They sit down at desks,
+  seats and the sofa.
+- Coming in and setting off are walks between the room's door point and the spot at walking
+  speed, timed so they join the corridor walk with no jump. A departure that finds no route walks
+  them back in. These walks are drawing only and take no simulation time.
+- Zoomed out (figures too small to read) each occupied room shows an exact count (teal border; lift
+  cars keep the amber "×N"). The room inspector shows "Inside now: N", the same number.
+- **Behaviour unchanged:** over two natural days of the review tower, every lift transfer, the
+  simulation state (without the new fields), the accounts and the balance are identical to P2
+  (598e6b8), checked by hash in the test suite.
+- **Saves: schema 7** adds `spot` and `room_since` per person, validated on load; schema 6 saves
+  upgrade (see docs/SAVES.md).
+- New QA scenario `--qa=p3-rooms`: the review tower built by mouse, then office arrivals, café
+  lunch, flats in the evening and at night, and the whole tower by day and night, with a
+  "provisional artwork" label. The game has no day/night lighting yet (a later P3 slice).
+
+### Packaging (P3.1 private test candidate; game files unchanged from 3b514ec)
+- `play-test-profile.sh` starts the game with its own saves, settings and logs in
+  `./test-profile` inside the package folder, so testing never touches the normal saves.
+- The package now ships `THIRD-PARTY-NOTICES.txt` (Godot's MIT licence and every bundled
+  component's licence, including Open Sans under SIL OFL 1.1, written from the engine itself) and
+  `PCK-CONTENTS.txt` (the engine's listing of every file inside the game data), plus
+  `TEST-NOTES.txt` with a checklist and known limitations. Every file is in `SHA256SUMS.txt`.
+- Asset gate: Godot packs are now checked through that listing (media and engine imports inside
+  must be listed in-game assets) instead of being flagged and left unchecked. CI checks the
+  launcher's isolation and runs the asset gate on the extracted package.
+
+### P2 status
+- P2 (truthful lift transport) passed James's independent technical gate at 598e6b8 and was
+  accepted by Shano on 2026-12-23. Nothing is released. The next step is `docs/P3-PROPOSAL.md`
+  (room life, routines, occupancy truth), which awaits Shano's approval.
+
+### Fixed (P2 review 7980106966)
+- **Saves:** loading now rejects a lift car whose `crossing` is someone who could not be crossing
+  (a never-issued id, someone in their room, on another floor, in another car or queued), and a
+  stop whose committed batch has lost a rider due out (which let someone board ahead of them).
+  Someone who gets off and then stops existing mid-transfer (their room demolished) is recorded as
+  −1, not a dangling id. Someone who just got off must still hold their car slot, so an unrelated
+  person on the same floor cannot be passed off as them (review 7983061483); a re-plan during the
+  transfer keeps the slot.
+- **Shaft shortened under an open stop:** riders whose ride now ends on this floor are committed to
+  get off first, even if the stop's batch was finished; nobody boards ahead of them.
+- **Queues no longer jump:** people going up queue left of the doors and people going down right,
+  each keeping their side; the line moves up smoothly behind a boarder; a boarder starts from where
+  they stood; someone walking up arrives at the door edge on their side (not inside the doorway)
+  and steps out to their place; someone getting off steps out of their slot.
+  Cars passing a floor are drawn moving through it.
+- **Tests:** tamper regressions for both save findings (written first, failing before the fix);
+  the whole-stop save test now compares each reload with the original game run uninterrupted;
+  a shortened-shaft-mid-stop test; a deleted-while-crossing test; a six-hour natural continuity
+  test (both directions queueing, nobody drawn moves over 6 px between quarter-tick samples);
+  pause and mid-transfer reload keep the picture.
+- New QA scenario `--qa=p2-queue`: a mixed tower with basement cafés, built by mouse, where a
+  lobby queue naturally holds both directions; films that lobby for 20 s at 1x.
+- **Asset inventory check** rewritten (`tools/asset_inventory_check.py`, inventory schema 2):
+  NUL-separated paths, media found by content as well as extension, video/3D/archive formats,
+  duplicate records, structured provenance and approval, licence policy, a `--release` mode and a
+  `--package` manifest-vs-package mode, with a self-test.
+
+### Changed (P2, part 2: drawing the lift truthfully)
+- **Every rider is drawn** (was at most 8 of 16), each in a stable slot in three staggered depth
+  rows (6 front, 5 middle, 5 back), so heads stay visible and nobody jumps when someone leaves.
+- **Exactly one painter per person:**
+  - queue: a back lane, slightly raised and shaded, so people walking out pass in front;
+  - a boarder crossing the doors: moves from the head of the queue to their slot over their 4 s;
+  - riders: drawn by the car;
+  - walkers and climbers: the front lane.
+  Someone getting off is a walker from the moment they cross.
+- **Zoomed out** (riders drawn as simple shapes): an exact "×N" count on each car with riders.
+- **Diagnostic overlay** (QA/review aid, labelled on screen, off by default; F3 or `--qa-overlay`):
+  - per car: id, floor, direction, doors, aboard/capacity, getting off, waiting here and per floor;
+  - per person at close zoom: an id > destination tag.
+- New QA scenario `--qa=p2-lift`. It builds a tower from an empty plot with the mouse (no staging),
+  finds the first natural stop where 2+ get off and 2+ get on, films it, logs every door crossing
+  to `p2-transfers.jsonl`, and takes stills of that stop.
+- Tests:
+  - `test_lift_drawing_layout.gd`: 16 slots inside the car, distinct, 6/5/5;
+  - `test_lift_drawing.gd`: through a rush, no one drawn twice, nobody drawn who isn't travelling,
+    and every rider drawn (the car's own count is checked, so a drawing cap would fail);
+  - the zoomed-out badge is exact, with none on an empty car;
+  - pan, zoom and the overlay leave the simulation identical.
+
+### Changed (P2, part 1: one person through the lift doors at a time)
+- People get on and off a lift car **one at a time**, every 4 s (was all at once). Each car fixes a
+  batch when its doors open: everyone getting off first, in boarding order, then the people waiting
+  for the stop's direction, in arrival order, up to the room left. Latecomers board only after the
+  batch, while there is room and the doors have been open under 90 s, so no stop stays open longer
+  than 90 + 33 × 4 + 15 s.
+- People leaving one stop now walk away at least 4 x-units apart. Before, several often overlapped
+  as one figure.
+- Each wait and ride is timed to that person's own crossing tick.
+- Riders keep a stable slot in the car, for drawing (next part).
+- R2 tower, day 1 (fresh, no staging), before (4827bc4) → after:
+  - trips 07–10: 48 → 48; trips 16–19: 147 → 146 (−0.7 %);
+  - average wait 50 → 57 s, ride 73 → 78 s, trip 224 → 237 s;
+  - closest same-direction walkers from one stop: 0 → 4 x-units.
+- Save **schema 6**: each car's transfer state (step, crossing, stop direction, batch, slots) is
+  saved and strictly validated. Schema 5 saves upgrade with nobody mid-transfer.
+- `TowerSim.transferred` signal (instrumentation only, never saved).
+- Tests:
+  - `tests/unit/test_lift_transfers.gd` (13 tests): one at a time, off before on, capacity,
+    mixed destinations, late arrivals, the hold limit, adversarial arrivals with first-come-first-
+    served fairness, slots, crossing/step rules, all-day walking gaps, shaft edits mid-transfer,
+    the midnight boarding;
+  - in `test_sim_save.gd`: saves on every tick of a whole stop, 13 transfer-state tamper cases,
+    and the schema 5 upgrade in every door state.
+
+### Added (asset licensing gate, owner follow-up on PR #3)
+- `data/asset_inventory.json`: every media file in the repository, with its SHA-256, origin, author,
+  source, licence, edits and owner QA status. It also lists the engine components (Godot, MIT; Open
+  Sans, OFL 1.1) and the material that was rejected or is reference-only.
+- `tools/tests/test_asset_inventory.sh`, a CI step that fails on an unlisted, missing or changed
+  media file.
+- `docs/ASSET-LICENSING.md`: the rules, the audit, and the status of the audio candidates.
+  `docs/QUALITY.md` gains asset-licensing and audio gates.
+- Audit result: all game art is project-made (drawn in code, no image files) and there is no audio.
+  Open item before any release package: ship the MIT and OFL notice texts inside the package.
+
+### Added (slice S1: simulation kernel)
+- Basements: up to 3 levels (B1–B3) under the plot. A basement room must be dug under built space
+  (every bay above it built); the space above cannot be removed while a basement hangs from it.
+  Cafés may be built in basements. The ground under the plot is drawn as a cross-section.
+- Deterministic game clock (1 tick = 1 game second; day 1 starts at 07:00) with frame-rate-independent
+  stepping for 1×/3×/10× and a per-frame cap. Not yet shown in the HUD (slice S5).
+- Operating ledger: lifetime income and expenses alongside construction and refunds; expenses never
+  push the balance below zero and no total can exceed the loadable range.
+- Room data for later slices: rent, upkeep, occupants and guest capacity (not yet used in play).
+- Save schema 2 with migration from schema 1 (v0.1.0 saves load unchanged; see docs/SAVES.md).
+- Floor names: G, 1, 2 … and B1, B2 … in the status line, room info and placement rules.
+
+### Added (slice S2: stairs and lift shafts)
+- Stairs (2 bays, link a floor with the one above) and lift shafts (3 bays, 2 to 33 floors). A
+  shaft costs a base price plus a price per floor served; key 5 / 6 or the tool bar.
+- Lift placement by press-drag-release over the floors to serve, with a live preview and exact
+  cost; a click builds the shortest shaft. Releasing over the HUD or pressing Esc cancels.
+- Lift inspector: Extend up/down and Shorten top/bottom, charging or refunding exactly one floor.
+  Each button explains when it is unavailable (for example, a room rests on that floor).
+  Undo/redo restores size and money exactly.
+- Multi-storey support rules: anything may rest on a shaft or stairwell top; a structure crossing
+  the ground is anchored by it; structures can't be removed or shortened from under others.
+- Detailed original artwork for both: concrete shaft, guide rails, counterweight, machine room,
+  ropes, landing doors, a lit car; stairs with block walls, flights, handrails and exit signs.
+- Saves store a structure's height (one-storey rooms are unchanged, so existing saves still load).
+- Not yet: lift cars do not move and nobody uses stairs or lifts (slices S3/S4). The car is drawn
+  parked at the lowest floor and labelled as such in the inspector.
+
+### Added (slice S3: people, routes and lifts — simulation only, not yet drawn)
+- A deterministic people simulation (docs/SIMULATION.md): office staff arrive in the morning and go
+  home in the evening, residents go out and come back (and sometimes stay in), café visitors come
+  and go through the day. Everyone walks along built floors and takes the quickest route by stairs
+  and lifts; rooms nobody can reach are recorded.
+- Lift cars with collective control: a car carries up to 16 people, stops for riders' floors and
+  for people waiting to travel its way, turns when nothing lies ahead, and holds its doors for late
+  arrivals only for a bounded time. Resizing or removing a shaft in use puts riders down safely and
+  everyone re-plans.
+- Save schema 3: an optional, fully validated record of every person, route, queue and lift car, so
+  a game saved mid-journey continues exactly. Schema 2 saves upgrade unchanged.
+- Slice S4 (below) runs and draws the simulation; slice S5 adds occupancy and the daily economy.
+
+### Added (slice S4: the tower comes alive — gameplay in progress, prototype art)
+- The game clock runs while playing: a time panel with pause, 1×, 3× and 10× (Space pauses and
+  resumes; [ and ] or , and . change speed). Time stands still while any dialog is open, and a
+  loaded game starts paused. (Brought forward from slice S5.)
+- People, lift queues, stair climbers and lift cars are drawn from the simulation every frame,
+  smoothed between ticks: cars move between floors, doors open and close, floor indicators and
+  call lamps follow the car and the waiting people.
+- The lift inspector shows the car's floor, direction, doors, riders and queue live; rooms show
+  who is in.
+- Saves now include the people and lifts (schema 3 `sim` block): a game saved mid-journey
+  continues exactly, including after a restart.
+- Pace retune so movement reads at 1×: slower walking, stairs and lift travel, and realistic door
+  timings (docs/SIMULATION.md).
+- **Art status:** the drawing of people, cars, rooms and sky is a prototype and is *not* visually
+  approved. A CGI-style art direction is being agreed on PR #3 before any art is rolled out.
+
+### Added (slice S5: occupancy and the daily economy)
+- Offices and apartments start vacant. Once a unit can be reached from a ground-floor lobby, a
+  tenant moves in within two game hours and the new staff or household walk in from the street. A
+  unit nobody can reach for a whole day loses its tenants. Vacant units are dimmed with a hanging
+  sign (a plain indicator, not final art); the inspector says when the tenant arrives, or why none
+  will.
+- The day closes at midnight: rent from every let unit, café takings for every visitor actually
+  served, and upkeep for every structure are booked into the ledger. The balance never goes below
+  zero; any shortfall is reported. A toast summarises each day.
+- **Finances** (B or the top-bar button) replaces the construction-only budget panel: yesterday and
+  the last seven days by room type, staff, residents and units let, today's visitors, trips and
+  lift waits, a seven-day history and the lifetime ledger. Fits the 1024×720 minimum window.
+- The top bar shows the population (staff and residents) instead of construction spending; the
+  inspector shows each room's rent, takings and upkeep.
+- Save schema 4: occupancy and the daily accounts (28 days of reports) are saved and strictly
+  validated. Schema 3 saves with people upgrade with every unit let; older saves start with every
+  unit vacant.
+
+### Added (slice S6, first part: settings, system report, menu entry)
+- Settings: **Interface size** (100%, 90%, 80%: smaller leaves more room for the tower; the
+  interface always fits the window) and **Frame rate cap** (off, 30, 60, 120, 144). Both are saved;
+  unknown values in the settings file are ignored.
+- **System report** (Menu > About > System report, or `./RBSB-Tower.x86_64 -- --system-report`):
+  renderer, GPU, driver, OS, CPU, memory and display, flagging software rendering. Copy or save it;
+  nothing is sent anywhere and it holds no personal paths.
+- **Application menu entry:** `install-desktop-entry.sh` in the game folder adds RBSB-Tower to the
+  desktop menu (Games) for the current user, without sudo; `--remove` takes it out again. It never
+  overwrites or removes an entry it did not create. An original application icon (also the window
+  icon; provisional, like all current art).
+- Not in this part: graphics quality presets and the renderer decision, which wait for the agreed
+  art direction.
+
+### Fixed (P1: passenger bookkeeping, after the owner playtest audit)
+- A lift never answered a call from B1: floor -1 doubled as the "no request" value. When B1 was the
+  nearest call, the idle car stopped answering every call, so one person waiting on B1 could freeze
+  the lift for the whole tower. "No request" now has its own value outside every floor. Tested from
+  every floor B3–8 with the car parked at each floor, plus competing, reversed and basement-only calls.
+- The lift wait included the ride: it was measured from joining the queue to getting off (one
+  measured case: 25 s queueing and a 45 s ride were recorded as a 70 s wait). It is now counted the
+  moment someone boards. Ride time (boarding to getting off) and whole-trip time (setting off to
+  arriving) are recorded separately, as are re-planned and abandoned trips. Finances shows today's
+  average and longest wait, average ride and average trip, or "none yet".
+
+- New QA scenario `--qa=b1-pickup`: a basement-café tower built through the normal rules with
+  no staging. It waits for a café visitor to call the lift from B1 and checks the car collects
+  them; with `--write-movie` it films the close-up. It runs in CI on the exported build.
+- A flaky integration check (lift selection by click) is now deterministic: the test framed the
+  tower by setting the camera zoom without its target, so the camera kept easing and the click
+  landed elsewhere about half the time (reproduced on the previous commit as well).
+
+- (P1 correction, found by independent QA) A rider whose shaft was shortened under them was put
+  down at the new end and their cut-short ride was recorded as a completed ride. Their ride is
+  now no longer timed from the moment it is cut short, and the trip counts as re-planned or
+  abandoned. Tested with and without a save and load between the shortening and the stop.
+
+### Changed (P1)
+- Save schema 5: each person records when they boarded and when their trip began, and the daily
+  accounts gain ride, trip, re-plan and abandoned figures. Each closed day says how its lift
+  figures were obtained. Schema 4 saves load: their closed days are kept but marked legacy (their
+  waits included the ride, and the new figures are "not recorded", never invented). The upgrade day
+  counts only what happens after loading, and riders already in a car are not timed. See
+  docs/SAVES.md.
+
+### Changed
+- Room catalogue descriptions no longer mention behaviour that is not implemented.
+- The rent, upkeep and occupant numbers in the room catalogue are now used in play; they are first
+  estimates and will be balanced in later milestones.
+
+### Fixed
+- Removing a lift shaft while its car carried several riders set only some of them down (the loop
+  skipped riders while they were taken out of the car). Found by a new integration test.
+- `--fullscreen` on the command line was overridden by the saved window setting at startup; it now
+  wins for that session and is not saved unless a setting is changed.
+- Money actions that would push the balance or a lifetime total past the storable maximum are
+  refused (previously demolition at the limit produced an unsaveable game).
+- Clock stepping gives the exact tick count for equal frame schedules (7 or 144 fps gave 29/30).
+
+### Testing tools
+- Benchmark records the GPU actually used, renderer, driver, resolution, refresh rate, vsync and
+  frame cap; new `--qa-vsync` and `--qa-max-fps` options.
+- `bench-this-pc.sh` in test builds: non-destructive benchmark on the default GPU and, when present,
+  with NVIDIA render offload. See docs/HARDWARE-TESTING.md.
+- 2560×1440 and 2560×1600 (16:10) added to the screenshot/layout matrix; 1024×768 and 2560×1600
+  now run in CI.
+- `bench-this-pc.sh` validates each measurement separately (exit status, timeout, fresh result, GPU
+  actually used, fullscreen, vsync and cap) and ends with COMPLETE/INCOMPLETE and a matching exit
+  status; covered by a mocked-GPU regression test and a CI run against the real game.
+
 ## [0.1.0] — unreleased (in review)
 
 Construction foundation. Pre-alpha; not yet approved for release.
