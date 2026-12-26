@@ -1,0 +1,500 @@
+{
+ "skin_weights": {
+  "Human": {
+   "verts": 19158,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "MASK",
+    "MASK",
+    "MASK"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 0,
+   "max_influences": 8,
+   "LR_weight_asymmetry_over_5pct": [
+    [
+     "clavicle.L",
+     63.6,
+     59.0
+    ],
+    [
+     "upperleg01.L",
+     237.8,
+     258.8
+    ],
+    [
+     "upperleg02.L",
+     486.5,
+     451.4
+    ],
+    [
+     "tongue05.L",
+     12.7,
+     11.0
+    ]
+   ]
+  },
+  "Human.eyebrow001": {
+   "verts": 124,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "SUBSURF"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 0,
+   "max_influences": 4,
+   "LR_weight_asymmetry_over_5pct": []
+  },
+  "Human.eyelashes01": {
+   "verts": 250,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "SUBSURF"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 0,
+   "max_influences": 4,
+   "LR_weight_asymmetry_over_5pct": []
+  },
+  "Human.high-poly": {
+   "verts": 1064,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "SUBSURF"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 0,
+   "max_influences": 3,
+   "LR_weight_asymmetry_over_5pct": []
+  },
+  "Human.male_casualsuit03": {
+   "verts": 2499,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "SUBSURF"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 2,
+   "max_influences": 11,
+   "LR_weight_asymmetry_over_5pct": [
+    [
+     "breast.L",
+     10.0,
+     9.0
+    ],
+    [
+     "upperarm01.L",
+     55.4,
+     52.5
+    ],
+    [
+     "pelvis.L",
+     43.4,
+     51.5
+    ],
+    [
+     "upperleg01.L",
+     66.4,
+     88.9
+    ],
+    [
+     "upperleg02.L",
+     134.8,
+     102.7
+    ],
+    [
+     "wrist.L",
+     17.3,
+     27.7
+    ],
+    [
+     "lowerleg01.L",
+     86.7,
+     96.8
+    ],
+    [
+     "foot.L",
+     23.3,
+     21.4
+    ]
+   ]
+  },
+  "Human.shoes01": {
+   "verts": 1722,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "SUBSURF"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 6,
+   "max_influences": 9,
+   "LR_weight_asymmetry_over_5pct": []
+  },
+  "Human.short02": {
+   "verts": 1755,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "SUBSURF"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 0,
+   "max_influences": 6,
+   "LR_weight_asymmetry_over_5pct": [
+    [
+     "oculi01.L",
+     24.5,
+     26.4
+    ]
+   ]
+  },
+  "Human.teeth_base": {
+   "verts": 3868,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "SUBSURF"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 0,
+   "max_influences": 1,
+   "LR_weight_asymmetry_over_5pct": []
+  },
+  "Human.tongue01": {
+   "verts": 226,
+   "armature_modifier": [
+    [
+     "Human.rig",
+     false
+    ]
+   ],
+   "modifiers": [
+    "ARMATURE",
+    "SUBSURF"
+   ],
+   "unweighted_verts": 0,
+   "weight_sum_off_by_2pct": 0,
+   "max_influences": 8,
+   "LR_weight_asymmetry_over_5pct": [
+    [
+     "tongue05.L",
+     12.7,
+     11.0
+    ]
+   ]
+  }
+ },
+ "joint_alignment": {
+  "root": {
+   "head": [
+    0.0,
+    0.065,
+    0.955
+   ],
+   "inside_body": false,
+   "depth_mm": 0.1
+  },
+  "spine05": {
+   "head": [
+    0.0,
+    -0.006,
+    0.965
+   ],
+   "inside_body": false,
+   "depth_mm": 3.4
+  },
+  "spine02": {
+   "head": [
+    0.0,
+    0.031,
+    1.184
+   ],
+   "inside_body": true,
+   "depth_mm": 3.2
+  },
+  "neck01": {
+   "head": [
+    0.0,
+    -0.013,
+    1.534
+   ],
+   "inside_body": true,
+   "depth_mm": 3.4
+  },
+  "head": {
+   "head": [
+    -0.0,
+    -0.044,
+    1.63
+   ],
+   "inside_body": false,
+   "depth_mm": 3.6
+  },
+  "clavicle.L": {
+   "head": [
+    0.023,
+    -0.027,
+    1.457
+   ],
+   "inside_body": true,
+   "depth_mm": 3.5
+  },
+  "upperarm01.L": {
+   "head": [
+    0.194,
+    -0.018,
+    1.428
+   ],
+   "inside_body": true,
+   "depth_mm": 3.9
+  },
+  "lowerarm01.L": {
+   "head": [
+    0.235,
+    -0.007,
+    1.174
+   ],
+   "inside_body": true,
+   "depth_mm": 4.3
+  },
+  "wrist.L": {
+   "head": [
+    0.251,
+    -0.023,
+    0.913
+   ],
+   "inside_body": true,
+   "depth_mm": 4.3
+  },
+  "clavicle.R": {
+   "head": [
+    -0.023,
+    -0.027,
+    1.457
+   ],
+   "inside_body": true,
+   "depth_mm": 3.5
+  },
+  "upperarm01.R": {
+   "head": [
+    -0.194,
+    -0.018,
+    1.428
+   ],
+   "inside_body": true,
+   "depth_mm": 3.9
+  },
+  "lowerarm01.R": {
+   "head": [
+    -0.235,
+    -0.007,
+    1.174
+   ],
+   "inside_body": true,
+   "depth_mm": 4.3
+  },
+  "wrist.R": {
+   "head": [
+    -0.251,
+    -0.023,
+    0.913
+   ],
+   "inside_body": true,
+   "depth_mm": 4.3
+  },
+  "upperleg01.L": {
+   "head": [
+    0.113,
+    0.005,
+    0.953
+   ],
+   "inside_body": false,
+   "depth_mm": 2.5
+  },
+  "lowerleg01.L": {
+   "head": [
+    0.129,
+    0.005,
+    0.521
+   ],
+   "inside_body": false,
+   "depth_mm": 4.1
+  },
+  "foot.L": {
+   "head": [
+    0.129,
+    0.009,
+    0.067
+   ],
+   "inside_body": true,
+   "depth_mm": 3.9
+  },
+  "upperleg01.R": {
+   "head": [
+    -0.113,
+    0.005,
+    0.953
+   ],
+   "inside_body": false,
+   "depth_mm": 2.5
+  },
+  "lowerleg01.R": {
+   "head": [
+    -0.129,
+    0.005,
+    0.521
+   ],
+   "inside_body": false,
+   "depth_mm": 4.1
+  },
+  "foot.R": {
+   "head": [
+    -0.129,
+    0.009,
+    0.067
+   ],
+   "inside_body": true,
+   "depth_mm": 3.9
+  }
+ },
+ "shoulders": {
+  "height_diff_mm": 0.0,
+  "mirror_error_mm": 0.0,
+  "width_m": 0.389
+ },
+ "arms_neutral": {
+  "L": {
+   "upperarm_from_vertical_deg": 9.4,
+   "elbow_bend_deg": 8.0,
+   "forearm_twist_vs_upperarm_deg": 11.5,
+   "upperarm_dir": [
+    0.158,
+    0.039,
+    -0.987
+   ],
+   "forearm_dir": [
+    0.06,
+    -0.06,
+    -0.996
+   ]
+  },
+  "R": {
+   "upperarm_from_vertical_deg": 9.4,
+   "elbow_bend_deg": 8.0,
+   "forearm_twist_vs_upperarm_deg": 11.5,
+   "upperarm_dir": [
+    -0.158,
+    0.039,
+    -0.987
+   ],
+   "forearm_dir": [
+    -0.06,
+    -0.06,
+    -0.996
+   ]
+  }
+ },
+ "legs_neutral": {
+  "L": {
+   "thigh_from_vertical_deg": 2.0,
+   "knee_bend_deg": 2.1,
+   "ankle_gap_m": null
+  },
+  "R": {
+   "thigh_from_vertical_deg": 2.0,
+   "knee_bend_deg": 2.1,
+   "ankle_gap_m": null
+  },
+  "ankle_gap_m": 0.257
+ },
+ "clothing_neutral": {
+  "male_casualsuit03": {
+   "skin_through_cloth_verts_excl_openings": 1551,
+   "worst_mm": 30.0,
+   "examples": [
+    [
+     -0.05,
+     -0.05,
+     1.56
+    ],
+    [
+     -0.06,
+     -0.04,
+     1.57
+    ],
+    [
+     -0.05,
+     -0.04,
+     1.55
+    ],
+    [
+     -0.06,
+     -0.03,
+     1.55
+    ],
+    [
+     -0.05,
+     -0.06,
+     1.55
+    ],
+    [
+     -0.05,
+     -0.05,
+     1.56
+    ]
+   ]
+  },
+  "shoes01": {
+   "skin_through_cloth_verts_excl_openings": 0,
+   "worst_mm": 0.0,
+   "examples": []
+  },
+  "lowest_shoe_point_mm": -27.5
+ }
+}
