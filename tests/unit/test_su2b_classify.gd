@@ -102,3 +102,50 @@ func test_a_reader_that_changes_its_file_is_not_trusted() -> void:
 	var r := _classify(f, "check-save", writer)
 	check(r.ok and r.value.status == "unreadable", "a reader that wrote to its copy is not trusted: %s" % (r.value if r.ok else r.error))
 	check_eq(FileAccess.get_sha256(f), sha, "the original was never handed to it")
+
+
+## James 8080338494 #1: a verdict is accepted only with the exit status its reader's protocol
+## gives for it, and only when it is the one, well-formed verdict line. Anything else is unreadable.
+## - check-save: exactly one RBSB-CHECK-SAVE line; ok with exit 0, refused with exit 1.
+## - save-info (6526a9b, whose `--save-info` always quits with 0): exactly one "<name>: " verdict
+##   line, with exit 0.
+func _fake(lines: Array, code: int) -> PackedStringArray:
+	var body := ""
+	for l: String in lines:
+		body += "printf '%%s\\n' '%s'; " % l
+	return PackedStringArray(["sh", "-c", body + "exit %d" % code, "sh"])
+
+
+func test_verdicts_must_match_the_exit_status_and_be_unambiguous() -> void:
+	SaveCorpus.write(CORPUS)
+	var f := CORPUS.path_join("f3.rbsbsave")
+	var ok := "RBSB-CHECK-SAVE ok format=3 day=2 time=08:40"
+	var no := "RBSB-CHECK-SAVE refused The save file is damaged."
+	var info_ok := "f3.rbsbsave: OK - Day 2 · 08:40, $1,000, 4 rooms, 9 people, format 3, saved 2026-12-25 10:00"
+	var info_no := "f3.rbsbsave: NOT READABLE - The save file is damaged."
+	var cases := [
+		["check-save", [ok], 0, "openable"],
+		["check-save", ["engine noise", no, "more noise"], 1, "damaged"],
+		["check-save", [ok], 42, "unreadable"],
+		["check-save", [ok], 1, "unreadable"],
+		["check-save", [no], 0, "unreadable"],
+		["check-save", [ok], 139, "unreadable"],
+		["check-save", [ok, no], 0, "unreadable"],
+		["check-save", [ok, ok], 0, "unreadable"],
+		["check-save", ["RBSB-CHECK-SAVE ok format=x", ok], 0, "unreadable"],
+		["check-save", ["RBSB-CHECK-SAVE maybe", no], 1, "unreadable"],
+		["check-save", ["nothing to see"], 0, "unreadable"],
+		["save-info", ["noise", info_ok], 0, "openable"],
+		["save-info", [info_no], 0, "damaged"],
+		["save-info", [info_ok], 42, "unreadable"],
+		["save-info", [info_ok], 1, "unreadable"],
+		["save-info", [info_ok, info_no], 0, "unreadable"],
+		["save-info", [info_ok, info_ok], 0, "unreadable"],
+		["save-info", ["f3.rbsbsave: PERHAPS - fine", info_ok], 0, "unreadable"],
+		["save-info", ["other.rbsbsave: OK - Day 2 · 08:40, $1, 1 rooms, 0 people, format 3, saved x"], 0, "unreadable"],
+	]
+	for c: Array in cases:
+		var r := _classify(f, c[0], _fake(c[1], c[2]))
+		check(r.ok, "%s %s exit %d: classified (%s)" % [c[0], c[1], c[2], r.error])
+		if r.ok:
+			check_eq(r.value.status, c[3], "%s %s exit %d -> %s (%s)" % [c[0], c[1], c[2], c[3], r.value.get("reason", "")])

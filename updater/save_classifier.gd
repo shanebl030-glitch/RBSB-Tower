@@ -78,7 +78,7 @@ static func _run(io: UpdaterIO, command: PackedStringArray, mode: String, file: 
 		return UpdaterResult.success({"reason": "the reader did not finish within %d s and was stopped" % timeout_s, "status": "unreadable"})
 	if UpdaterIO.sha256_file(copy) != sha:
 		return UpdaterResult.success({"reason": "the reader changed its copy of the file", "status": "unreadable"})
-	var v := _parse_check(text) if mode == "check-save" else _parse_info(text, copy.get_file())
+	var v := _parse_check(text, code) if mode == "check-save" else _parse_info(text, copy.get_file(), code)
 	v["wrote_log"] = wrote_log
 	return UpdaterResult.success(v)
 
@@ -89,24 +89,54 @@ static func _find_logs(dir: String) -> PackedStringArray:
 	return (out[0] as String).strip_edges().split("\n", false) if not out.is_empty() else PackedStringArray()
 
 
-static func _parse_check(text: String) -> Dictionary:
-	var ok := RegEx.create_from_string("(?m)^RBSB-CHECK-SAVE ok format=([0-9]{1,4}) day=([0-9]{1,9}) time=([0-9]{2}:[0-9]{2})$").search(text)
+## The reader protocols (James 8080338494 #1). A verdict counts only when it is the single
+## well-formed verdict line and the process exited with the status that protocol gives for it:
+## - check-save: exactly one line starting `RBSB-CHECK-SAVE`; `ok` with exit 0, `refused` with
+##   exit 1.
+## - save-info (6526a9b): exactly one line starting `<file name>:`; its `--save-info` always
+##   quits with 0 (game_controller.gd at that commit), so any other status is abnormal.
+## Anything else (another status, a crash, no verdict, two verdicts, a malformed one) is
+## `unreadable`: the reader did not give a trustworthy answer.
+static func _lines(text: String) -> PackedStringArray:
+	return text.replace("\r", "").split("\n", false)
+
+
+static func _unreadable(why: String) -> Dictionary:
+	return {"reason": why, "status": "unreadable"}
+
+
+static func _parse_check(text: String, code: int) -> Dictionary:
+	var marked: Array = Array(_lines(text)).filter(func(l: String) -> bool: return l.begins_with("RBSB-CHECK-SAVE"))
+	if marked.size() != 1:
+		return _unreadable("the reader gave %s" % ("no verdict" if marked.is_empty() else "%d verdicts" % marked.size()))
+	var line: String = marked[0]
+	var ok := RegEx.create_from_string("^RBSB-CHECK-SAVE ok format=([0-9]{1,4}) day=([0-9]{1,9}) time=([0-9]{2}:[0-9]{2})$").search(line)
 	if ok != null:
+		if code != 0:
+			return _unreadable("the reader said ok but exited with status %d" % code)
 		return {"day_time": "Day %s %s" % [ok.get_string(2), ok.get_string(3)], "format": int(ok.get_string(1)), "status": "openable"}
-	var no := RegEx.create_from_string("(?m)^RBSB-CHECK-SAVE refused (.{1,500})$").search(text)
+	var no := RegEx.create_from_string("^RBSB-CHECK-SAVE refused ([\\x20-\\x7e]{1,500})$").search(line)
 	if no != null:
+		if code != 1:
+			return _unreadable("the reader refused the file but exited with status %d" % code)
 		return {"reason": no.get_string(1), "status": "damaged"}
-	return {"reason": "the reader gave no verdict", "status": "unreadable"}
+	return _unreadable("the reader's verdict is malformed")
 
 
-static func _parse_info(text: String, name: String) -> Dictionary:
+static func _parse_info(text: String, name: String, code: int) -> Dictionary:
+	var marked: Array = Array(_lines(text)).filter(func(l: String) -> bool: return l.begins_with(name + ":"))
+	if marked.size() != 1:
+		return _unreadable("the reader gave %s" % ("no verdict" if marked.is_empty() else "%d verdicts" % marked.size()))
+	if code != 0:
+		return _unreadable("the reader exited with status %d" % code)
+	var line: String = marked[0]
 	# The copy's name is a save file name (letters, digits, '.', '_', '-'), so '.' is the only
 	# character with a meaning in a pattern.
 	var esc := name.replace(".", "\\.")
-	var ok := RegEx.create_from_string("(?m)^%s: OK - Day ([0-9]{1,9}) \\S+ ([0-9]{2}:[0-9]{2}), .*, format ([0-9]{1,4}), saved .*$" % esc).search(text)
+	var ok := RegEx.create_from_string("^%s: OK - Day ([0-9]{1,9}) \\S+ ([0-9]{2}:[0-9]{2}), .*, format ([0-9]{1,4}), saved .*$" % esc).search(line)
 	if ok != null:
 		return {"day_time": "Day %s %s" % [ok.get_string(1), ok.get_string(2)], "format": int(ok.get_string(3)), "status": "openable"}
-	var no := RegEx.create_from_string("(?m)^%s: NOT READABLE - (.{1,500})$" % esc).search(text)
+	var no := RegEx.create_from_string("^%s: NOT READABLE - (.{1,500})$" % esc).search(line)
 	if no != null:
 		return {"reason": no.get_string(1), "status": "damaged"}
-	return {"reason": "the reader gave no verdict", "status": "unreadable"}
+	return _unreadable("the reader's verdict is malformed")

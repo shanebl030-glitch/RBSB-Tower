@@ -29,8 +29,11 @@ compare() { # $1 label, $2 classify output, $3 load output
 	while read -r _ name verdict; do
 		n=$((n + 1))
 		load=$(grep "^LOAD $name " <<<"$3" | awk '{print $3}')
-		want=$([ "$load" = ok ] && echo openable || echo not-openable)
-		got=$([ "$verdict" = openable ] && echo openable || echo not-openable)
+		want=$([ "$load" = ok ] && echo openable || echo refused)
+		# A refusal must be a protocol-conforming verdict (James 8080338494 #1): damaged (the
+		# reader's refusal with its documented exit status), or empty/unsupported (decided
+		# before the reader runs). "unreadable" would mean the real reader broke its protocol.
+		case "$verdict" in openable) got=openable ;; damaged|empty|unsupported) got=refused ;; *) got="$verdict" ;; esac
 		if [ "$got" = "$want" ] && [ -n "$load" ]; then echo "  ok   $1 $name: $verdict (Load: $load)"; else echo "  FAIL $1 $name: $verdict, but Load says '$load'"; fail=1; fi
 	done < <(grep '^CLASSIFY ' <<<"$2")
 	local want_n
