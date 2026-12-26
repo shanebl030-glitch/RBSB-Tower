@@ -71,6 +71,24 @@ benchmarks and Shano's approval before any code.
   - A requirement applies only once its facility has shipped. Legacy saves get a defined
     starting rating.
 
+## Owner requirement: built-in upgrades and a `.deb` package at every approved milestone (recorded 26 December 2026; design only)
+
+Recorded from PR #3 comment 8085327396 (Shano's requirement, relayed by James). It does not
+interrupt approved work, and it does not make the unsafe or unfinished updater ready.
+
+- **At every approved playable beta or stable milestone, Shano wants:**
+  1. a built-in upgrade path, so the installed game updates without unpacking a new build or
+     repointing the launcher;
+  2. an installable Linux Mint/Ubuntu amd64 `.deb` package.
+- **How it fits the plan:**
+  - the safe-updates design reconciles it with SU3/SU4 (`docs/SAFE-UPDATES-DESIGN.md` §22);
+  - the in-game update flow is built on SU4 (offline: install from file) and SU5 (online check,
+    which still needs separate network approval);
+  - the `.deb` is a new stage, SU7, after SU4 and before the first packaged milestone.
+- **Until those gates pass:** any test beta is labelled manual/test-only and ships with the
+  verified manual migration procedure.
+- **Not authorised by this record:** no release, merge, signing or deployment.
+
 ## Future environmental milestone: dynamic sky, weather, seasons and location (recorded 26 December 2026; not started)
 **Status:** future milestone only. Recorded at Shano's request (PR #3, 8080712722); the location
 and climate choice was approved for the roadmap in 8080761394. **Neither is permission to start.**

@@ -36,7 +36,9 @@ Wording used throughout:
   any interruption, the result is a verified compatible pair, never a mixture.
 - Rollback goes to a **compatible pair**, checked with the real old reader where one exists, even
   after a newer version has migrated and saved.
-- No root and no system-wide install: everything stays in Shano's home folder.
+- No root and no system-wide install in portable mode: everything stays in Shano's home folder.
+  The Debian package (§22) is a separate, explicit mode whose files only the package manager
+  changes; the game itself still never runs as root.
 - Offline play is never affected, and an **offline route** works with no network at all.
 - Nothing is applied without Shano's explicit approval of that exact release and that exact save
   plan.
@@ -45,7 +47,8 @@ Wording used throughout:
 - Automatic or silent updates; background services.
 - Delta patches: every update is a whole, verified build.
 - Converting a newer save down to an older format.
-- Other platforms or packaging systems (Windows, Flatpak, Snap, AppImage, apt).
+- Other platforms or packaging systems (Windows, Flatpak, Snap, AppImage). The Debian package
+  Shano now requires at approved milestones is a separate, explicit install mode: see §22.
 - Publishing a release: each one still needs Shano's approval under CLAUDE.md.
 - Any network feature before separate approval (SU5, §14).
 
@@ -1367,6 +1370,71 @@ lock, the pre-launch health gate. Shano's real saves stay untouched.
 | Explicit tower/`.bak` pairing; orphan `.bak` set aside, never paired; `to_slot` brings the tower's own `.bak` | §14.8, §6.5 |
 | Restore ownership by recorded device/inode/birth-time identity; same-bytes foreign files preserved and reported | §14.8 |
 | Fake non-zero `mv` exit tested | §14.8 |
+
+## 22. Revision 9: built-in upgrades and the `.deb` package (Shano's requirement 8085327396; design for review)
+
+**Status:** recorded and reconciled with SU3/SU4. Nothing is implemented, and nothing changes
+SU3's agreed gates.
+
+**The requirement.** At every approved playable beta or stable milestone, Shano wants:
+1. an in-game upgrade path, so the installed game updates without unpacking a build or
+   repointing the launcher;
+2. an installable amd64 `.deb` for Linux Mint and Ubuntu.
+
+### 22.1 Two install modes, always explicit
+| | Portable (user-owned) | Debian package (dpkg-managed) |
+|---|---|---|
+| Game files | in the user's home (§4, D1) | `/opt/rbsb-tower/`, owned by root and dpkg (proposed) |
+| Who replaces them | the SU updater (§7–§9), no root | only the system package manager |
+| Saves and settings | `~/.local/share/RBSB-Tower/` | the same folder; dpkg never touches it |
+| Rollback | §6.5 compatible pair, by the updater | reinstall the previous verified `.deb`, then the §6.5 save plan |
+
+- The game reports its mode in Help → About and in the Updates dialog. The mode is decided by the
+  install location (a dpkg-owned path), never guessed from files that could be copied.
+- **No two updaters on one install.** In package mode, the in-game flow never writes
+  package-owned files and never runs as root. It hands a verified `.deb` to the system package
+  manager, and the user authorises the install as usual (for example the desktop's package
+  installer, or `pkexec`). The exact handoff is decision D10.
+- In portable mode, only the SU updater path is used, once it has passed its gates. Moving from
+  portable to package mode is a one-time, consented migration (§22.3).
+
+### 22.2 What carries over unchanged from the SU design
+- **Trust (§5).** The same signed manifest lists every artefact with its digest, the `.deb`
+  included. A `.deb` that does not match a signed manifest is never offered or handed over.
+  Signed metadata and verified payloads stay mandatory for production updates.
+- **Channels.** The manifest's channel field is `beta` or `stable`. Betas are opt-in. Only
+  explicitly approved milestones are advertised, never CI builds.
+- **Saves first (§6).**
+  - Before an upgrade in either mode: a verified snapshot (SU2b), then the save plan.
+  - The new version's own reader classifies the saves (`--check-save`). In package mode the
+    candidate `.deb` is unpacked as the user into a throwaway folder (`dpkg-deb -x`, no root),
+    and its binary runs only as a sandboxed reader, before anything is installed.
+  - No save is overwritten without consent. Shano's real saves remain out of scope for
+    development (§6.6).
+- **Consent (§7.2).** Bound to the exact digest, version and channel shown: installed and
+  proposed version, the changelog, the save plan and the rollback route.
+  - No forced or silent updates.
+  - Progress, errors and cancellation are shown.
+- **Offline first.** "Install from file" (SU4) works with no network. "Check for updates" is SU5
+  and still needs separate network approval (D3).
+
+### 22.3 New work, as stages
+| Stage | Content | Depends on |
+|---|---|---|
+| SU4 (extended) | The Updates dialog shows installed vs proposed version, channel, changelog and save plan; "Install from file" for both modes (the package mode hands off to the system); the mode shown. | SU1–SU3 |
+| SU7 | The `.deb` package: versioned metadata, dependencies, a desktop/menu entry, the approved icon, licence notices, and a launcher that keeps working across versions. Tested on clean Mint and Ubuntu systems (VM or container): install, upgrade, downgrade/rollback, uninstall, purge and reinstall; saves and settings survive all of them. Also: migration from existing portable betas (explicit source selection, backups first) and the handoff tests (offline, failure, cancellation, wrong channel, wrong package, recovery). | SU4, SU6 |
+| SU5 | The online check, both modes; separate approval. | SU4 |
+
+The first packaged milestone needs SU7 and James's QA. Until then, any test beta is labelled
+manual/test-only and comes with the verified manual migration procedure.
+
+### 22.4 Decisions for Shano (proposed; not decided)
+| # | Decision | Options | Recommendation |
+|---|---|---|---|
+| D10 | How the game hands a `.deb` to the system | Open it in the desktop's package installer; or run `pkexec apt install ./file.deb` after showing the exact command | The desktop installer (the familiar Mint prompt). `pkexec` as a fallback, with the exact command shown first. |
+| D11 | Where packages come from | Files attached to approved releases (install from file / SU5 check), or a signed apt repository | Files from approved releases; an apt repository adds hosting, a second key and its own signing process. |
+| D12 | Install location and package name | `/opt/rbsb-tower` with package `rbsb-tower`, or `/usr/games` | `/opt/rbsb-tower`, package `rbsb-tower`: the game ships as one self-contained bundle. |
+| D13 | Portable mode after packaging | Keep it for test builds, or retire it | Keep it for test builds and for Shano's current setup until he chooses to migrate. |
 
 Created By Shane BlackbuRn
 
