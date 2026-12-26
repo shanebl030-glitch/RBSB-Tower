@@ -210,10 +210,11 @@ func _paint_lifts(rec: ArtMesh, view: Rect2, detail: bool, people_shown: bool, z
 		if not detail and aboard > 0:
 			_paint_badge(rec, rect.position + TransportArt.car_rect(rect.size, car_k).get_center(), aboard, zoom)
 		if detail:
-			var shown := Floors.label(roundi(floor_pos))
+			TransportArt.draw_car_indicator(local, TransportArt.car_rect(rect.size, car_k), Floors.label(roundi(floor_pos)), dir)
 			for f in range(r.floor_index, r.top_floor() + 1):
 				var c: Vector2i = calls.get(f, Vector2i.ZERO)
-				TransportArt.draw_landing_signals(local, rect.size, r.top_floor() - f, shown, dir, c.x == 1, c.y == 1)
+				if c != Vector2i.ZERO:
+					TransportArt.draw_call_lamps(local, rect.size, r.top_floor() - f, c.x == 1, c.y == 1)
 		if diagnostics and car != null:
 			var cr := TransportArt.car_rect(rect.size, car_k)
 			_tags.append([rect.position + Vector2(cr.position.x, cr.position.y - 12.0), _car_tag(car)])

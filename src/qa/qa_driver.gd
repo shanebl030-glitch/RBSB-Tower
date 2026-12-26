@@ -14,6 +14,10 @@
 ##                                   structure, rooms, anim, ui) to measure what each costs
 ##   --qa-vsync=off|on               benchmark: vsync during measurement (default off = uncapped)
 ##   --qa-max-fps=<n>                benchmark: frame-rate cap during measurement (default 0 = none)
+##   --qa=shaft-numbers | shaft-numbers-movie   numbered lift shafts (docs/SHAFT-FLOOR-NUMBERS.md):
+##                                   stills by day and night at close, normal and far zoom with the
+##                                   basements; the movie mode films the moving car (run with
+##                                   --write-movie; --qa-seconds per segment, default 10)
 ##   --qa=zoom-compare               U4c/James 8055239643: the same busy tower and simulation work at
 ##                                   wide, mid and close zoom; --qa-seconds is per view (default 60),
 ##                                   --qa-speed=1|3|10 (default 1), --qa-max-fps (default 60),
@@ -138,6 +142,10 @@ func _run() -> void:
 			await _u4_movie()
 		"u4d-move":
 			await _u4d_move()
+		"shaft-numbers":
+			await _shaft_numbers(false)
+		"shaft-numbers-movie":
+			await _shaft_numbers(true)
 		"credits":
 			await _credits()
 		_:
@@ -3683,3 +3691,65 @@ func _read_line(path: String) -> String:
 func _read_int(path: String) -> Variant:
 	var line := _read_line(path)
 	return line.to_int() if line.is_valid_int() else null
+
+
+# --- numbered lift shafts (docs/SHAFT-FLOOR-NUMBERS.md) ------------------------------------------
+
+## The people tower (14 storeys with --qa-capital >= 5000000, else 6) with its lift extended to B2,
+## so the numbers run B2, B1, G, 1... Stills (or, with `movie`, footage of the moving car) by day
+## and night at close, normal and far zoom. Drawing only: the simulation is checked consistent.
+func _shaft_numbers(movie: bool) -> void:
+	var lift := await _people_setup()
+	if lift == null:
+		return
+	var r := game.resize_lift(lift.id, -2, lift.height + 2)
+	_expect(r != null and r.is_ok(), "Lift extended down to B2: %s" % (r.message if r != null else "no result"))
+	lift = game.state.get_room(lift.id)
+	game.hud.toasts.clear()
+	var car: LiftCar = game.sim.cars.get(lift.id)
+	_expect(car != null, "The extended lift has its car")
+	if car == null:
+		return
+	var top := lift.top_floor()
+	var area := game.hud.world_rect()
+	var whole := minf(1.0, area.size.y / ((top + 4) * WorldGrid.FLOOR_H))
+	_move(Vector2(5, 5))
+	if movie:
+		var per := seconds if seconds > 0.0 else 10.0
+		var segs: Array = []
+		# [what, time of day, zoom, follow the car?, speed]
+		for seg: Array in [["morning, close-up following the car", 8 * 3600 + 5 * 60, 2.0, true, SimClock.Speed.NORMAL],
+				["morning, normal zoom", 8 * 3600 + 20 * 60, 0.9, false, SimClock.Speed.NORMAL],
+				["evening, whole shaft at 3x", 17 * 3600 + 10 * 60, whole, false, SimClock.Speed.FAST],
+				["night, close-up following the car", 22 * 3600 + 40 * 60, 2.0, true, SimClock.Speed.NORMAL]]:
+			game.set_speed(SimClock.Speed.PAUSED)
+			var target := game.sim.day_start(game.sim.day() + (1 if game.state.clock.seconds % SimClock.SECONDS_PER_DAY > int(seg[1]) else 0)) + int(seg[1])
+			game.run_ticks(maxi(target - game.state.clock.seconds, 0))
+			var f0 := Engine.get_frames_drawn()
+			var t0 := game.state.clock.seconds
+			game.set_speed(int(seg[4]))
+			for i in int(per * 30):
+				var fl: float = game.view.sim_layer.car_view(car).x if seg[3] else (top - 2) * 0.5
+				_frame_world(29.5, fl + 0.5, float(seg[2]))
+				await _frames(1)
+			segs.append({"what": seg[0], "start_frame": f0, "end_frame": Engine.get_frames_drawn(), "start_tick": t0, "end_tick": game.state.clock.seconds})
+		game.set_speed(SimClock.Speed.PAUSED)
+		_write_json("shaft-numbers-movie%s.json" % _suffix(), {"segments": segs})
+	else:
+		# [file, time of day, zoom, floor to centre (-99: the car's)]
+		for shot: Array in [["15a-shaft-day-normal", 9 * 3600 + 40 * 60, 0.9, 3.0],
+				["15b-shaft-day-close", 9 * 3600 + 41 * 60, 2.3, -99.0],
+				["15c-shaft-basements-close", 9 * 3600 + 42 * 60, 1.6, -0.6],
+				["15d-shaft-day-far", 9 * 3600 + 43 * 60, whole, (top - 2) * 0.5],
+				["15e-shaft-night-normal", 22 * 3600 + 30 * 60, 0.9, 3.0],
+				["15f-shaft-night-close", 22 * 3600 + 31 * 60, 2.3, -99.0],
+				["15g-shaft-night-far", 22 * 3600 + 32 * 60, whole, (top - 2) * 0.5]]:
+			var target := game.sim.day_start(game.sim.day()) + int(shot[1])
+			if target < game.state.clock.seconds:
+				target += SimClock.SECONDS_PER_DAY
+			game.run_ticks(target - game.state.clock.seconds)
+			var fl: float = game.view.sim_layer.car_view(car).x + 0.5 if shot[3] == -99.0 else float(shot[3])
+			_frame_world(29.5, fl, float(shot[2]))
+			await _frames(20)
+			await _shot(shot[0])
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])

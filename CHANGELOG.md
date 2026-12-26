@@ -7,6 +7,15 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Numbered lift shafts (docs/SHAFT-FLOOR-NUMBERS.md; drawing only)
+- Lift shafts are now dark and steel-panelled, with a large grey floor number (`G`, `1`, `2`...,
+  `B1`, `B2`...) centred on the rear panel at every landing, drawn in an original vector stroke
+  style that stays sharp at every zoom.
+- The car hides its floor's number as it passes and carries its own lit floor indicator on top.
+  The landing-door leaves and the per-landing indicator boxes are gone, following the approved
+  concept. Call lamps still light up where people wait.
+- No change to routing, capacity, construction, the simulation or saves.
+
 ### SU2b: safe save-game backups, validation and recovery (SAFE-UPDATES-DESIGN §14.7; sandbox only, no user interface yet)
 - **Backups (snapshots):** a complete, verified, read-only copy of every save, `.bak`, `.tmp`,
   numbered copy and the settings, with each file's original permissions and exact time recorded.

@@ -5,6 +5,8 @@ extends Node2D
 var type_id: String = ""
 var size: Vector2 = Vector2.ZERO
 var visual_seed: int = 0
+## The lowest floor the structure spans (a lift shaft's floor numbers start there).
+var floor_index: int = 0
 ## RoomArt.JOIN_* flags (lobby sections of one connected lobby); see set_joins.
 var joins: int = 0
 ## U3: the shared-lobby drawing (shaft spans, real entrance), or null for the classic one.
@@ -16,10 +18,11 @@ var light: RoomLighting.LightState = null
 var _anim: RoomAnimLayer
 
 
-func setup(p_type_id: String, bay: int, floor_index: int, width: int, p_seed: int, height: int = 1) -> void:
+func setup(p_type_id: String, bay: int, p_floor_index: int, width: int, p_seed: int, height: int = 1) -> void:
 	type_id = p_type_id
+	floor_index = p_floor_index
 	visual_seed = p_seed
-	var r := WorldGrid.room_rect(bay, floor_index, width, height)
+	var r := WorldGrid.room_rect(bay, p_floor_index, width, height)
 	position = r.position
 	size = r.size
 	_anim = RoomAnimLayer.new()
@@ -35,7 +38,7 @@ func _draw() -> void:
 	# The static interior is recorded once into a single mesh: one draw call per room.
 	if _mesh == null:
 		var rec := ArtMesh.new()
-		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed), joins, layout, room_layout)
+		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed), joins, layout, room_layout, floor_index)
 		_mesh = rec.build()
 	draw_mesh(_mesh, null)
 

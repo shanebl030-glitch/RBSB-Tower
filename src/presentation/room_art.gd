@@ -39,13 +39,13 @@ const ACCENTS: Array[Color] = [Color("e8a33d"), Color("3cb4a4"), Color("d9654f")
 
 
 ## `room_layout` (U4b): the re-laid furniture of a room crossed by lift shafts (RoomLayout), or
-## null for the classic drawing.
+## null for the classic drawing. `bottom_floor`: the lowest floor of a lift shaft (its numbers).
 static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomNumberGenerator, joins: int = 0,
-		layout: LobbyLayout = null, room_layout: RoomLayout = null) -> void:
+		layout: LobbyLayout = null, room_layout: RoomLayout = null, bottom_floor: int = 0) -> void:
 	# Transport structures span several storeys and have their own artwork (no glass shell).
 	match type_id:
 		"lift":
-			TransportArt.draw_lift(ci, size, rng)
+			TransportArt.draw_lift(ci, size, rng, bottom_floor)
 			return
 		"stairs":
 			TransportArt.draw_stairs(ci, size, rng)
