@@ -1,0 +1,95 @@
+{
+ "build_problem": "",
+ "shots": [
+  {
+   "file": "1600x900_z0.4_classic.png",
+   "max_magnification": 0.0,
+   "people_drawn": 26,
+   "screen_scale": 0.459999997317791,
+   "sprite_tiers": {},
+   "sprites_drawn": 0,
+   "style": "classic",
+   "zoom": 0.4
+  },
+  {
+   "file": "1600x900_z0.4_makehuman.png",
+   "max_magnification": 0.0,
+   "people_drawn": 26,
+   "screen_scale": 0.459999997317791,
+   "sprite_tiers": {
+    "48": 11
+   },
+   "sprites_drawn": 11,
+   "style": "makehuman",
+   "zoom": 0.4
+  },
+  {
+   "file": "1600x900_z1.0_classic.png",
+   "max_magnification": 0.0,
+   "people_drawn": 26,
+   "screen_scale": 1.14999997615814,
+   "sprite_tiers": {},
+   "sprites_drawn": 0,
+   "style": "classic",
+   "zoom": 1.0
+  },
+  {
+   "file": "1600x900_z1.0_makehuman.png",
+   "max_magnification": 0.0,
+   "people_drawn": 26,
+   "screen_scale": 1.14999997615814,
+   "sprite_tiers": {
+    "96": 11
+   },
+   "sprites_drawn": 11,
+   "style": "makehuman",
+   "zoom": 1.0
+  },
+  {
+   "file": "1600x900_z2.2_classic.png",
+   "max_magnification": 0.0,
+   "people_drawn": 10,
+   "screen_scale": 2.53000000238418,
+   "sprite_tiers": {},
+   "sprites_drawn": 0,
+   "style": "classic",
+   "zoom": 2.2
+  },
+  {
+   "file": "1600x900_z2.2_makehuman.png",
+   "max_magnification": 0.0,
+   "people_drawn": 10,
+   "screen_scale": 2.53000000238418,
+   "sprite_tiers": {
+    "192": 4
+   },
+   "sprites_drawn": 4,
+   "style": "makehuman",
+   "zoom": 2.2
+  },
+  {
+   "file": "1600x900_z3.0_classic.png",
+   "max_magnification": 0.0,
+   "people_drawn": 9,
+   "screen_scale": 3.44999992847443,
+   "sprite_tiers": {},
+   "sprites_drawn": 0,
+   "style": "classic",
+   "zoom": 3.0
+  },
+  {
+   "file": "1600x900_z3.0_makehuman.png",
+   "max_magnification": 0.0,
+   "people_drawn": 9,
+   "screen_scale": 3.44999992847443,
+   "sprite_tiers": {
+    "192": 4
+   },
+   "sprites_drawn": 4,
+   "style": "makehuman",
+   "zoom": 3.0
+  }
+ ],
+ "tag": "1600x900",
+ "window": "(1280.0, 720.0)"
+}

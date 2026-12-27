@@ -1,0 +1,96 @@
+{
+ "build_problem": "",
+ "shots": [
+  {
+   "file": "2560x1600_z0.4_classic.png",
+   "max_magnification": 0.0,
+   "people_drawn": 26,
+   "screen_scale": 0.818418801105302,
+   "sprite_tiers": {},
+   "sprites_drawn": 0,
+   "style": "classic",
+   "zoom": 0.4
+  },
+  {
+   "file": "2560x1600_z0.4_makehuman.png",
+   "max_magnification": 0.0,
+   "people_drawn": 26,
+   "screen_scale": 0.818418801105302,
+   "sprite_tiers": {
+    "48": 11
+   },
+   "sprites_drawn": 11,
+   "style": "makehuman",
+   "zoom": 0.4
+  },
+  {
+   "file": "2560x1600_z1.0_classic.png",
+   "max_magnification": 0.0,
+   "people_drawn": 26,
+   "screen_scale": 2.04604697227478,
+   "sprite_tiers": {},
+   "sprites_drawn": 0,
+   "style": "classic",
+   "zoom": 1.0
+  },
+  {
+   "file": "2560x1600_z1.0_makehuman.png",
+   "max_magnification": 0.0,
+   "people_drawn": 26,
+   "screen_scale": 2.04604697227478,
+   "sprite_tiers": {
+    "96": 5,
+    "192": 6
+   },
+   "sprites_drawn": 11,
+   "style": "makehuman",
+   "zoom": 1.0
+  },
+  {
+   "file": "2560x1600_z2.2_classic.png",
+   "max_magnification": 0.0,
+   "people_drawn": 10,
+   "screen_scale": 4.50130343656764,
+   "sprite_tiers": {},
+   "sprites_drawn": 0,
+   "style": "classic",
+   "zoom": 2.2
+  },
+  {
+   "file": "2560x1600_z2.2_makehuman.png",
+   "max_magnification": 1.11946478695888,
+   "people_drawn": 10,
+   "screen_scale": 4.50130343656764,
+   "sprite_tiers": {
+    "192": 4
+   },
+   "sprites_drawn": 4,
+   "style": "makehuman",
+   "zoom": 2.2
+  },
+  {
+   "file": "2560x1600_z3.0_classic.png",
+   "max_magnification": 0.0,
+   "people_drawn": 7,
+   "screen_scale": 6.13814091682434,
+   "sprite_tiers": {},
+   "sprites_drawn": 0,
+   "style": "classic",
+   "zoom": 3.0
+  },
+  {
+   "file": "2560x1600_z3.0_makehuman.png",
+   "max_magnification": 1.52654285822064,
+   "people_drawn": 7,
+   "screen_scale": 6.13814091682434,
+   "sprite_tiers": {
+    "192": 4
+   },
+   "sprites_drawn": 4,
+   "style": "makehuman",
+   "zoom": 3.0
+  }
+ ],
+ "tag": "2560x1600",
+ "window": "(1151.0, 720.0)"
+}
