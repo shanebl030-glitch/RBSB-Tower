@@ -181,7 +181,7 @@ class SaveLoadDialog extends ModalDialog:
 class SettingsDialog extends ModalDialog:
 	signal changed
 
-	func _init(settings: SettingsStore) -> void:
+	func _init(settings: SettingsStore, people_sprites_installed: bool = false) -> void:
 		super()
 		name = "SettingsDialog"
 		add_title("Settings")
@@ -212,6 +212,21 @@ class SettingsDialog extends ModalDialog:
 				func(i: int) -> void:
 					settings.max_fps = SettingsStore.FPS_CAPS[i]
 					changed.emit())
+		# B1: People style. Classic stays the default and the rollback until B1 is accepted.
+		var styles: Array[String] = ["Classic", "MakeHuman (preview)"]
+		_choice("People style", "PeopleStyleChoice", styles, SettingsStore.PEOPLE_STYLES.find(settings.people_style),
+				"Classic: the original drawn figures. MakeHuman (preview): pre-rendered 3D people, walking only.",
+				func(i: int) -> void:
+					settings.people_style = SettingsStore.PEOPLE_STYLES[i]
+					changed.emit())
+		var note := SpritePeople.PLACEHOLDER_NOTE + " Sitting, sleeping and lift riders stay Classic for now."
+		if not people_sprites_installed:
+			var mh := content.find_child("PeopleStyleChoice1", true, false) as Button
+			if mh != null:
+				mh.disabled = true
+			note = "MakeHuman people are not installed in this build, so Classic is used."
+		var nl := add_text(note, "DimLabel", 360)
+		nl.name = "PeopleStyleNote"
 		add_text("Settings are saved automatically.", "DimLabel", 360)
 		add_button("Close", close, "PrimaryButton")
 

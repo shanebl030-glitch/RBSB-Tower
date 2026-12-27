@@ -9,6 +9,10 @@ enum Mode { MENU, PLAYING, FATAL }
 ## Optional overrides (used by automated tests to isolate files from real player data).
 static var save_dir_override: String = ""
 static var settings_path_override: String = ""
+## B1: folder of the private sprite-people atlases (tests point this at a fixture or a missing folder).
+static var people_atlas_dir_override: String = ""
+var _people_sprites: SpritePeople = null
+var _people_dir_loaded: String = ""
 
 var rules: GameRules
 var settings := SettingsStore.new()
@@ -703,7 +707,7 @@ func open_pause_menu() -> void:
 
 
 func open_settings() -> void:
-	var d := Dialogs.SettingsDialog.new(settings)
+	var d := Dialogs.SettingsDialog.new(settings, _sprite_people() != null)
 	d.changed.connect(func() -> void:
 		_apply_settings()
 		settings.save_settings())
@@ -789,6 +793,16 @@ func _apply_settings() -> void:
 	hud.set_fps_visible(settings.show_fps)
 	get_window().content_scale_factor = settings.ui_scale
 	Engine.max_fps = settings.max_fps
+	view.sim_layer.sprites = _sprite_people() if settings.people_style == SettingsStore.PEOPLE_MAKEHUMAN else null
+
+
+## B1: the sprite-people atlases, loaded once per folder; null when not installed (Classic is used).
+func _sprite_people() -> SpritePeople:
+	var dir := people_atlas_dir_override if people_atlas_dir_override != "" else SpritePeople.DEFAULT_DIR
+	if dir != _people_dir_loaded:
+		_people_dir_loaded = dir
+		_people_sprites = SpritePeople.load_from(dir)
+	return _people_sprites
 
 
 ## True when the window mode the engine started with is a fullscreen mode.

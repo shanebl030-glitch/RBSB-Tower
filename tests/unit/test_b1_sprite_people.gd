@@ -9,26 +9,8 @@ func check_near(actual: float, expected: float, tolerance: float, message: Strin
 	return check(absf(actual - expected) <= tolerance, "%s (got %s, expected %s ± %s)" % [message, actual, expected, tolerance])
 
 
-## A synthetic atlas set in the run folder: `frames` cells per tier, a solid opaque body.
 func _fixture(frames: int = 8, held: int = 3) -> String:
-	var dir := TestCase.run_dir().path_join("people_atlas_%d" % randi())
-	DirAccess.make_dir_recursive_absolute(dir)
-	var tiers := {}
-	for px: int in [48, 96, 192]:
-		var cw := int(px * 0.7)
-		var ch := int(px * 1.1)
-		var img := Image.create(cw * frames, ch, false, Image.FORMAT_RGBA8)
-		img.fill(Color(0, 0, 0, 0))
-		for k in frames:
-			img.fill_rect(Rect2i(k * cw + cw / 3, ch - px - 2, cw / 3, px), Color(0.8, 0.2, 0.2, 1))
-		img.save_png(dir.path_join("walk_%d.png" % px))
-		tiers[str(px)] = {"file": "walk_%d.png" % px, "cell": [cw, ch], "sole_y": ch - 2, "char_px": px, "centre_x": cw / 2.0}
-	var meta := {"frames": frames, "held_frame": held, "stride_m": 1.5, "char_height_m": 1.75, "tiers": tiers,
-			"kind": "walk_profile_facing_right"}
-	var f := FileAccess.open(dir.path_join("people_atlas.json"), FileAccess.WRITE)
-	f.store_string(JSON.stringify(meta))
-	f.close()
-	return dir
+	return B1Fixtures.write_atlas(frames, held)
 
 
 func test_missing_or_invalid_assets_report_unavailable_so_classic_is_used() -> void:

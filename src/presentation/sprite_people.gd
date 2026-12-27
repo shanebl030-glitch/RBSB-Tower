@@ -69,8 +69,13 @@ static func load_from(dir: String) -> SpritePeople:
 		var file := str(td.get("file", ""))
 		if file.is_empty() or file.contains("/") or file.contains(".."):
 			return null
-		var img := Image.load_from_file(dir.path_join(file))
-		if img == null or img.get_width() != cw * sp.frames or img.get_height() != ch:
+		# Read the PNG bytes directly: works for res:// and user:// alike, in the editor and in an
+		# export (Image.load_from_file on res:// does not), and never decodes a non-PNG.
+		var bytes := FileAccess.get_file_as_bytes(dir.path_join(file))
+		var img := Image.new()
+		if bytes.is_empty() or img.load_png_from_buffer(bytes) != OK:
+			return null
+		if img.get_width() != cw * sp.frames or img.get_height() != ch:
 			return null
 		sp.textures[px] = ImageTexture.create_from_image(img)
 		sp._tiers[px] = {"cell": Vector2(cw, ch), "sole_y": float(td.get("sole_y", ch)), "centre_x": float(td.get("centre_x", cw / 2.0)),

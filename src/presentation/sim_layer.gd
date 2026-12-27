@@ -29,6 +29,9 @@ var sprites: SpritePeople = null
 var _batch: SpriteBatch = null
 var _zoom_now: float = 1.0
 var _after_mesh: ArrayMesh
+## The sprite meshes drawn last frame: kept referenced until the next draw, because the renderer
+## uses them after _draw() returns (a freed mesh would be drawn as "mesh is null").
+var _sprite_meshes: Array[ArrayMesh] = []
 ## B1 diagnostics: sprite people drawn last frame, per tier, and the largest magnification seen.
 var drawn_sprites: int = 0
 var sprite_tiers: Dictionary[int, int] = {}
@@ -115,12 +118,15 @@ func _draw() -> void:
 		_paint_inside_badges(after, view, zoom)
 	_mesh = rec.build()
 	draw_mesh(_mesh, null)
+	_sprite_meshes.clear()
 	if _batch != null:
 		for tier: int in _batch.tiers_used():
-			draw_mesh(_batch.build(tier), sprites.textures[tier])
-			sprite_tiers[tier] = sprite_tiers.get(tier, 0)
+			var sm := _batch.build(tier)
+			_sprite_meshes.append(sm)
+			draw_mesh(sm, sprites.textures[tier])
 	_after_mesh = after.build()
-	draw_mesh(_after_mesh, null)
+	if after.vertex_count() > 0: # an empty mesh has no surface to draw (it would log an error)
+		draw_mesh(_after_mesh, null)
 	if diagnostics:
 		_draw_diagnostics(zoom)
 

@@ -7,6 +7,18 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### B1: sprite people preview (People style setting; awaiting B1 evidence review)
+- New Settings choice **People style**: *Classic* (the original drawn figures, the default and the
+  rollback) or *MakeHuman (preview)*: pre-rendered 3D people drawn from 48/96/192 px walk atlases.
+  - The frame comes from the distance walked, so feet keep pace at pause, 1×, 3× and 10×.
+  - The sprite size tier follows the on-screen height; above 192 px it is magnified (measured
+    up to 1.53× at 300% zoom in a 2560×1600 window).
+  - A standing person shows a held passing pose, which is a labelled placeholder in Settings.
+    Sitting, sleeping, typing and lift riders stay Classic for now.
+- The atlases are private files that are not in the repository yet. When they are missing,
+  the MakeHuman choice is greyed out and Settings says it is not installed.
+- No change to the simulation, the economy or the save format. Created By Shane BlackbuRn
+
 ### RL1: room life (docs/ROOM-LIFE-INVESTIGATION.md §6; presentation only, awaiting review)
 - Residents now live through the evening and night instead of standing still:
   - they watch TV, cook, lounge and potter in the bedroom;

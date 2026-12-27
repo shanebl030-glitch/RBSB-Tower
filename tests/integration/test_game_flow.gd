@@ -11,6 +11,8 @@ func before_each() -> void:
 	_clean()
 	GameController.save_dir_override = SAVE_DIR
 	GameController.settings_path_override = SETTINGS
+	# B1: tests never depend on private sprite atlases that may or may not be on this machine.
+	GameController.people_atlas_dir_override = "user://no_private_people_atlas"
 	game = (load("res://src/app/main.tscn") as PackedScene).instantiate()
 	tree.root.add_child(game)
 	await wait_frames(5)
@@ -21,6 +23,7 @@ func after_each() -> void:
 		game.queue_free()
 	await wait_frames(2)
 	GameController.save_dir_override = ""
+	GameController.people_atlas_dir_override = ""
 	GameController.settings_path_override = ""
 	_clean()
 
@@ -1093,3 +1096,55 @@ func test_system_report_from_about_copies_and_saves_without_personal_paths() -> 
 	check((d2.find_child("ReportStatus", true, false) as Label).text.begins_with("Saved to "), "the dialog says where")
 	DirAccess.remove_absolute(path)
 	game.close_all_modals()
+
+
+# --- B1: People style setting (Classic rollback / MakeHuman sprites) ------------------------
+
+func test_people_style_without_installed_atlases_stays_classic_and_says_why() -> void:
+	GameController.people_atlas_dir_override = TestCase.run_dir().path_join("no_people_atlas")
+	game.start_new_game()
+	game.settings.people_style = SettingsStore.PEOPLE_MAKEHUMAN
+	game._apply_settings()
+	await wait_frames(2)
+	check(game.view.sim_layer.sprites == null, "no atlases -> Classic figures")
+	game.open_settings()
+	await wait_frames(2)
+	var mh := game.find_child("PeopleStyleChoice1", true, false) as Button
+	check(mh != null, "People style choice present")
+	if mh != null:
+		check(mh.disabled, "MakeHuman cannot be chosen when its atlases are not installed")
+	var note := game.find_child("PeopleStyleNote", true, false) as Label
+	check(note != null and note.text.contains("not installed"), "the dialog says why (%s)" % (note.text if note else "none"))
+	game.close_all_modals()
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	GameController.people_atlas_dir_override = ""
+
+
+func test_people_style_switches_between_makehuman_sprites_and_classic() -> void:
+	GameController.people_atlas_dir_override = B1Fixtures.write_atlas()
+	game.start_new_game()
+	await wait_frames(2)
+	check(game.view.sim_layer.sprites == null, "Classic by default")
+	game.open_settings()
+	await wait_frames(2)
+	var mh := game.find_child("PeopleStyleChoice1", true, false) as Button
+	var classic := game.find_child("PeopleStyleChoice0", true, false) as Button
+	check(mh != null and classic != null and not mh.disabled, "both styles offered when installed")
+	if mh == null or classic == null:
+		return
+	check(classic.button_pressed, "Classic selected by default")
+	var note := game.find_child("PeopleStyleNote", true, false) as Label
+	check(note != null and note.text.contains("placeholder"), "the held pose is labelled a placeholder in Settings")
+	_press(mh)
+	await wait_frames(2)
+	check_eq(game.settings.people_style, SettingsStore.PEOPLE_MAKEHUMAN, "MakeHuman chosen")
+	check(game.view.sim_layer.sprites != null, "sprite people active")
+	var reloaded := SettingsStore.new()
+	reloaded.path = SETTINGS
+	reloaded.load_settings()
+	check_eq(reloaded.people_style, SettingsStore.PEOPLE_MAKEHUMAN, "persisted")
+	_press(classic)
+	await wait_frames(2)
+	check(game.view.sim_layer.sprites == null, "back to Classic (rollback)")
+	game.close_all_modals()
+	GameController.people_atlas_dir_override = ""
