@@ -1,0 +1,87 @@
+{
+ "joints": 31,
+ "end_sites": 7,
+ "channels": 96,
+ "frames": 359,
+ "frame_time": 0.0083333,
+ "fps": 120.0,
+ "duration_s_excl_tpose": 2.983,
+ "root": "Hips",
+ "root_channels": [
+  "Xposition",
+  "Yposition",
+  "Zposition",
+  "Zrotation",
+  "Yrotation",
+  "Xrotation"
+ ],
+ "names": [
+  "Hips",
+  "LHipJoint",
+  "LeftUpLeg",
+  "LeftLeg",
+  "LeftFoot",
+  "LeftToeBase",
+  "RHipJoint",
+  "RightUpLeg",
+  "RightLeg",
+  "RightFoot",
+  "RightToeBase",
+  "LowerBack",
+  "Spine",
+  "Spine1",
+  "Neck",
+  "Neck1",
+  "Head",
+  "LeftShoulder",
+  "LeftArm",
+  "LeftForeArm",
+  "LeftHand",
+  "LeftFingerBase",
+  "LeftHandIndex1",
+  "LThumb",
+  "RightShoulder",
+  "RightArm",
+  "RightForeArm",
+  "RightHand",
+  "RightFingerBase",
+  "RightHandIndex1",
+  "RThumb"
+ ],
+ "len_LeftUpLeg": 2.639,
+ "len_LeftLeg": 7.41,
+ "len_LeftFoot": 7.926,
+ "len_LeftArm": 3.531,
+ "len_LeftForeArm": 5.065,
+ "len_Spine": 2.029,
+ "len_Neck": 0.0,
+ "len_Head": 1.738,
+ "root_pos_frame0_tpose": [
+  4.4,
+  17.89,
+  -21.1
+ ],
+ "root_pos_frame1": [
+  4.4,
+  17.89,
+  -21.1
+ ],
+ "root_pos_last": [
+  3.89,
+  17.58,
+  46.82
+ ],
+ "root_travel_xyz_excl_tpose": [
+  -0.51,
+  -0.32,
+  67.92
+ ],
+ "root_height_range": [
+  17.46,
+  18.16
+ ],
+ "root_step_max_units_per_frame": 0.375,
+ "root_step_mean": 0.192,
+ "frame0_to_1_root_jump": 0.0,
+ "nan_or_inf": false
+}

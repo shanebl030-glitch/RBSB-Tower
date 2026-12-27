@@ -1,0 +1,90 @@
+{
+ "fps": 120.0,
+ "frames_drawn": 358,
+ "duration_s": 2.983,
+ "pelvis_height_m": [
+  0.979,
+  1.019
+ ],
+ "travel_m": 3.834,
+ "mean_speed_m_s": 1.285,
+ "head_top_height_m_frame1": 1.52,
+ "Left": {
+  "contacts": 3,
+  "contact_frames": [
+   [
+    1,
+    72
+   ],
+   [
+    133,
+    209
+   ],
+   [
+    267,
+    343
+   ]
+  ],
+  "ankle_drift_during_stance_mm": [
+   199.1,
+   343.5,
+   375.4
+  ],
+  "ankle_min_height_mm": 54.5,
+  "toe_min_height_mm": 24.4,
+  "toe_max_swing_height_mm": 147.4,
+  "hand_lateral_from_pelvis_centre_m": [
+   0.211,
+   0.295
+  ],
+  "hand_lateral_outside_hip_joint_m_min": 0.122,
+  "hand_swing_fwd_back_m": [
+   -0.065,
+   0.174
+  ]
+ },
+ "Right": {
+  "contacts": 3,
+  "contact_frames": [
+   [
+    64,
+    140
+   ],
+   [
+    198,
+    278
+   ],
+   [
+    332,
+    358
+   ]
+  ],
+  "ankle_drift_during_stance_mm": [
+   353.1,
+   373.5,
+   374.9
+  ],
+  "ankle_min_height_mm": 59.7,
+  "toe_min_height_mm": 21.5,
+  "toe_max_swing_height_mm": 121.9,
+  "hand_lateral_from_pelvis_centre_m": [
+   0.187,
+   0.259
+  ],
+  "hand_lateral_outside_hip_joint_m_min": 0.099,
+  "hand_swing_fwd_back_m": [
+   -0.021,
+   0.16
+  ]
+ },
+ "step_starts": [
+  1,
+  64,
+  133,
+  198,
+  267,
+  332
+ ],
+ "cadence_steps_per_min": 108.8,
+ "skeleton_note": "Converter layout: thorax segment has zero length (Neck and both shoulders sit at the top of Spine1), so the drawn chest is ~0.115 m short and shoulders low. Joint rotations are intact; retargeting uses rotations, not these lengths."
+}
