@@ -131,4 +131,27 @@ and climate choice was approved for the roadmap in 8080761394. **Neither is perm
   separate design decision and is never introduced implicitly. The "weather effects" listed
   under 0.5.0 above fall under this rule.
 
+## Future gameplay improvement: flexible stair placement and construction order (recorded 27 December 2026; not started)
+
+Requested by Shano (PR #3 comments 8106804716 and 8106833943). Roadmap only: it does not interrupt the
+character-animation pilot, and it does not authorise implementation, save changes, merge or release.
+A bounded proposal with tests comes to the PR at the appropriate gameplay milestone.
+
+- **Independent transport layer:** stairs can be placed through compatible existing rooms (apartments,
+  offices, cafés, lobbies and future room types) without demolition, and rooms can be built across
+  existing stairs.
+- **Order-independent:** building stairs first or rooms first gives the same layout, room connectivity,
+  occupancy and transport behaviour. Existing rooms stay open and usable.
+- **Connections:** stairways between adjacent eligible floors, including stacked connections, with
+  accessible landings and correct routing in both directions.
+- **Constraints kept:** plot, floor, structural support and genuine transport collisions still apply,
+  with clear placement messages for real conflicts (not for ordinary room occupancy).
+- **Presentation:** stair graphics and room interiors drawn consistently, with no clipping or hidden
+  access.
+- **Rechecks:** select/inspect, demolition, undo/redo, and saved-game migration and round trip.
+- **Spacing (decided):** the three-bay lift spacing rule stays unchanged for lifts and is **not** applied
+  to stairs. Adjacent and stacked stairways and nearby lifts are allowed where valid, checked against
+  actual footprints, landings and routing. Any stair-specific spacing rule needs evidence and Shano's
+  approval.
+
 For every milestone record decisions, testing, screenshots and actual limitations in GitHub. Shano can adjust the scope in collaboration with the development and review team.
