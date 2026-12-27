@@ -16,6 +16,11 @@ extends RefCounted
 
 ## Where the game looks for the atlases (git-ignored, see .gitignore).
 const DEFAULT_DIR := "res://private_assets/people"
+## Folder name beside the executable where a private package puts the atlases. Exports never embed
+## private_assets (export_presets.cfg excludes it), so a public build simply has no MakeHuman people.
+const PACKAGED_DIR_NAME := "people_atlas"
+## Required credit while these people are installed (docs/B1-SPRITE-LICENSING.md section 4).
+const ATTRIBUTION := "People sprites rendered from MakeHuman assets (CC0 1.0, makehumancommunity.org) with MPFB. Walk motion: CMU Graphics Lab Motion Capture Database, subject 35 trial 01 (BVH conversion by Bruce Hahne). The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 const PLACEHOLDER_NOTE := "Standing, queuing and waiting use a held frame from the walk: a placeholder pose until captured idle motion is approved."
 
 ## One sprite to draw: where (world px), which atlas cell, mirrored or not.
@@ -36,6 +41,23 @@ var _sizes: Array[int] = []
 
 
 ## Loads the metadata and atlases from `dir`; null when anything is missing or inconsistent.
+## Where to look, in order: the project folder (development and tests), then beside the executable.
+static func candidate_dirs(exe_dir: String) -> Array[String]:
+	var dirs: Array[String] = [DEFAULT_DIR]
+	if not exe_dir.is_empty():
+		dirs.append(exe_dir.path_join(PACKAGED_DIR_NAME))
+	return dirs
+
+
+## The first folder in `dirs` holding a valid atlas set, or null (Classic is used).
+static func load_first(dirs: Array) -> SpritePeople:
+	for d: Variant in dirs:
+		var sp := load_from(str(d))
+		if sp != null:
+			return sp
+	return null
+
+
 static func load_from(dir: String) -> SpritePeople:
 	var meta_path := dir.path_join("people_atlas.json")
 	if not FileAccess.file_exists(meta_path):

@@ -278,7 +278,8 @@ class AboutDialog extends ModalDialog:
 	var _inner: VBoxContainer
 	var _fitting := false
 
-	func _init() -> void:
+	## people_credit: the MakeHuman people attribution when they are installed ("" otherwise).
+	func _init(people_credit: String = "") -> void:
 		super()
 		name = "AboutDialog"
 		var t := add_title("RBSB-Tower")
@@ -316,10 +317,20 @@ class AboutDialog extends ModalDialog:
 		eng.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		eng.custom_minimum_size = Vector2(320, 0)
 		grid.add_child(eng)
+		if not people_credit.is_empty():
+			grid.add_child(UiTheme.label("MakeHuman people (preview)"))
+			var pc := UiTheme.label(people_credit, "DimLabel")
+			pc.name = "PeopleCredit"
+			pc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			pc.custom_minimum_size = Vector2(320, 0)
+			grid.add_child(pc)
 		_text("Shane BlackbuRn is the human author of RBSB-Tower and decides what it is. Claude and James are AI assistants that helped build and review it under his direction. Naming Anthropic, OpenAI and the Godot Engine project here is an acknowledgement, not an endorsement by them.", "DimLabel")
 		_inner.add_child(HSeparator.new())
 		_text("Version %s (in development; not a release)" % ProjectSettings.get_setting("application/config/version"), "DimLabel")
-		_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.", "DimLabel")
+		if people_credit.is_empty():
+			_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.", "DimLabel")
+		else:
+			_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself, except the optional MakeHuman preview people, which are pre-rendered from the CC0 assets and motion credited above. No art, audio or code from other games is used.", "DimLabel")
 		_text("Works fully offline. No accounts, telemetry, advertising or network access.", "DimLabel")
 		var credit := _text(CREDIT, "HeadingLabel")
 		credit.name = "CreditLine"

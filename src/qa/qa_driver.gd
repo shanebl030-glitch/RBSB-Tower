@@ -27,6 +27,12 @@
 ##                                   wide, mid and close zoom; --qa-seconds is per view (default 60),
 ##                                   --qa-speed=1|3|10 (default 1), --qa-max-fps (default 60),
 ##                                   --qa-rest=<s> idle pause between views (default 10)
+##   --qa-office-floors=<n>          zoom-compare: office floors above the lobby (default 9; the rest
+##                                   of the 29 floors are flats). More office floors, more people:
+##                                   use it for the B1 600/1,000-person runs (the population is reported)
+##   --qa-people-style=classic|makehuman   zoom-compare (B1): draw people in this style for the run
+##                                   (only the QA profile's settings change; makehuman needs the
+##                                   atlases installed, otherwise the run fails rather than measure Classic)
 ## QA runs use an isolated per-process folder (user://qa_runs/<pid>) so player saves are never
 ## touched and parallel QA runs cannot interfere; it is deleted when the run ends.
 ## The process exit code is 0 when the scenario passed and 1 when it failed.
@@ -50,6 +56,10 @@ var bench_vsync: bool = false
 var bench_max_fps: int = 0
 var zoom_speed: int = 1
 var zoom_rest: float = 10.0
+## B1: people style for zoom-compare ("" = leave the setting as it is).
+var people_style: String = ""
+## zoom-compare: how many of floors 1-29 are offices (default 9).
+var office_floors: int = 9
 var soak_rooms: int = 0
 var capital: int = -1
 var _capture := QaErrorLog.new()
@@ -93,6 +103,10 @@ func _ready() -> void:
 				qa_at = clampi(hm[0].to_int(), 0, 23) * 3600 + clampi(hm[1].to_int(), 0, 59) * 60
 		elif a.begins_with("--qa-tag="):
 			tag = a.trim_prefix("--qa-tag=")
+		elif a.begins_with("--qa-office-floors="):
+			office_floors = clampi(a.trim_prefix("--qa-office-floors=").to_int(), 0, 29)
+		elif a.begins_with("--qa-people-style="):
+			people_style = a.trim_prefix("--qa-people-style=")
 		elif a == "--qa-overlay":
 			overlay = true
 	if out_dir.is_empty():
@@ -3528,6 +3542,15 @@ func _u4d_move() -> void:
 ## between them; nothing leaves the machine. Writes zoom-compare.json. Created By Shane BlackbuRn
 func _zoom_compare() -> void:
 	await _start_new_game()
+	if not people_style.is_empty():
+		_expect(SettingsStore.PEOPLE_STYLES.has(people_style), "known people style '%s'" % people_style)
+		game.settings.people_style = people_style
+		game._apply_settings()
+		var want_sprites := people_style == SettingsStore.PEOPLE_MAKEHUMAN
+		_expect((game.view.sim_layer.sprites != null) == want_sprites,
+				"people style '%s' is in effect (MakeHuman atlases installed: %s)" % [people_style, game.view.sim_layer.sprites != null])
+		if (game.view.sim_layer.sprites != null) != want_sprites:
+			return
 	var fps := bench_max_fps if bench_max_fps > 0 else 60
 	var speed_ticks := {1: 30, 3: 90, 10: 300}.get(zoom_speed, 30) as int
 	var frames := maxi(int(seconds * fps), 1)
@@ -3599,7 +3622,11 @@ func _zoom_compare() -> void:
 			"frame_ms": _stats(frame_ms), "sim_ms_per_frame": _stats(sim_ms), "render_cpu_ms": _stats(r_cpu),
 			"render_gpu_ms": _stats(r_gpu), "draw_calls": _stats(calls), "canvas_items": _stats(items),
 			"cpu_busy_per_core": _cpu_busy(cpu0, cpu1), "sensors_start": sensors0, "sensors_end": sensors1,
-			"people_drawn_last_frame": game.view.sim_layer.drawn_people, "end_state_sha256": h}
+			"people_drawn_last_frame": game.view.sim_layer.drawn_people, "end_state_sha256": h,
+			"people_style": game.settings.people_style, "sprites_drawn_last_frame": game.view.sim_layer.drawn_sprites,
+			"sprite_tiers_last_frame": game.view.sim_layer.sprite_tiers.duplicate(),
+			"max_sprite_magnification_last_frame": snappedf(game.view.sim_layer.max_sprite_magnification, 0.001),
+			"population": game.sim.people.size()}
 		results.append(rec)
 		var f: Dictionary = rec["frame_ms"]
 		print("ZOOM %s zoom=%.2f frames=%d ticks=%d frame_ms avg=%.2f p95=%.2f | sim_ms avg=%.2f | render_cpu avg=%.2f gpu avg=%.2f | draw_calls avg=%.0f items avg=%.0f | cpu busy %s" % [
@@ -3609,6 +3636,7 @@ func _zoom_compare() -> void:
 	_expect(hashes.size() == 3 and hashes[0] == hashes[1] and hashes[1] == hashes[2],
 			"the simulation ends identical at every zoom: %s" % [hashes])
 	_write_json("zoom-compare%s.json" % _suffix(), {"environment": _display_environment(), "speed": zoom_speed,
+		"office_floors": office_floors, "people_style": game.settings.people_style,
 		"ticks_per_second": speed_ticks, "max_fps": fps, "vsync_requested": "on" if bench_vsync else "off",
 		"seconds_per_view": seconds, "rest_seconds": zoom_rest, "start": "day 2 08:00", "start_state_sha256": text.sha256_text(),
 		"views": results, "identical_simulation": hashes.size() == 3 and hashes[0] == hashes[1] and hashes[1] == hashes[2]})
@@ -3629,7 +3657,7 @@ func _zoom_tower() -> TowerState:
 		ok = add.call("lobby", b, 0, 1, n) and ok
 		n += 1
 	for f in range(1, 30):
-		var t := "office" if f <= 9 else "apartment"
+		var t := "office" if f <= office_floors else "apartment"
 		var w := r.get_type(t).width_bays
 		for b in range(3, 3 + (48 / w) * w, w):
 			ok = add.call(t, b, f, 1, n) and ok

@@ -76,6 +76,44 @@ func test_tier_choice_uses_the_smallest_atlas_that_is_not_magnified() -> void:
 	check_near(sp.magnification(40.0), 0.0, 0.0001, "no magnification when an atlas is big enough")
 
 
+func test_a_288_px_tier_serves_high_zoom_without_magnification() -> void:
+	# B1 decision 8131443412: a 288 px level of detail for 2560x1600 at maximum zoom; the lower tiers stay.
+	var sp := SpritePeople.load_from(B1Fixtures.write_atlas(8, 3, [48, 96, 192, 288]))
+	check(sp != null, "a four-tier atlas set loads")
+	if sp == null:
+		return
+	check_eq(sp.tier_sizes(), [48, 96, 192, 288] as Array[int], "all four tiers kept, smallest first")
+	check_eq(sp.tier_for(150.0), 192, "192 px still used up to 192 px on screen")
+	check_eq(sp.tier_for(193.0), 288, "above 192 px the 288 px tier is used")
+	check_eq(sp.magnification(288.0), 0.0, "up to 288 px on screen nothing is magnified")
+	# measured in game: 2560x1600 at 300% zoom draws a person 1.53 x 192 = 293.8 px tall
+	check_near(sp.magnification(293.8), 1.02, 0.001, "the measured worst case is now 1.02x (was 1.53x), reported honestly")
+	var q := sp.quad(Vector2(100, 0), 1.0, 40.0, 0, 6.14)
+	check_eq(q.tier, 288, "a 40 px person at screen scale 6.14 (245 px) draws from the 288 px atlas")
+
+
+func test_packaged_builds_look_for_the_atlases_beside_the_executable() -> void:
+	# The private package drops a people_atlas folder next to the binary; the public build has none.
+	var dirs := SpritePeople.candidate_dirs("/opt/rbsb")
+	check_eq(dirs, ["res://private_assets/people", "/opt/rbsb/people_atlas"] as Array[String],
+			"the project folder first (development), then beside the executable (packaged)")
+	check_eq(SpritePeople.candidate_dirs(""), ["res://private_assets/people"] as Array[String], "no executable folder, no second place")
+	var dir := B1Fixtures.write_atlas()
+	check(SpritePeople.load_first(["user://definitely_missing_atlas", dir]) != null, "the first folder that loads is used")
+	check(SpritePeople.load_first(["user://definitely_missing_atlas"]) == null, "none loads: Classic")
+
+
+func test_exports_never_embed_the_private_atlases() -> void:
+	var cfg := ConfigFile.new()
+	check_eq(cfg.load("res://export_presets.cfg"), OK, "export presets readable")
+	for sec: String in cfg.get_sections():
+		if sec.ends_with(".options") or not cfg.has_section_key(sec, "exclude_filter"):
+			continue
+		var ex := str(cfg.get_value(sec, "exclude_filter", ""))
+		check(ex.contains("private_assets/*"), "%s excludes private_assets/* (%s)" % [sec, ex])
+		check(not str(cfg.get_value(sec, "include_filter", "")).contains("private_assets"), "%s does not include it back" % sec)
+
+
 func test_quad_puts_the_sole_on_the_foot_and_the_body_centred() -> void:
 	var sp := SpritePeople.load_from(_fixture())
 	var foot := Vector2(300, 480)

@@ -4,13 +4,13 @@ class_name B1Fixtures
 extends RefCounted
 
 
-## Writes `frames` cells per tier (48/96/192 px) and people_atlas.json into a new folder under
+## Writes `frames` cells per tier (`sizes`, default 48/96/192 px) and people_atlas.json into a new folder under
 ## the test run folder; returns the folder.
-static func write_atlas(frames: int = 8, held: int = 3) -> String:
+static func write_atlas(frames: int = 8, held: int = 3, sizes: Array = [48, 96, 192]) -> String:
 	var dir := TestCase.run_dir().path_join("people_atlas_%d" % randi())
 	DirAccess.make_dir_recursive_absolute(dir)
 	var tiers := {}
-	for px: int in [48, 96, 192]:
+	for px: int in sizes:
 		var cw := int(px * 0.7)
 		var ch := int(px * 1.1)
 		var img := Image.create(cw * frames, ch, false, Image.FORMAT_RGBA8)

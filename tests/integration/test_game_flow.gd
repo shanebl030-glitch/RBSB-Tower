@@ -473,6 +473,35 @@ func test_about_shows_credit_and_version() -> void:
 	check(text.contains(str(ProjectSettings.get_setting("application/config/version"))) and not str(ProjectSettings.get_setting("application/config/version")).is_empty(), "version shown")
 
 
+func _about_text() -> String:
+	var text := ""
+	for l: Node in game.find_child("AboutDialog", true, false).find_children("*", "Label", true, false):
+		text += (l as Label).text + "\n"
+	return text
+
+
+func test_about_credits_makehuman_people_only_when_installed() -> void:
+	# B1 licence record (docs/B1-SPRITE-LICENSING.md section 4): the CMU acknowledgement and the
+	# MakeHuman credit appear whenever the sprite people are installed, and About never claims
+	# "no third-party art" while they are.
+	game.open_about()
+	await wait_frames(2)
+	var plain := _about_text()
+	check(game.find_child("PeopleCredit", true, false) == null, "no people credit without the atlases")
+	check(plain.contains("All artwork is drawn procedurally"), "procedural-art statement when nothing third-party is installed")
+	game.close_all_modals()
+	await wait_frames(2)
+	GameController.people_atlas_dir_override = B1Fixtures.write_atlas()
+	game.open_about()
+	await wait_frames(2)
+	var text := _about_text()
+	check(game.find_child("PeopleCredit", true, false) != null, "people credit row shown")
+	for need: String in ["MakeHuman", "CC0", "mocap.cs.cmu.edu", "NSF EIA-0196217", "Bruce Hahne"]:
+		check(text.contains(need), "About credits %s" % need)
+	check(not text.contains("no third-party art"), "no claim of 'no third-party art' while MakeHuman people are installed")
+	game.close_all_modals()
+
+
 func test_engine_fullscreen_start_is_detected() -> void:
 	check(GameController.started_fullscreen(DisplayServer.WINDOW_MODE_FULLSCREEN), "fullscreen")
 	check(GameController.started_fullscreen(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN), "exclusive fullscreen")

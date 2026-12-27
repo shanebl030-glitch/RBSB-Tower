@@ -719,7 +719,7 @@ func open_help() -> void:
 
 
 func open_about() -> void:
-	Dialogs.AboutDialog.new().open_in(modal_host)
+	Dialogs.AboutDialog.new(SpritePeople.ATTRIBUTION if _sprite_people() != null else "").open_in(modal_host)
 
 
 func has_modal() -> bool:
@@ -798,10 +798,15 @@ func _apply_settings() -> void:
 
 ## B1: the sprite-people atlases, loaded once per folder; null when not installed (Classic is used).
 func _sprite_people() -> SpritePeople:
-	var dir := people_atlas_dir_override if people_atlas_dir_override != "" else SpritePeople.DEFAULT_DIR
-	if dir != _people_dir_loaded:
-		_people_dir_loaded = dir
-		_people_sprites = SpritePeople.load_from(dir)
+	var dirs: Array[String] = []
+	if people_atlas_dir_override != "":
+		dirs.append(people_atlas_dir_override)
+	else:
+		dirs = SpritePeople.candidate_dirs("" if OS.has_feature("editor") else OS.get_executable_path().get_base_dir())
+	var key := ";".join(dirs)
+	if key != _people_dir_loaded:
+		_people_dir_loaded = key
+		_people_sprites = SpritePeople.load_first(dirs)
 	return _people_sprites
 
 

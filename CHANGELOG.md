@@ -12,11 +12,19 @@ released, and these entries describe work in progress.
   rollback) or *MakeHuman (preview)*: pre-rendered 3D people drawn from 48/96/192 px walk atlases.
   - The frame comes from the distance walked, so feet keep pace at pause, 1×, 3× and 10×.
   - The sprite size tier follows the on-screen height; above 192 px it is magnified (measured
-    up to 1.53× at 300% zoom in a 2560×1600 window).
+    up to 1.53× at 300% zoom in a 2560×1600 window with three tiers; 1.02× with the 288 px tier).
   - A standing person shows a held passing pose, which is a labelled placeholder in Settings.
     Sitting, sleeping, typing and lift riders stay Classic for now.
 - The atlases are private files that are not in the repository yet. When they are missing,
   the MakeHuman choice is greyed out and Settings says it is not installed.
+- A 288 px tier was added (decision 8131443412) for 2560×1600 at high zoom. The 48/96/192 px
+  atlases are unchanged.
+- Exports never embed `private_assets/`. A private package ships the atlases in a `people_atlas/`
+  folder next to the executable, so the public build stays free of them.
+- About credits MakeHuman (CC0) and the CMU motion capture database while the people are
+  installed, and only then. Licence record: `docs/B1-SPRITE-LICENSING.md`.
+- zoom-compare benchmark: `--qa-people-style` and `--qa-office-floors` options (for the
+  600/1,000-person runs).
 - No change to the simulation, the economy or the save format. Created By Shane BlackbuRn
 
 ### RL1: room life (docs/ROOM-LIFE-INVESTIGATION.md §6; presentation only, awaiting review)
