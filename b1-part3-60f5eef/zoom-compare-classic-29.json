@@ -1,0 +1,283 @@
+{
+	"environment": {
+		"adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+		"adapter_type": 0,
+		"adapter_vendor": "Mesa",
+		"api_version": "4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5",
+		"display_server": "X11",
+		"offload_env": {},
+		"refresh_hz": -1.0,
+		"rendering_driver": "opengl3",
+		"rendering_method": "gl_compatibility",
+		"screen_dpi": 96,
+		"screen_scale": 1.0,
+		"screen_size": [
+			2560,
+			1600
+		],
+		"window_mode": "windowed",
+		"window_size": [
+			2560,
+			1600
+		]
+	},
+	"identical_simulation": true,
+	"max_fps": 60,
+	"office_floors": 29,
+	"people_style": "classic",
+	"rest_seconds": 2.0,
+	"seconds_per_view": 12.0,
+	"speed": 1,
+	"start": "day 2 08:00",
+	"start_state_sha256": "5116372438c6eb9a351144e03c42438d718f6c772f8cd9e579576f665786c1a5",
+	"ticks_per_second": 30,
+	"views": [
+		{
+			"canvas_items": {
+				"avg": 1417.54305555556,
+				"avg_fps": 0.705445944714593,
+				"frames": 720,
+				"max": 1494.0,
+				"min": 1405.0,
+				"p50": 1416.0,
+				"p95": 1426.0,
+				"p99": 1494.0
+			},
+			"cpu_busy_per_core": {
+				"cpu": 61.4,
+				"cpu0": 61.0,
+				"cpu1": 63.3,
+				"cpu2": 61.2,
+				"cpu3": 60.1
+			},
+			"draw_calls": {
+				"avg": 668.116666666667,
+				"avg_fps": 1.49674458053733,
+				"frames": 720,
+				"max": 674.0,
+				"min": 668.0,
+				"p50": 668.0,
+				"p95": 668.0,
+				"p99": 674.0
+			},
+			"end_state_sha256": "e0a32d5dbd3cd0bc61adca245d51b2f722f46588f416ef2ac0cadb4f2a516a3e",
+			"frame_ms": {
+				"avg": 196.793727578057,
+				"avg_fps": 5.08146276970822,
+				"frames": 720,
+				"max": 272.619995117188,
+				"min": 155.610992431641,
+				"p50": 195.345001220703,
+				"p95": 223.350006103516,
+				"p99": 237.725997924805
+			},
+			"frames": 720,
+			"max_sprite_magnification_last_frame": 0.0,
+			"people_drawn_last_frame": 174,
+			"people_style": "classic",
+			"population": 1044,
+			"render_cpu_ms": {
+				"avg": 120.169857491387,
+				"avg_fps": 8.32155434711797,
+				"frames": 720,
+				"max": 171.21598815918,
+				"min": 94.7490005493164,
+				"p50": 119.28800201416,
+				"p95": 137.414001464844,
+				"p99": 147.124008178711
+			},
+			"render_gpu_ms": {
+				"avg": 132.136647266812,
+				"avg_fps": 7.56792321195186,
+				"frames": 720,
+				"max": 187.477005004883,
+				"min": 104.502998352051,
+				"p50": 131.268997192383,
+				"p95": 150.15299987793,
+				"p99": 159.539001464844
+			},
+			"sensors_end": {},
+			"sensors_start": {},
+			"sim_ms_per_frame": {
+				"avg": 0.271025000695307,
+				"avg_fps": 3689.69651299521,
+				"frames": 720,
+				"max": 4.94399976730347,
+				"min": 0.0020000000949949,
+				"p50": 0.0309999994933605,
+				"p95": 2.26900005340576,
+				"p99": 3.36899995803833
+			},
+			"sprite_tiers_last_frame": {},
+			"sprites_drawn_last_frame": 0,
+			"ticks": 360,
+			"view": "wide",
+			"zoom": 0.25
+		},
+		{
+			"canvas_items": {
+				"avg": 1057.93888888889,
+				"avg_fps": 0.945234181768533,
+				"frames": 720,
+				"max": 1069.0,
+				"min": 1047.0,
+				"p50": 1058.0,
+				"p95": 1067.0,
+				"p99": 1069.0
+			},
+			"cpu_busy_per_core": {
+				"cpu": 70.4,
+				"cpu0": 70.3,
+				"cpu1": 70.0,
+				"cpu2": 69.7,
+				"cpu3": 71.8
+			},
+			"draw_calls": {
+				"avg": 366.679166666667,
+				"avg_fps": 2.72717975523562,
+				"frames": 720,
+				"max": 367.0,
+				"min": 366.0,
+				"p50": 367.0,
+				"p95": 367.0,
+				"p99": 367.0
+			},
+			"end_state_sha256": "e0a32d5dbd3cd0bc61adca245d51b2f722f46588f416ef2ac0cadb4f2a516a3e",
+			"frame_ms": {
+				"avg": 187.965347078111,
+				"avg_fps": 5.3201295640118,
+				"frames": 720,
+				"max": 245.751007080078,
+				"min": 144.925003051758,
+				"p50": 187.035003662109,
+				"p95": 213.901000976562,
+				"p99": 224.79899597168
+			},
+			"frames": 720,
+			"max_sprite_magnification_last_frame": 0.0,
+			"people_drawn_last_frame": 99,
+			"people_style": "classic",
+			"population": 1044,
+			"render_cpu_ms": {
+				"avg": 123.47388481564,
+				"avg_fps": 8.09887857252657,
+				"frames": 720,
+				"max": 167.593994140625,
+				"min": 94.463996887207,
+				"p50": 122.834999084473,
+				"p95": 141.609008789062,
+				"p99": 150.964004516602
+			},
+			"render_gpu_ms": {
+				"avg": 134.61196665234,
+				"avg_fps": 7.42876004911718,
+				"frames": 720,
+				"max": 182.477996826172,
+				"min": 103.61799621582,
+				"p50": 133.957000732422,
+				"p95": 153.996002197266,
+				"p99": 165.14599609375
+			},
+			"sensors_end": {},
+			"sensors_start": {},
+			"sim_ms_per_frame": {
+				"avg": 0.268927778493445,
+				"avg_fps": 3718.47045925148,
+				"frames": 720,
+				"max": 4.88700008392334,
+				"min": 0.0020000000949949,
+				"p50": 0.034000001847744,
+				"p95": 2.07100009918213,
+				"p99": 3.45000004768372
+			},
+			"sprite_tiers_last_frame": {},
+			"sprites_drawn_last_frame": 0,
+			"ticks": 360,
+			"view": "mid",
+			"zoom": 1.0
+		},
+		{
+			"canvas_items": {
+				"avg": 948.172222222222,
+				"avg_fps": 1.05466072150512,
+				"frames": 720,
+				"max": 961.0,
+				"min": 936.0,
+				"p50": 948.0,
+				"p95": 959.0,
+				"p99": 961.0
+			},
+			"cpu_busy_per_core": {
+				"cpu": 80.0,
+				"cpu0": 81.1,
+				"cpu1": 79.9,
+				"cpu2": 80.5,
+				"cpu3": 78.6
+			},
+			"draw_calls": {
+				"avg": 285.9125,
+				"avg_fps": 3.4975735583439,
+				"frames": 720,
+				"max": 287.0,
+				"min": 285.0,
+				"p50": 286.0,
+				"p95": 287.0,
+				"p99": 287.0
+			},
+			"end_state_sha256": "e0a32d5dbd3cd0bc61adca245d51b2f722f46588f416ef2ac0cadb4f2a516a3e",
+			"frame_ms": {
+				"avg": 163.435987578498,
+				"avg_fps": 6.11860346559048,
+				"frames": 720,
+				"max": 225.975006103516,
+				"min": 128.535003662109,
+				"p50": 162.764007568359,
+				"p95": 184.960998535156,
+				"p99": 195.54899597168
+			},
+			"frames": 720,
+			"max_sprite_magnification_last_frame": 0.0,
+			"people_drawn_last_frame": 36,
+			"people_style": "classic",
+			"population": 1044,
+			"render_cpu_ms": {
+				"avg": 115.81562315623,
+				"avg_fps": 8.63441367190201,
+				"frames": 720,
+				"max": 166.160995483398,
+				"min": 87.859001159668,
+				"p50": 114.856002807617,
+				"p95": 135.018005371094,
+				"p99": 144.094009399414
+			},
+			"render_gpu_ms": {
+				"avg": 126.396486133999,
+				"avg_fps": 7.91161234450655,
+				"frames": 720,
+				"max": 179.386993408203,
+				"min": 99.6399993896484,
+				"p50": 125.276000976562,
+				"p95": 146.587005615234,
+				"p99": 156.899993896484
+			},
+			"sensors_end": {},
+			"sensors_start": {},
+			"sim_ms_per_frame": {
+				"avg": 0.268231945825068,
+				"avg_fps": 3728.11671228813,
+				"frames": 720,
+				"max": 4.77699995040894,
+				"min": 0.00300000002607703,
+				"p50": 0.0299999993294477,
+				"p95": 2.21700000762939,
+				"p99": 3.10400009155273
+			},
+			"sprite_tiers_last_frame": {},
+			"sprites_drawn_last_frame": 0,
+			"ticks": 360,
+			"view": "close",
+			"zoom": 2.5
+		}
+	],
+	"vsync_requested": "off"
+}
