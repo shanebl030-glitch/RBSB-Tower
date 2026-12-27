@@ -1,0 +1,14 @@
+{
+ "L": {
+  "min_clearance_mm": 15.0,
+  "at_frame": 148,
+  "frames_with_any_vertex_inside": 0,
+  "frames_checked": 358
+ },
+ "R": {
+  "min_clearance_mm": 36.9,
+  "at_frame": 358,
+  "frames_with_any_vertex_inside": 0,
+  "frames_checked": 358
+ }
+}

@@ -1,0 +1,406 @@
+{
+ "vertical_offset_mm": 0.0,
+ "feet": {
+  "L": {
+   "lowest_sole_mm": [
+    3.1,
+    100.9
+   ],
+   "penetration_frames_below_minus2mm": 0,
+   "deepest_mm": 3.1,
+   "stances": [
+    [
+     31,
+     42
+    ],
+    [
+     44,
+     59
+    ],
+    [
+     167,
+     178
+    ]
+   ],
+   "stance_gap_mm_median": [
+    11.2,
+    9.9,
+    12.9
+   ],
+   "stance_gap_mm_max": [
+    14.4,
+    11.4,
+    14.1
+   ],
+   "contact_slide_max_mm_per_frame": 2.01,
+   "contact_slide_max_mm_s": 241.0,
+   "sustained_drift_per_stance_mm": [
+    3.8,
+    5.7,
+    5.5
+   ],
+   "swing_min_clearance_mm": 6.0
+  },
+  "R": {
+   "lowest_sole_mm": [
+    19.5,
+    91.0
+   ],
+   "penetration_frames_below_minus2mm": 0,
+   "deepest_mm": 19.5,
+   "stances": [],
+   "stance_gap_mm_median": [],
+   "stance_gap_mm_max": [],
+   "contact_slide_max_mm_per_frame": 0.0,
+   "contact_slide_max_mm_s": 0.0,
+   "sustained_drift_per_stance_mm": [],
+   "swing_min_clearance_mm": 22.4
+  }
+ },
+ "joint_accel_120fps": {
+  "foot.L": {
+   "max_m_s2": 658.0,
+   "frames_over_11_5_m_s2": 273,
+   "worst_frame": 100
+  },
+  "foot.R": {
+   "max_m_s2": 186.8,
+   "frames_over_11_5_m_s2": 250,
+   "worst_frame": 100
+  },
+  "lowerleg01.L": {
+   "max_m_s2": 462.3,
+   "frames_over_11_5_m_s2": 237,
+   "worst_frame": 100
+  },
+  "lowerleg01.R": {
+   "max_m_s2": 166.0,
+   "frames_over_11_5_m_s2": 223,
+   "worst_frame": 100
+  },
+  "upperleg01.L": {
+   "max_m_s2": 473.8,
+   "frames_over_11_5_m_s2": 224,
+   "worst_frame": 12
+  },
+  "upperleg01.R": {
+   "max_m_s2": 190.4,
+   "frames_over_11_5_m_s2": 223,
+   "worst_frame": 100
+  },
+  "wrist.L": {
+   "max_m_s2": 191.5,
+   "frames_over_11_5_m_s2": 309,
+   "worst_frame": 100
+  },
+  "wrist.R": {
+   "max_m_s2": 187.5,
+   "frames_over_11_5_m_s2": 291,
+   "worst_frame": 100
+  },
+  "lowerarm01.L": {
+   "max_m_s2": 181.5,
+   "frames_over_11_5_m_s2": 287,
+   "worst_frame": 100
+  },
+  "lowerarm01.R": {
+   "max_m_s2": 187.0,
+   "frames_over_11_5_m_s2": 293,
+   "worst_frame": 100
+  },
+  "upperarm01.L": {
+   "max_m_s2": 181.0,
+   "frames_over_11_5_m_s2": 257,
+   "worst_frame": 100
+  },
+  "upperarm01.R": {
+   "max_m_s2": 187.3,
+   "frames_over_11_5_m_s2": 265,
+   "worst_frame": 100
+  },
+  "head": {
+   "max_m_s2": 183.0,
+   "frames_over_11_5_m_s2": 269,
+   "worst_frame": 100
+  },
+  "spine05": {
+   "max_m_s2": 299.4,
+   "frames_over_11_5_m_s2": 200,
+   "worst_frame": 12
+  }
+ },
+ "joint_accel_30fps_video": {
+  "foot.L": {
+   "top3": [
+    [
+     97,
+     57.0
+    ],
+    [
+     277,
+     44.5
+    ],
+    [
+     141,
+     33.6
+    ]
+   ],
+   "max_m_s2": 57.0,
+   "frames_over_11_5_m_s2": 31,
+   "worst_video_frame": 25
+  },
+  "foot.R": {
+   "top3": [
+    [
+     341,
+     44.6
+    ],
+    [
+     209,
+     43.0
+    ],
+    [
+     73,
+     39.6
+    ]
+   ],
+   "max_m_s2": 44.6,
+   "frames_over_11_5_m_s2": 35,
+   "worst_video_frame": 86
+  },
+  "lowerleg01.L": {
+   "top3": [
+    [
+     97,
+     48.2
+    ],
+    [
+     353,
+     26.5
+    ],
+    [
+     221,
+     21.8
+    ]
+   ],
+   "max_m_s2": 48.2,
+   "frames_over_11_5_m_s2": 15,
+   "worst_video_frame": 25
+  },
+  "lowerleg01.R": {
+   "top3": [
+    [
+     97,
+     22.5
+    ],
+    [
+     209,
+     21.7
+    ],
+    [
+     153,
+     21.3
+    ]
+   ],
+   "max_m_s2": 22.5,
+   "frames_over_11_5_m_s2": 12,
+   "worst_video_frame": 25
+  },
+  "upperleg01.L": {
+   "top3": [
+    [
+     97,
+     22.1
+    ],
+    [
+     93,
+     13.0
+    ],
+    [
+     101,
+     8.5
+    ]
+   ],
+   "max_m_s2": 22.1,
+   "frames_over_11_5_m_s2": 2,
+   "worst_video_frame": 25
+  },
+  "upperleg01.R": {
+   "top3": [
+    [
+     97,
+     20.4
+    ],
+    [
+     101,
+     10.5
+    ],
+    [
+     349,
+     9.4
+    ]
+   ],
+   "max_m_s2": 20.4,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  },
+  "wrist.L": {
+   "top3": [
+    [
+     97,
+     21.7
+    ],
+    [
+     93,
+     10.5
+    ],
+    [
+     137,
+     10.4
+    ]
+   ],
+   "max_m_s2": 21.7,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  },
+  "wrist.R": {
+   "top3": [
+    [
+     97,
+     23.1
+    ],
+    [
+     217,
+     9.2
+    ],
+    [
+     101,
+     8.7
+    ]
+   ],
+   "max_m_s2": 23.1,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  },
+  "lowerarm01.L": {
+   "top3": [
+    [
+     97,
+     21.3
+    ],
+    [
+     93,
+     10.3
+    ],
+    [
+     101,
+     9.6
+    ]
+   ],
+   "max_m_s2": 21.3,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  },
+  "lowerarm01.R": {
+   "top3": [
+    [
+     97,
+     21.5
+    ],
+    [
+     93,
+     9.5
+    ],
+    [
+     101,
+     9.2
+    ]
+   ],
+   "max_m_s2": 21.5,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  },
+  "upperarm01.L": {
+   "top3": [
+    [
+     97,
+     20.5
+    ],
+    [
+     93,
+     10.2
+    ],
+    [
+     101,
+     9.6
+    ]
+   ],
+   "max_m_s2": 20.5,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  },
+  "upperarm01.R": {
+   "top3": [
+    [
+     97,
+     21.3
+    ],
+    [
+     101,
+     9.4
+    ],
+    [
+     93,
+     8.9
+    ]
+   ],
+   "max_m_s2": 21.3,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  },
+  "head": {
+   "top3": [
+    [
+     97,
+     21.2
+    ],
+    [
+     101,
+     9.7
+    ],
+    [
+     93,
+     9.5
+    ]
+   ],
+   "max_m_s2": 21.2,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  },
+  "spine05": {
+   "top3": [
+    [
+     97,
+     21.2
+    ],
+    [
+     93,
+     10.4
+    ],
+    [
+     101,
+     9.4
+    ]
+   ],
+   "max_m_s2": 21.2,
+   "frames_over_11_5_m_s2": 1,
+   "worst_video_frame": 25
+  }
+ },
+ "pelvis_speed_m_s": {
+  "min": 0.241,
+  "max": 2.632,
+  "mean": 1.327
+ },
+ "travel_m": 3.928
+}

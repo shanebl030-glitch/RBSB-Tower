@@ -1,0 +1,81 @@
+{
+ "arm_abd_deg": 5.0,
+ "filter_sigma_frames": 2.5,
+ "leg_ik": true,
+ "ik": {
+  "mpfb_ankle_over_sole_mm": {
+   "L": 94.8,
+   "R": 94.8
+  },
+  "soft_frames": {
+   "L": 35,
+   "R": 158
+  },
+  "pelvis_shift_mm": 22.3,
+  "stances": {
+   "L": [
+    [
+     13,
+     83
+    ],
+    [
+     156,
+     220
+    ],
+    [
+     288,
+     352
+    ]
+   ],
+   "R": [
+    [
+     1,
+     16
+    ],
+    [
+     89,
+     152
+    ],
+    [
+     216,
+     286
+    ]
+   ]
+  },
+  "closed_gap_mm": {
+   "L": [
+    11.0,
+    11.4,
+    5.2
+   ],
+   "R": [
+    7.9,
+    10.2,
+    3.6
+   ]
+  },
+  "ground_pass": true
+ },
+ "source": {
+  "file": "35_01.bvh",
+  "fps": 120.00048000192001,
+  "frames_used": 358,
+  "calib_frames_feet": {
+   "L": 179,
+   "R": 231
+  }
+ },
+ "leg_scale_K": 1.0243,
+ "mpfb_leg_m": 0.887,
+ "src_leg_m": 0.866,
+ "raw_lowest_sole_m": {
+  "L": [
+   -0.0005,
+   0.0711
+  ],
+  "R": [
+   0.001,
+   0.0736
+  ]
+ }
+}
