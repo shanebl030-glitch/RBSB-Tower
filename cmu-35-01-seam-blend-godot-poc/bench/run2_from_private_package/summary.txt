@@ -1,0 +1,23 @@
+RBSB character PoC benchmark - Created By Shane BlackbuRn
+sprite  n=  100 px=  40  fps=   87.7  p95=  14.8 ms  draws=6
+sprite  n=  250 px=  40  fps=   82.8  p95=  15.5 ms  draws=6
+sprite  n=  500 px=  40  fps=   74.6  p95=  17.1 ms  draws=6
+sprite  n= 1000 px=  40  fps=   53.0  p95=  23.2 ms  draws=6
+sprite  n=  100 px=  80  fps=   90.2  p95=  13.4 ms  draws=6
+sprite  n=  250 px=  80  fps=   60.7  p95=  20.8 ms  draws=6
+sprite  n=  500 px=  80  fps=   47.1  p95=  26.8 ms  draws=6
+sprite  n= 1000 px=  80  fps=   29.8  p95=  41.8 ms  draws=6
+sprite  n=  100 px= 120  fps=   64.7  p95=  18.9 ms  draws=6
+sprite  n=  250 px= 120  fps=   48.3  p95=  25.9 ms  draws=6
+sprite  n=  500 px= 120  fps=   36.2  p95=  32.2 ms  draws=6
+sprite  n= 1000 px= 120  fps=   21.8  p95=  60.0 ms  draws=6
+mesh3d  n=   25 px=  40  fps=   13.6  p95=  90.4 ms  draws=205
+mesh3d  n=   50 px=  40  fps=    8.2  p95= 128.6 ms  draws=369
+mesh3d  n=  100 px=  40  fps=    4.4  p95= 258.3 ms  draws=705
+mesh3d  n=   25 px=  80  fps=   15.8  p95=  70.9 ms  draws=165
+mesh3d  n=   50 px=  80  fps=    8.9  p95= 121.2 ms  draws=349
+mesh3d  n=  100 px=  80  fps=    4.6  p95= 228.1 ms  draws=705
+mesh3d  n=   25 px= 120  fps=   15.0  p95=  74.8 ms  draws=187
+mesh3d  n=   50 px= 120  fps=    8.6  p95= 124.0 ms  draws=361
+mesh3d  n=  100 px= 120  fps=    4.5  p95= 229.0 ms  draws=733
+GPU: llvmpipe (LLVM 20.1.2, 256 bits) | driver: 4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5 | CPU: Intel(R) Xeon(R) Processor @ 2.30GHz 4 threads

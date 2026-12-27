@@ -1,0 +1,155 @@
+{
+ "credit": "Created By Shane BlackbuRn",
+ "feet": {
+  "L": {
+   "lowest_sole_mm": [
+    -0.5,
+    69.5
+   ],
+   "penetration_frames_below_minus2mm": 0,
+   "deepest_mm": -0.5,
+   "stances": [
+    [
+     41,
+     56
+    ],
+    [
+     58,
+     79
+    ],
+    [
+     177,
+     192
+    ],
+    [
+     194,
+     215
+    ],
+    [
+     313,
+     328
+    ],
+    [
+     330,
+     351
+    ],
+    [
+     449,
+     464
+    ],
+    [
+     466,
+     487
+    ]
+   ],
+   "stance_gap_mm_median": [
+    1.9,
+    -0.4,
+    1.9,
+    -0.4,
+    1.9,
+    -0.4,
+    1.9,
+    -0.4
+   ],
+   "stance_gap_mm_max": [
+    13.2,
+    0.1,
+    13.2,
+    0.1,
+    13.2,
+    0.1,
+    13.2,
+    0.1
+   ],
+   "contact_slide_max_mm_per_frame": 0.96,
+   "contact_slide_max_mm_s": 115.4,
+   "sustained_drift_per_stance_mm": [
+    6.2,
+    4.3,
+    6.2,
+    4.3,
+    6.2,
+    4.3,
+    6.2,
+    4.3
+   ],
+   "swing_min_clearance_mm": 11.4
+  },
+  "R": {
+   "lowest_sole_mm": [
+    0.6,
+    70.2
+   ],
+   "penetration_frames_below_minus2mm": 0,
+   "deepest_mm": 0.6,
+   "stances": [
+    [
+     113,
+     141
+    ],
+    [
+     249,
+     277
+    ],
+    [
+     385,
+     413
+    ],
+    [
+     521,
+     544
+    ]
+   ],
+   "stance_gap_mm_median": [
+    1.4,
+    1.4,
+    1.4,
+    1.4
+   ],
+   "stance_gap_mm_max": [
+    3.7,
+    3.7,
+    3.7,
+    3.7
+   ],
+   "contact_slide_max_mm_per_frame": 0.79,
+   "contact_slide_max_mm_s": 95.2,
+   "sustained_drift_per_stance_mm": [
+    7.5,
+    7.5,
+    7.5,
+    6.3
+   ],
+   "swing_min_clearance_mm": 11.6
+  }
+ },
+ "hands_min_clearance_mm": {
+  "L": {
+   "min_clearance_mm": 15.0,
+   "frames_with_any_vertex_inside": 0,
+   "frames_checked": 544
+  },
+  "R": {
+   "min_clearance_mm": 46.2,
+   "frames_with_any_vertex_inside": 0,
+   "frames_checked": 544
+  }
+ },
+ "joint_accel_120fps_max": {
+  "foot.L": 34.6,
+  "foot.R": 37.6,
+  "lowerleg01.L": 18.4,
+  "lowerleg01.R": 38.5,
+  "upperleg01.L": 5.9,
+  "upperleg01.R": 6.6,
+  "wrist.L": 7.2,
+  "wrist.R": 7.4,
+  "lowerarm01.L": 5.5,
+  "lowerarm01.R": 5.2,
+  "upperarm01.L": 5.4,
+  "upperarm01.R": 5.0,
+  "head": 5.2,
+  "spine05": 5.4
+ }
+}

@@ -1,0 +1,18 @@
+; RBSB character proof of concept (isolated from the game project). Created By Shane BlackbuRn
+config_version=5
+
+[application]
+config/name="RBSB Character PoC (not the game)"
+config/description="Isolated benchmark of captured-walk characters at tower scale. Created By Shane BlackbuRn"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/vsync/vsync_mode=0
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=2

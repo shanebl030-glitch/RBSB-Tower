@@ -1,0 +1,72 @@
+{
+ "foot_fix": {
+  "foot": "R",
+  "delta_mm": [
+   -2.0,
+   -19.6
+  ],
+  "method": "even creep across the seam stance",
+  "stance_cycle_frames": [
+   104,
+   23
+  ],
+  "creep_mm_per_120fps_frame": 0.352
+ },
+ "K_frames": 24,
+ "K_seconds": 0.2,
+ "cycles": 4,
+ "loop_source_frames": [
+  121,
+  256
+ ],
+ "stride_m": 1.4931,
+ "cycle_s": 1.1333,
+ "seam_accel_max_m_s2": {
+  "foot.L": 7.1,
+  "foot.R": 9.2,
+  "lowerleg01.L": 8.8,
+  "lowerleg01.R": 26.7,
+  "upperleg01.L": 0.8,
+  "upperleg01.R": 0.8,
+  "wrist.L": 1.9,
+  "wrist.R": 3.4,
+  "lowerarm01.L": 1.6,
+  "lowerarm01.R": 1.3,
+  "upperarm01.L": 1.3,
+  "upperarm01.R": 0.7,
+  "head": 2.2,
+  "spine05": 1.2
+ },
+ "non_seam_accel_max_m_s2": {
+  "foot.L": 36.4,
+  "foot.R": 40.4,
+  "lowerleg01.L": 19.0,
+  "lowerleg01.R": 38.1,
+  "upperleg01.L": 2.4,
+  "upperleg01.R": 2.4,
+  "wrist.L": 7.1,
+  "wrist.R": 8.4,
+  "lowerarm01.L": 5.7,
+  "lowerarm01.R": 4.7,
+  "upperarm01.L": 5.2,
+  "upperarm01.R": 3.7,
+  "head": 5.8,
+  "spine05": 5.4
+ },
+ "seam_velocity_change_excess_m_s": {
+  "foot.L": 0.018,
+  "foot.R": 0.138,
+  "lowerleg01.L": 0.015,
+  "lowerleg01.R": 0.428,
+  "upperleg01.L": 0.002,
+  "upperleg01.R": 0.002,
+  "wrist.L": 0.003,
+  "wrist.R": 0.024,
+  "lowerarm01.L": 0.01,
+  "lowerarm01.R": 0.008,
+  "upperarm01.L": 0.006,
+  "upperarm01.R": 0.004,
+  "head": 0.011,
+  "spine05": 0.003
+ }
+}

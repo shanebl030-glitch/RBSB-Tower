@@ -1,0 +1,27 @@
+{
+ "char_px": 120.0,
+ "count": 250,
+ "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+ "cpu_threads": 4,
+ "credit": "Created By Shane BlackbuRn",
+ "draw_calls": 6.0,
+ "driver": "4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5",
+ "fps_avg": 46.1258472750288,
+ "frame_ms_max": 28.6630001068115,
+ "frame_ms_p50": 22.0429992675781,
+ "frame_ms_p95": 25.5520000457764,
+ "frame_ms_p99": 26.8880004882812,
+ "frames_measured": 463,
+ "godot": "4.7.2-stable (official)",
+ "gpu": "llvmpipe (LLVM 20.1.2, 256 bits)",
+ "gpu_vendor": "Mesa",
+ "mode": "sprite",
+ "os": "Linux",
+ "seconds": 10.0,
+ "static_mem_mb": 0.0,
+ "video_mem_mb": 24.8891096115112,
+ "viewport": [
+  1600.0,
+  900.0
+ ]
+}
