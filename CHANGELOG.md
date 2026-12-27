@@ -19,6 +19,9 @@ released, and these entries describe work in progress.
   the MakeHuman choice is greyed out and Settings says it is not installed.
 - A 288 px tier was added (decision 8131443412) for 2560×1600 at high zoom. The 48/96/192 px
   atlases are unchanged.
+- Each walking person starts the walk cycle at their own fixed phase (from their id), so people
+  side by side no longer step in unison. One stride is still one cycle, so feet stay planted.
+  People standing in a queue still share the one placeholder held pose (no standing capture yet).
 - Exports never embed `private_assets/`. A private package ships the atlases in a `people_atlas/`
   folder next to the executable, so the public build stays free of them.
 - About credits MakeHuman (CC0) and the CMU motion capture database while the people are

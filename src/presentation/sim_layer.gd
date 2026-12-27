@@ -748,7 +748,7 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 func _add_sprite(p: Person, foot: Vector2, facing: float, moving: bool, shade: float) -> void:
 	var h := look(p).height
 	var dist := foot.x + (absf(foot.y) * 0.6 * facing if p.state == Person.State.ON_STAIRS else 0.0)
-	var frame := sprites.frame_for(dist, facing, h, moving)
+	var frame := sprites.frame_for(dist, facing, h, moving, SpritePeople.phase_for_id(p.id))
 	var q := sprites.quad(foot, facing, h, frame, _zoom_now)
 	var tex := sprites.textures[q.tier]
 	_batch.add(q, shade, Vector2(tex.get_width(), tex.get_height()))

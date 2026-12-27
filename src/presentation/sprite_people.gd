@@ -138,8 +138,21 @@ func walk_frame(x: float, facing: float, height: float) -> int:
 	return frame_for_distance(x * (1.0 if facing >= 0.0 else -1.0), stride_px(height), frames)
 
 
-func frame_for(x: float, facing: float, height: float, walking: bool) -> int:
-	return walk_frame(x, facing, height) if walking else held_frame
+## `phase` in [0, 1): where this person's cycle starts (phase_for_id), so that people walking side
+## by side are not in step. One stride of travel is still exactly one cycle (feet stay planted).
+func frame_for(x: float, facing: float, height: float, walking: bool, phase: float = 0.0) -> int:
+	if not walking:
+		return held_frame
+	var stride := stride_px(height)
+	return frame_for_distance(x * (1.0 if facing >= 0.0 else -1.0) + phase * stride, stride, frames)
+
+
+## A fixed phase in [0, 1) for a person id (an integer hash: same id, same phase, every run).
+static func phase_for_id(id: int) -> float:
+	var h := (id * 2654435761) & 0xFFFFFFFF
+	h = ((h ^ (h >> 15)) * 2246822519) & 0xFFFFFFFF
+	h = h ^ (h >> 13)
+	return float(h & 0xFFFF) / 65536.0
 
 
 ## Smallest atlas whose character height covers `screen_px` (the figure's height on screen).

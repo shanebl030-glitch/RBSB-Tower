@@ -114,6 +114,30 @@ func test_exports_never_embed_the_private_atlases() -> void:
 		check(not str(cfg.get_value(sec, "include_filter", "")).contains("private_assets"), "%s does not include it back" % sec)
 
 
+func test_a_personal_phase_breaks_lockstep_but_keeps_feet_planted() -> void:
+	# Seen at 1,044 people: neighbours in a queue walked in step. A fixed per-person phase shifts
+	# where in the cycle each person is, while one stride of travel is still exactly one cycle.
+	var sp := SpritePeople.load_from(B1Fixtures.write_atlas(8, 3))
+	var h := 40.0
+	var stride := sp.stride_px(h)
+	check(sp.frame_for(100.0, 1.0, h, true, 0.0) != sp.frame_for(100.0, 1.0, h, true, 0.5), "same place, different phase: different pose")
+	check_eq(sp.frame_for(100.0, 1.0, h, true, 0.0), sp.walk_frame(100.0, 1.0, h), "phase 0 is the plain distance frame")
+	for ph: float in [0.13, 0.5, 0.87]:
+		check_eq(sp.frame_for(100.0 + stride, 1.0, h, true, ph), sp.frame_for(100.0, 1.0, h, true, ph), "one stride is one cycle at phase %.2f" % ph)
+		var seen := {}
+		for k in 8:
+			seen[sp.frame_for(100.0 + stride * k / 8.0, 1.0, h, true, ph)] = true
+		check_eq(seen.size(), 8, "every frame is passed through in one stride at phase %.2f" % ph)
+	check_eq(sp.frame_for(100.0, 1.0, h, false, 0.5), sp.held_frame, "standing still ignores the phase")
+	check(SpritePeople.phase_for_id(7) != SpritePeople.phase_for_id(8), "neighbouring ids get different phases")
+	check_eq(SpritePeople.phase_for_id(7), SpritePeople.phase_for_id(7), "a person's phase never changes (saves reload the same picture)")
+	var ok := true
+	for id in 200:
+		var f := SpritePeople.phase_for_id(id)
+		ok = ok and f >= 0.0 and f < 1.0
+	check(ok, "phases are in [0, 1)")
+
+
 func test_quad_puts_the_sole_on_the_foot_and_the_body_centred() -> void:
 	var sp := SpritePeople.load_from(_fixture())
 	var foot := Vector2(300, 480)
