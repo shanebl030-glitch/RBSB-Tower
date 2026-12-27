@@ -23,6 +23,16 @@ var camera: Camera2D
 var alpha: float = 0.0
 
 var _mesh: ArrayMesh
+## B1: pre-rendered sprite people (null = Classic figures). Set by the game from the People style
+## setting when the private atlases are installed.
+var sprites: SpritePeople = null
+var _batch: SpriteBatch = null
+var _zoom_now: float = 1.0
+var _after_mesh: ArrayMesh
+## B1 diagnostics: sprite people drawn last frame, per tier, and the largest magnification seen.
+var drawn_sprites: int = 0
+var sprite_tiers: Dictionary[int, int] = {}
+var max_sprite_magnification: float = 0.0
 var _looks: Dictionary[int, PeopleArt.Look] = {}
 ## Diagnostics for tests: what the last frame drew.
 var drawn_people: int = 0
@@ -84,20 +94,33 @@ func _draw() -> void:
 	_tags.clear()
 	if state == null:
 		return
+	drawn_sprites = 0
+	sprite_tiers.clear()
+	max_sprite_magnification = 0.0
 	var zoom := screen_scale()
+	_zoom_now = zoom
 	var view := _view_rect().grow(80.0)
 	var rec := ArtMesh.new()
+	# Counts and badges go in a second mesh so they stay above sprite people (B1).
+	var after := ArtMesh.new()
+	_batch = SpriteBatch.new() if sprites != null else null
 	if sim != null:
 		_paint_vacancy(rec, view)
 	_paint_lifts(rec, view, zoom >= DETAIL_ZOOM, zoom >= FAR_ZOOM, zoom)
 	_paint_passages(rec, view)
 	if sim != null and zoom >= FAR_ZOOM:
 		_paint_people(rec, view, zoom >= DETAIL_ZOOM)
-		_paint_queue_counts(rec, view, zoom)
+		_paint_queue_counts(after, view, zoom)
 	if sim != null and zoom < DETAIL_ZOOM:
-		_paint_inside_badges(rec, view, zoom)
+		_paint_inside_badges(after, view, zoom)
 	_mesh = rec.build()
 	draw_mesh(_mesh, null)
+	if _batch != null:
+		for tier: int in _batch.tiers_used():
+			draw_mesh(_batch.build(tier), sprites.textures[tier])
+			sprite_tiers[tier] = sprite_tiers.get(tier, 0)
+	_after_mesh = after.build()
+	draw_mesh(_after_mesh, null)
 	if diagnostics:
 		_draw_diagnostics(zoom)
 
@@ -701,7 +724,10 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 	else:
 		var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
 		var type_phase := anim_time * 9.0 + float(p.id % 97) if typing else -1.0
-		PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h, type_phase)
+		if _batch != null and sit <= 0.0 and not typing:
+			_add_sprite(p, foot, facing, moving, shade)
+		else:
+			PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h, type_phase)
 		if typing:
 			drawn_typing += 1
 	drawn_people += 1
@@ -709,6 +735,20 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 	if diagnostics and detail:
 		_tags.append([foot + Vector2(-8, -30), _tag(p)])
 	return true
+
+
+## B1: one sprite person. The distance used for the walk frame matches the Classic phase (x,
+## plus the climb on stairs), so pause/1x/3x/10x behave the same in both styles.
+func _add_sprite(p: Person, foot: Vector2, facing: float, moving: bool, shade: float) -> void:
+	var h := look(p).height
+	var dist := foot.x + (absf(foot.y) * 0.6 * facing if p.state == Person.State.ON_STAIRS else 0.0)
+	var frame := sprites.frame_for(dist, facing, h, moving)
+	var q := sprites.quad(foot, facing, h, frame, _zoom_now)
+	var tex := sprites.textures[q.tier]
+	_batch.add(q, shade, Vector2(tex.get_width(), tex.get_height()))
+	drawn_sprites += 1
+	sprite_tiers[q.tier] = sprite_tiers.get(q.tier, 0) + 1
+	max_sprite_magnification = maxf(max_sprite_magnification, sprites.magnification(h * _zoom_now))
 
 
 ## Where a boarder crossing the doors is drawn: Vector3(world x, feet y, facing). They move from

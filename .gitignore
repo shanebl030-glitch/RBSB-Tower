@@ -13,3 +13,5 @@ export_credentials.cfg
 /dist/
 __pycache__/
 *.pyc
+# B1: private pre-rendered people atlases (derived motion; never commit until approved)
+/private_assets/
