@@ -1,0 +1,29 @@
+RBSB character PoC benchmark v2 - Created By Shane BlackbuRn
+date: 2026-12-27 06:30 UTC   GPU choice: default
+conditions: 1600x900 window requested, vsync off requested, frame cap 0 (none), seed fixed, warm-up 3 s, measured 10 s per run
+on mains power: unknown
+sprite  n=  100 px=  40  fps=   95.9  p50=  10.0 ms  p95=  12.5 ms  draws=6
+sprite  n=  250 px=  40  fps=   88.8  p50=  10.9 ms  p95=  13.4 ms  draws=6
+sprite  n=  500 px=  40  fps=   80.3  p50=  12.0 ms  p95=  14.9 ms  draws=6
+sprite  n= 1000 px=  40  fps=   62.2  p50=  15.7 ms  p95=  18.8 ms  draws=6
+sprite  n=  100 px=  80  fps=   93.1  p50=  10.3 ms  p95=  12.9 ms  draws=6
+sprite  n=  250 px=  80  fps=   69.2  p50=  13.9 ms  p95=  17.1 ms  draws=6
+sprite  n=  500 px=  80  fps=   51.0  p50=  18.9 ms  p95=  22.9 ms  draws=6
+sprite  n= 1000 px=  80  fps=   33.9  p50=  28.6 ms  p95=  34.4 ms  draws=6
+sprite  n=  100 px= 120  fps=   80.7  p50=  11.9 ms  p95=  14.9 ms  draws=6
+sprite  n=  250 px= 120  fps=   56.6  p50=  17.1 ms  p95=  20.8 ms  draws=6
+sprite  n=  500 px= 120  fps=   38.7  p50=  25.5 ms  p95=  28.3 ms  draws=6
+sprite  n= 1000 px= 120  fps=   23.7  p50=  42.0 ms  p95=  44.7 ms  draws=6
+mesh3d  n=   25 px=  40  fps=   15.7  p50=  63.3 ms  p95=  66.6 ms  draws=205
+mesh3d  n=   50 px=  40  fps=    8.9  p50= 112.0 ms  p95= 116.8 ms  draws=369
+mesh3d  n=  100 px=  40  fps=    4.6  p50= 217.9 ms  p95= 227.1 ms  draws=705
+mesh3d  n=   25 px=  80  fps=   15.7  p50=  66.1 ms  p95=  69.9 ms  draws=165
+mesh3d  n=   50 px=  80  fps=    8.7  p50= 116.9 ms  p95= 126.0 ms  draws=349
+mesh3d  n=  100 px=  80  fps=    4.6  p50= 218.6 ms  p95= 230.0 ms  draws=705
+mesh3d  n=   25 px= 120  fps=   14.3  p50=  69.4 ms  p95=  80.8 ms  draws=187
+mesh3d  n=   50 px= 120  fps=    8.0  p50= 124.5 ms  p95= 137.3 ms  draws=362
+mesh3d  n=  100 px= 120  fps=    4.2  p50= 236.5 ms  p95= 267.3 ms  draws=733
+GPU: llvmpipe (LLVM 20.1.2, 256 bits) (Mesa) | driver: 4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5 | renderer: gl_compatibility / opengl3 | display: X11
+CPU: Intel(R) Xeon(R) Processor @ 2.30GHz x4 threads | Godot 4.7.2-stable (official)
+window: 1600x900 (viewport 1600x900) | screen 1600x900 @ unknown Hz | vsync actually off | frame cap 0
+profile kept inside package folder: True

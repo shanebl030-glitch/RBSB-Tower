@@ -210,7 +210,19 @@ func _finish() -> void:
 		"video_mem_mb": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 		"cpu": OS.get_processor_name(), "cpu_threads": OS.get_processor_count(), "gpu": RenderingServer.get_video_adapter_name(),
 		"gpu_vendor": RenderingServer.get_video_adapter_vendor(), "driver": RenderingServer.get_video_adapter_api_version(),
-		"godot": Engine.get_version_info()["string"], "os": OS.get_name(), "viewport": [vw, vh]}
+		"godot": Engine.get_version_info()["string"], "os": OS.get_name(), "viewport": [vw, vh],
+		"rendering_method": RenderingServer.get_current_rendering_method(),
+		"rendering_driver": RenderingServer.get_current_rendering_driver_name(),
+		"display_server": DisplayServer.get_name(),
+		"window_size": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
+		"window_mode": DisplayServer.window_get_mode(),
+		"screen_size": [DisplayServer.screen_get_size().x, DisplayServer.screen_get_size().y],
+		"screen_refresh_hz": DisplayServer.screen_get_refresh_rate(),
+		"vsync_mode_actual": DisplayServer.window_get_vsync_mode(),
+		"max_fps_cap": Engine.max_fps,
+		"gpu_label_requested": OS.get_environment("RBSB_GPU_LABEL"),
+		"prime_offload_env": OS.get_environment("__NV_PRIME_RENDER_OFFLOAD"),
+		"profile_inside_package": OS.get_user_data_dir().begins_with(OS.get_executable_path().get_base_dir())}
 	print("BENCH ", JSON.stringify(res))
 	if args.has("out"):
 		var f := FileAccess.open(args["out"], FileAccess.WRITE); f.store_string(JSON.stringify(res, " ")); f.close()
