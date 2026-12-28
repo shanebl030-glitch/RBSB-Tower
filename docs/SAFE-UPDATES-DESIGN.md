@@ -1436,5 +1436,171 @@ manual/test-only and comes with the verified manual migration procedure.
 | D12 | Install location and package name | `/opt/rbsb-tower` with package `rbsb-tower`, or `/usr/games` | `/opt/rbsb-tower`, package `rbsb-tower`: the game ships as one self-contained bundle. |
 | D13 | Portable mode after packaging | Keep it for test builds, or retire it | Keep it for test builds and for Shano's current setup until he chooses to migrate. |
 
+## 23. Revision 10: the next private beta as a `.deb` with in-game updates (owner request via James 8162086351; proposal)
+
+**Status:** proposal for review. Nothing in this section is implemented. It does not accept B3.3,
+start other gated work, create hosting, generate or use keys, or publish anything.
+
+**The requirement.** The next private beta must:
+- ship as an installable `.deb` for Linux Mint and Ubuntu amd64;
+- update from inside the game: no new archive to extract, no shortcut to change.
+
+James's QA points in 8162086351 are the acceptance criteria (§23.6). This section turns §22 into a
+delivery plan for that beta.
+
+### 23.1 What already exists and is reused
+- **Trust (SU1).** Strict signed-manifest verifier with RSA keys and anti-replay sequence; the
+  manifest has `channel`, `sequence`, `version`, `build_commit`, `notes` and per-file digests.
+  `tools/su1/rbsb_sign.gd` signs offline. Tests use test keys only.
+- **Saves (SU2a/SU2b).** Crash-durable journal, verified snapshots of the protected set, the
+  new build's own reader (`--check-save`), save plans and restore transactions, low-space and
+  interruption handling.
+- **Visibility.** The loaded slot and the build commit are already on screen (`1b858a5`).
+- **Packaging.** `tools/build.sh` (reproducible export) and `tools/package.sh` (reproducible archive,
+  checksums), with CI checks for both.
+
+Not built yet: the Updates dialog (SU4), the package (SU7), the online check (SU5) and import.
+
+### 23.2 The package (SU7)
+- **Identity, distinct from a future stable channel** (D12):
+  - package `rbsb-tower-beta`, installed under `/opt/rbsb-tower-beta/`, owned by dpkg;
+  - launch command `/usr/bin/rbsb-tower-beta`, a small script that runs the bundled binary and
+    never needs root;
+  - menu entry `rbsb-tower-beta.desktop` ("RBSB-Tower (Beta)") in `/usr/share/applications/`;
+  - the approved icon in `/usr/share/icons/hicolor/<size>/apps/rbsb-tower-beta.png`.
+
+  A later stable package would be `rbsb-tower`, with its own names. The two can be installed side
+  by side.
+- **Versions** sort upgrades correctly: `0.2.0~beta<N>`, where N is the beta number, which never
+  decreases and also serves as the manifest `sequence`. The commit goes in the build stamp (About)
+  and the package description, not in the version.
+- **Dependencies:** only libraries the Godot binary actually loads (C library, X11/Wayland
+  client, OpenGL/Vulkan loader, fontconfig, sound). The list is checked by installing the package
+  on clean containers, not guessed.
+- **GPU** (D15): the menu entry asks for the discrete GPU (`PrefersNonDefaultGPU=true`). An
+  explicit "Play on NVIDIA GPU" action uses the PRIME offload variables Shano's own launcher uses
+  today. Whether Cinnamon honours each of these is checked on his machine.
+- **Building and checking:**
+  - `dpkg-deb --root-owner-group` with fixed timestamps (`SOURCE_DATE_EPOCH`), so rebuilding a
+    commit gives the same bytes;
+  - `lintian` and `desktop-file-validate` in CI;
+  - maintainer scripts limited to refreshing the icon and menu caches. **They never touch anyone's
+    home folder**, so install, upgrade, remove and purge can't change saves.
+- **Private assets.** The private beta `.deb` contains the git-ignored MakeHuman people and the
+  founder set (8131443412, 8135797501). Like today's private archives, it is never attached to
+  public GitHub, evidence branches or CI artefacts. CI builds and tests a Classic-only package
+  instead.
+
+### 23.3 Player data: per user, outside the install, survives everything
+- **Location** (D14): `~/.local/share/RBSB-Tower-Beta/`, the beta channel's own folder. It holds
+  saves (names included), settings and preferences. Nothing in dpkg's file list points inside it, so upgrade,
+  reinstall, `apt remove` and even `apt purge` leave it alone. The normal `~/.local/share/RBSB-Tower/`
+  folder, which holds older towers, is never written by the beta.
+- **One-time import** from existing standalone betas, offered in the game and never automatic:
+  1. The game finds candidate folders and lists each slot with its day and time, people, named
+     count, format and save date; the player can also choose a folder.
+  2. Anything this build can't read is shown and skipped.
+  3. The player ticks what to import. Before anything is copied, a verified snapshot (SU2b) is
+     taken of the beta folder.
+  4. **Collisions** never overwrite: the player picks a free slot or skips. Sources are only read,
+     never changed or deleted.
+  5. Each imported file is then read back with the game's own loader.
+- **Format safety stays as it is:**
+  - older formats are upgraded only when the player saves, with the verified `pre-N` copy (the
+    format 12 copy included);
+  - a save from a newer version is refused, never altered.
+- **Rollback.** Installing an older beta (`apt install ./older.deb`) runs the §6.5 compatible-pair
+  check first. If saves are newer than the older build can read, the Updates dialog says which
+  slots are affected and uses the snapshot taken before the upgrade.
+- **On screen:** the top bar already names the slot. About and the Updates dialog also show
+  "Beta channel · package install · build <commit>" and the data folder.
+
+### 23.4 In-game updates (SU4 + SU5)
+**Menu → Updates…** (the same dialog in both modes) shows:
+- the installed version and build;
+- the available version and build, with its release notes;
+- the save plan;
+- **Check for updates** and **Install from file…**.
+
+**The flow:**
+1. **Check** (network; only with D3): fetch the signed manifest for channel `beta`. The optional
+   check at start is off by default. When it's on, it never blocks play and never shows an error
+   just for being offline.
+2. **Download** (only after the player chooses to): shows progress and can be cancelled.
+   - Free space is checked first, and an interrupted download resumes or starts again.
+   - The file goes to a user-owned staging folder.
+   - Its size and SHA-256 must match the signed manifest.
+   - A damaged, oversized, wrong-channel, wrong-package or older-sequence file is rejected and
+     deleted, with a plain message.
+3. **Install gate:** refused while the open tower has unsaved changes ("Save first"). Then a
+   verified snapshot is taken, and the new build's reader (unpacked as the user with
+   `dpkg-deb -x`, never installed) checks every slot. The plan and notes are shown for confirmation.
+4. **Hand-off** (D10): the game never runs as root and never writes package files. The system's
+   own privilege prompt does the install (polkit). The game waits for the package system's
+   answer, then confirms the installed version with `dpkg-query`.
+5. **Restart:** "Restart now" relaunches through the stable launch command. A failed, cancelled or
+   refused install leaves the current version and its saves exactly as they were.
+
+**Install from file…** runs the same flow from step 2's checks with no network. It is the
+fallback for offline use, and for the first install, which is a normal double-click on the `.deb`.
+
+### 23.5 Private delivery and signing (D11, D2)
+The beta contains private assets, and the RBSB-Tower repository is public. So the update channel
+must be private and authenticated. Options:
+
+| | A: private GitHub repository for beta releases (recommended) | B: private signed apt repository | C: files only, no network |
+|---|---|---|---|
+| How Shano gets updates | in game: Check → Download → Install | Mint's Update Manager (and in game) | Claude sends the `.deb` in conversation; in game: Install from file |
+| Hosting and cost | none: a private repository on the account Shano already uses | paid storage plus an authenticated web front, set up and kept running | none |
+| Authentication | a **read-only fine-grained token for that one repository**, entered once in the game and stored only in `~/.config/rbsb-tower-beta/` (owner-only permissions); never in the package, logs, reports or this repository; can be revoked at any time | HTTP authentication in apt's `auth.conf` | none needed |
+| Signing | Shano signs each release manifest offline with `rbsb_sign` (D2; Claude and CI never sign) | the same, plus a second (GPG) key for the apt repository | the same manifest signature |
+| Meets "update in game" | yes | yes (and native Mint updates) | partly: no download, but no archive or shortcut changes |
+
+- Hosts the game would contact under A: `api.github.com` and GitHub's release-download host,
+  only when Shano presses Check or turns on the start-up check.
+- The repository would be created by Shano. I can offer the creation form, but only he can
+  create it.
+- Publishing a beta to it still needs his approval each time.
+
+### 23.6 Acceptance and QA evidence
+- **CI (Classic-only package, synthetic saves, test keys only),** on clean Ubuntu 22.04 and 24.04
+  and Linux Mint 21 and 22 containers:
+  - install, launch-command and menu-entry checks, icon in place;
+  - upgrade beta N → N+1 with saves, names and settings intact; a real save → upgrade → reload →
+    Find of named people;
+  - remove, purge and reinstall with data intact;
+  - downgrade with the newer-save check;
+  - tampered, truncated, wrong-signature, wrong-channel and replayed packages rejected;
+  - interrupted download recovery; low disk; failed or cancelled hand-off.
+- **Import tests:** format 9–12 standalone profiles, collisions, unreadable files, read-only
+  sources.
+- **Existing suite and CI kept green.**
+- **On Shano's machine (only he can show these):** the menu entry and icon before and after an
+  update; the polkit prompt; the GPU choice; the update from one private beta to the next.
+- **Delivery:** the private `.deb` and its SHA-256 come in conversation, only after the review
+  gates and validation.
+
+### 23.7 Stages, each reviewed
+| Stage | Content | Needs |
+|---|---|---|
+| PKG1 | The package: identity, launcher, icon, beta data folder, About shows mode, channel and data folder; reproducible build; CI install, upgrade, remove, purge and reinstall | D12, D14, D15 |
+| PKG2 | Import from standalone betas (reusing SU2b snapshots and plans) | PKG1 |
+| PKG3 | Updates dialog, Install from file, save gate, hand-off, restart; tamper and failure tests | PKG1, D10 |
+| PKG4 | Check for updates and download over the private channel | PKG3, D3, D11 |
+
+Then the private beta `.deb`, sent in conversation. With option C instead of A, PKG4 is dropped
+and the beta still installs and updates from file.
+
+### 23.8 Decisions for Shano
+| # | Decision | Recommendation |
+|---|---|---|
+| D3 (revisited) | Allow an optional, player-started network check for updates. The game stays fully playable offline; nothing is sent except the request for the manifest and the package. | Allow, for the beta channel only; start-up check off by default. |
+| D10 | How the install is authorised | The system's polkit prompt via the package system (PackageKit if stock Mint provides it, otherwise `pkexec apt-get install` with the exact command shown first). Opening Mint's package installer remains the manual route. Checked on a Mint container before it is built. |
+| D11 | Private delivery channel | A: a private GitHub repository plus a read-only token (§23.5). |
+| D12 | Package identity | `rbsb-tower-beta` in `/opt/rbsb-tower-beta`, versions `0.2.0~beta<N>`. |
+| D14 | Beta data folder | Its own `~/.local/share/RBSB-Tower-Beta/`, with an explicit import. |
+| D15 | GPU | Discrete-GPU preference on the menu entry plus an explicit NVIDIA action; confirmed on his machine. |
+| D2 (confirm) | Who signs | Shano, offline, one command per beta; Claude and CI never sign. |
+
 Created By Shane BlackbuRn
 
