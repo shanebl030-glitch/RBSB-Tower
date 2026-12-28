@@ -148,7 +148,10 @@ func _build(state: TowerState) -> void:
 			for i in r.height:
 				for j in r.height:
 					if i != j:
-						_link(first + i, first + j, LIFT_WAIT_ESTIMATE + LIFT_DOOR_ESTIMATE + absi(i - j) * t.seconds_per_floor)
+						# B3.2: lift edges also carry the shaft and floors, so a live wait can replace
+						# the fixed estimate ([to, cost, link id, from floor, to floor]).
+						_edges[first + i].append([first + j, LIFT_WAIT_ESTIMATE + LIFT_DOOR_ESTIMATE + absi(i - j) * t.seconds_per_floor,
+								r.id, r.floor_index + i, r.floor_index + j])
 	# Entrances (U3 §12.15 R2): an uncovered lobby section keeps its centre exactly as before; a
 	# section whose centre a shaft covers uses the middle of its nearest free 2-bay run, and a
 	# fully covered one contributes no point. Room-id order, as always.
@@ -221,7 +224,12 @@ func reachable_segments() -> Dictionary[int, bool]:
 
 ## Cheapest route from any of `sources` to any of `targets` (points as Vector2i(floor, x)).
 ## Returns null when no target is reachable. Results are cached until the network is rebuilt.
-func find_route(sources: Array[Vector2i], targets: Array[Vector2i]) -> Route:
+## `lift_wait` (B3.2): Callable(link id, from floor, to floor) -> ticks, the live wait to use for
+## each lift leg in place of LIFT_WAIT_ESTIMATE. Routes found with it depend on the moment, so
+## they are never cached; without it, routes are cached exactly as before.
+func find_route(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Callable = Callable()) -> Route:
+	if lift_wait.is_valid():
+		return _search(sources, targets, lift_wait)
 	var key := [sources, targets]
 	if _cache.has(key):
 		return _cache[key]
@@ -230,7 +238,27 @@ func find_route(sources: Array[Vector2i], targets: Array[Vector2i]) -> Route:
 	return route
 
 
-func _search(sources: Array[Vector2i], targets: Array[Vector2i]) -> Route:
+## B3.2: the planned ticks of `legs` from index `from_index`, starting at `start` (floor, x):
+## walks, climbs, and rides with their wait (`lift_wait` if valid, else LIFT_WAIT_ESTIMATE), doors
+## and travel; the same costs find_route adds up.
+func legs_cost(start: Vector2i, legs: Array[Leg], from_index: int, lift_wait: Callable = Callable()) -> int:
+	var total := 0
+	var x := start.y
+	for i in range(from_index, legs.size()):
+		var l := legs[i]
+		match l.kind:
+			LegKind.WALK:
+				total += walk_ticks(x, l.x)
+			LegKind.STAIRS:
+				total += STAIR_TICKS_PER_FLOOR
+			LegKind.LIFT:
+				var wait := int(lift_wait.call(l.link_id, l.floor, l.to_floor)) if lift_wait.is_valid() else LIFT_WAIT_ESTIMATE
+				total += wait + LIFT_DOOR_ESTIMATE + absi(l.to_floor - l.floor) * int(_lift_speed.get(l.link_id, 0))
+		x = l.x
+	return total
+
+
+func _search(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Callable = Callable()) -> Route:
 	var best: Route = null
 	# Direct walks (same segment) first.
 	for si in sources.size():
@@ -259,6 +287,12 @@ func _search(sources: Array[Vector2i], targets: Array[Vector2i]) -> Route:
 	var origin := PackedInt32Array() # source index that reached each stop first (for starts)
 	origin.resize(n)
 	origin.fill(-1)
+	# B3.2: the shaft each stop was reached by riding (-1 = not by lift). A route never rides the
+	# same shaft twice in a row (up to an empty landing, then back down): with live waits that
+	# could look cheaper, but it is one ride. (With the fixed estimate it never is.)
+	var via_lift := PackedInt32Array()
+	via_lift.resize(n)
+	via_lift.fill(-1)
 	var heap := _Heap.new()
 	for si in sources.size():
 		var s := sources[si]
@@ -289,10 +323,18 @@ func _search(sources: Array[Vector2i], targets: Array[Vector2i]) -> Route:
 		for e: Array in _edges[u]:
 			var v: int = e[0]
 			var nd: int = d + e[1]
+			var lift_link := -1
+			if e.size() > 2:
+				lift_link = e[2]
+				if lift_link == via_lift[u]:
+					continue
+				if lift_wait.is_valid():
+					nd += int(lift_wait.call(e[2], e[3], e[4])) - LIFT_WAIT_ESTIMATE
 			if nd < dist[v]:
 				dist[v] = nd
 				prev[v] = u
 				origin[v] = origin[u]
+				via_lift[v] = lift_link
 				heap.push(nd, v)
 	return best
 

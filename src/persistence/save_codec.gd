@@ -35,7 +35,9 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 10
+const SCHEMA_VERSION := 11
+## Written once the simulation holds the founder or a name, and nobody is mid-switch (F1/N1).
+const IDENTITY_VERSION := 10
 ## Written while a lift shaft passes through a room other than a lobby (U4).
 const ROOM_CROSSING_VERSION := 9
 ## Written whenever the tower has no shaft inside a lobby (readable by the previous release).
@@ -47,6 +49,9 @@ const LOBBY_LAYER_VERSION := 8
 ## Format 10 (F1/N1, PR #3) adds, to the simulation: "founder_id" (the founder's person id, 0 =
 ## not met yet) and "names" ([person id, name], ascending). Written only once the founder has
 ## visited or someone has a name; otherwise the older formats are written as before.
+## Format 11 (B3.2, PR #3) adds, to the simulation: "lift_rechosen" (ascending ids of people who
+## re-chose their route at a lift landing and are on the way to the new lift; never empty).
+## Written only while someone holds it; otherwise the older formats are written as before.
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -55,7 +60,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10}
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10, 10: _migrate_10_to_11}
 
 
 class DecodeResult:
@@ -77,10 +82,12 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 	var state_dict := state_to_dict(state, version)
 	if sim != null:
 		var snap := sim.snapshot()
-		if version < SCHEMA_VERSION:
+		if version < IDENTITY_VERSION:
 			# No founder and no names (version_for): an older-format file never holds the keys.
 			snap.erase("founder_id")
 			snap.erase("names")
+		if version < SCHEMA_VERSION:
+			snap.erase("lift_rechosen") # nobody mid-switch (version_for)
 		state_dict["sim"] = snap
 	var doc := {
 		"format": FORMAT_ID,
@@ -93,12 +100,14 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 	return JSON.stringify(doc, "\t", true)
 
 
-## The format a save of this tower is written in: 10 once the simulation holds the founder or a
-## name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
+## The format a save of this tower is written in: 11 while someone is mid-switch between lifts
+## (B3.2), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
-	if sim != null and sim.has_identity_records():
+	if sim != null and sim.has_lift_rechoices():
 		return SCHEMA_VERSION
+	if sim != null and sim.has_identity_records():
+		return IDENTITY_VERSION
 	if state.has_room_crossing():
 		return ROOM_CROSSING_VERSION
 	return LOBBY_LAYER_VERSION if state.has_overlap() else PLAIN_SCHEMA_VERSION
@@ -223,12 +232,22 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 		return _fail(out, "The save file failed its integrity check (it was modified or corrupted).")
 	if raw_sim != null:
 		var sim_data: Variant = _normalize_numbers(raw_sim)
-		if version.value < SCHEMA_VERSION and typeof(sim_data) == TYPE_DICTIONARY:
+		if version.value < IDENTITY_VERSION and typeof(sim_data) == TYPE_DICTIONARY:
 			# F1/N1: a file older than format 10 has met no founder and named nobody.
 			if (sim_data as Dictionary).has("founder_id") or (sim_data as Dictionary).has("names"):
 				return _fail(out, "The save file has an invalid structure for its format version.")
 			sim_data["founder_id"] = 0
 			sim_data["names"] = []
+		if typeof(sim_data) == TYPE_DICTIONARY:
+			var rechosen: Variant = (sim_data as Dictionary).get("lift_rechosen", null)
+			if version.value < SCHEMA_VERSION:
+				# B3.2: a file older than format 11 has nobody mid-switch between lifts.
+				if rechosen != null:
+					return _fail(out, "The save file has an invalid structure for its format version.")
+				sim_data["lift_rechosen"] = []
+			elif typeof(rechosen) == TYPE_ARRAY and (rechosen as Array).is_empty():
+				# Format 11 is written only while someone is mid-switch.
+				return _fail(out, "The save file has an invalid structure for its format version.")
 		var restored: Variant = TowerSim.from_snapshot(state, sim_data)
 		if restored is String:
 			return _fail(out, "The save file's people and lifts are invalid: %s" % restored)
@@ -449,6 +468,11 @@ static func _migrate_8_to_9(doc: Dictionary, _rules: GameRules) -> Variant:
 ## decode() records that a file older than 10 has met no founder and named nobody (and rejects one
 ## that claims either).
 static func _migrate_9_to_10(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
+## B3.2: format 11 only adds "lift_rechosen", which decode supplies (empty) for older files.
+static func _migrate_10_to_11(doc: Dictionary, _rules: GameRules) -> Variant:
 	return doc.duplicate(true)
 
 

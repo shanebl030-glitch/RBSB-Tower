@@ -45,12 +45,14 @@ func _snapshot_without_p3(sim: TowerSim) -> String:
 	snap["people"] = ps
 	snap.erase("founder_id") # F1/N1 fields, not part of P2
 	snap.erase("names")
+	snap.erase("lift_rechosen") # B3.2 field, not part of P2 (always empty here: classic dispatch)
 	return JSON.stringify(snap)
 
 
 func test_p3_1_changes_no_behaviour() -> void:
 	var sim := _mixed()
 	sim.founder_visits = false # the recorded P2 baseline predates the founder (F1)
+	sim.load_aware_lifts = false # and B3.2's load-aware lift choice: classic dispatch, as recorded
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
 	var n := [0]

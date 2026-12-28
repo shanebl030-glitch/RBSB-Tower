@@ -25,6 +25,9 @@ const VISIT_SPREAD := 1200
 const RESIDENTIAL_CATEGORY := "Residential"
 ## When someone cannot get where they are going, they try again after this long.
 const RETRY_TICKS := 600
+## B3.2: how much faster (ticks) another route must be, at a lift landing, before someone leaves
+## the queue they walked to for it. Fixed, so nobody dithers between nearly equal choices.
+const SWITCH_MARGIN := 90
 ## A vacant unit that can be reached from a lobby is let 30-120 minutes later.
 const MOVE_IN_MIN := 1800
 const MOVE_IN_SPREAD := 5400
@@ -77,6 +80,12 @@ var names: Dictionary[int, String] = {}
 ## Test hook, never saved: false keeps the founder away, so the recorded P2-baseline checks can
 ## still prove that later slices change nothing else. Play always has him (true).
 var founder_visits: bool = true
+## B3.2: cost lift legs with the live wait estimate (LiftEstimate) when planning and once at the
+## landing. Not saved; true in play. Off, every lift leg costs the fixed estimate as before B3.2
+## (the classic dispatch that the P2 baseline tests compare presentation features against).
+var load_aware_lifts: bool = true
+## Instrumentation (never saved): switches made at a landing since this simulation started.
+var lift_switches: int = 0
 ## Counts accepted name changes (never saved): lets the game tell that a rename is unsaved.
 var identity_revision: int = 0
 
@@ -264,6 +273,10 @@ func _start_leg(p: Person) -> void:
 			if car == null or not car.serves(leg.floor) or not car.serves(leg.to_floor):
 				_replan(p)
 				return
+			if p.lift_rechosen:
+				p.lift_rechosen = false # already re-chosen for this leg: join, whatever the queue
+			elif load_aware_lifts and _reconsider(p):
+				return
 			_active.erase(p.id)
 			p.state = Person.State.WAITING
 			p.wait_since = now()
@@ -300,6 +313,7 @@ func _finish_trip(p: Person) -> void:
 	_active.erase(p.id)
 	p.legs = []
 	p.leg_index = 0
+	p.lift_rechosen = false
 	if p.kind != Person.Kind.FOUNDER:
 		trips_completed += 1
 		book.record_trip()
@@ -337,6 +351,70 @@ func _room_point(room_id: int) -> Vector2i:
 	return Vector2i(r.floor_index, state.arrival_point(r))
 
 
+## B3.2: a route from `sources` to `targets` as it looks now: with the live wait estimate for every
+## lift leg when load-aware, otherwise the cached fixed-estimate route. Read-only.
+func plan_route(sources: Array[Vector2i], targets: Array[Vector2i]) -> TransportNetwork.Route:
+	if sources.is_empty() or targets.is_empty():
+		return null
+	return network.find_route(sources, targets, live_wait_fn() if load_aware_lifts else Callable())
+
+
+## B3.2: Callable(link id, from floor, to floor) -> the estimated wait for someone joining that
+## shaft's queue now (LiftEstimate), each answer remembered for the life of the Callable (one plan).
+func live_wait_fn() -> Callable:
+	var memo := {}
+	return func(link_id: int, from_floor: int, to_floor: int) -> int:
+		var key := Vector3i(link_id, from_floor, signi(to_floor - from_floor))
+		if memo.has(key):
+			return memo[key]
+		var car: LiftCar = cars.get(link_id)
+		var w := TransportNetwork.LIFT_WAIT_ESTIMATE if car == null else LiftEstimate.wait_for(car, people, from_floor, key.z)
+		memo[key] = w
+		return w
+
+
+## B3.2: whether a route costing `best` is clearly better than staying with one costing `current`.
+static func clearly_better(current: int, best: int) -> bool:
+	return best + SWITCH_MARGIN < current
+
+
+## B3.2: at a lift landing, before joining the queue: switch to a clearly better route from here
+## (another shaft, or the stairs), once. Returns true if they switched (and are on their way).
+func _reconsider(p: Person) -> bool:
+	var targets := _trip_targets(p)
+	if targets.is_empty():
+		return false
+	var here: Array[Vector2i] = [Vector2i(p.floor, p.x)]
+	var fn := live_wait_fn()
+	var best := network.find_route(here, targets, fn)
+	if best == null:
+		return false
+	var current := network.legs_cost(here[0], p.legs, p.leg_index, fn)
+	if not clearly_better(current, best.cost):
+		return false
+	var first_lift := -1
+	for l: TransportNetwork.Leg in best.legs:
+		if l.kind == TransportNetwork.LegKind.LIFT:
+			first_lift = l.link_id
+			break
+	p.legs = best.legs.duplicate()
+	p.leg_index = 0
+	p.lift_rechosen = first_lift >= 0
+	lift_switches += 1
+	_start_leg(p)
+	return true
+
+
+## Where the current trip is heading: the lobby entrances when leaving, else their room.
+func _trip_targets(p: Person) -> Array[Vector2i]:
+	var targets: Array[Vector2i] = []
+	if p.leaving:
+		targets.assign(network.lobby_points)
+	elif state.get_room(p.room_id) != null:
+		targets.append(_room_point(p.room_id))
+	return targets
+
+
 ## Sets off for the room (from the street) or for the street (from where they are).
 func _depart(p: Person, leaving: bool) -> void:
 	var room := state.get_room(p.room_id)
@@ -351,7 +429,7 @@ func _depart(p: Person, leaving: bool) -> void:
 	else:
 		sources.assign(network.lobby_points)
 		targets.append(_room_point(p.room_id))
-	var route := network.find_route(sources, targets) if not sources.is_empty() and not targets.is_empty() else null
+	var route := plan_route(sources, targets)
 	if route == null:
 		unreachable_rooms[p.room_id] = true
 		if p.state == Person.State.IN_ROOM:
@@ -362,6 +440,7 @@ func _depart(p: Person, leaving: bool) -> void:
 	if p.state == Person.State.IN_ROOM:
 		_free_spot(p)
 	p.leaving = leaving
+	p.lift_rechosen = false
 	p.legs = route.legs.duplicate() # routes are cached and shared; each person owns a copy
 	p.leg_index = 0
 	p.floor = route.start.x
@@ -386,7 +465,8 @@ func _replan(p: Person) -> void:
 	else:
 		targets.append(_room_point(p.room_id))
 	var here: Array[Vector2i] = [Vector2i(p.floor, p.x)]
-	var route := network.find_route(here, targets) if network.is_walkable(p.floor, p.x) and not targets.is_empty() else null
+	p.lift_rechosen = false
+	var route := plan_route(here, targets) if network.is_walkable(p.floor, p.x) else null
 	if route == null:
 		# Stranded (their floor was cut off): they leave the building the way the game allows
 		# and try again later. Counted as unreachable so the player can see the problem.
@@ -760,9 +840,23 @@ func _resize_car(car: LiftCar, r: RoomInstance) -> void:
 		car.batch.clear()
 		car.end_transfer()
 		car.stop_dir = 0
+	var put_off: Array[int] = []
 	for pid: int in car.passengers:
 		var p: Person = people[pid]
 		var leg := p.current_leg()
+		var from := clampi(leg.floor, car.bottom, car.top)
+		if from == clampi(leg.to_floor, car.bottom, car.top):
+			# Cut to nothing (B3.2 review): what is left of the ride would start and end on one
+			# floor, so they get off there and go on by a new route.
+			put_off.append(pid)
+			continue
+		if not car.serves(leg.floor):
+			# They got on at a floor that is gone (found by B3.2's dense-rush run): their ride
+			# now counts from the nearest end, and it is no longer the ride they boarded for.
+			leg = TransportNetwork.Leg.new(leg.kind, from, leg.to_floor, leg.x, leg.link_id)
+			p.legs[p.leg_index] = leg
+			p.floor = from
+			p.boarded_at = -1
 		if not car.serves(leg.to_floor):
 			var end := clampi(leg.to_floor, car.bottom, car.top)
 			p.legs[p.leg_index] = TransportNetwork.Leg.new(leg.kind, leg.floor, end, leg.x, leg.link_id)
@@ -772,6 +866,13 @@ func _resize_car(car: LiftCar, r: RoomInstance) -> void:
 			# off at the new end is not recorded as a completed ride. (Their trip continues and
 			# counts as re-planned or, with no way on, abandoned.)
 			p.boarded_at = -1
+	for pid: int in put_off:
+		var p: Person = people[pid]
+		car.remove_person(pid)
+		p.floor = clampi(p.current_leg().floor, car.bottom, car.top)
+		p.boarded_at = -1
+		p.state = Person.State.WALKING
+		p.legs.resize(p.leg_index) # the ride is over; sync re-plans everyone walking
 	# Waiting people on floors no longer served re-plan (done by sync for all waiters).
 	for wf: int in car.waiting.keys():
 		if not car.serves(wf):
@@ -1180,8 +1281,23 @@ func snapshot() -> Dictionary:
 		ns.append([nid, names[nid]])
 	# F1/N1: SaveCodec leaves "founder_id" and "names" out of files written in an older format
 	# (only possible while they are 0 and empty) and puts them back when reading such a file.
+	# B3.2: SaveCodec leaves "lift_rechosen" out of files older than format 11 (only possible
+	# while it is empty) and supplies it empty when reading one.
+	var rechosen: Array = []
+	for p: Person in people.values():
+		if p.lift_rechosen:
+			rechosen.append(p.id)
+	rechosen.sort()
 	return {"next_person_id": next_person_id, "people": ps, "cars": cs, "tenancy": ts, "book": book.to_dict(),
-		"founder_id": founder_id, "names": ns}
+		"founder_id": founder_id, "names": ns, "lift_rechosen": rechosen}
+
+
+## B3.2: true while someone is on the way to a lift they re-chose at a landing (format 11).
+func has_lift_rechoices() -> bool:
+	for p: Person in people.values():
+		if p.lift_rechosen:
+			return true
+	return false
 
 
 ## True once the simulation holds something only format 10 can store (the founder or a name).

@@ -163,7 +163,7 @@ func test_names_are_saved_and_validated_on_load() -> void:
 	sim.set_person_name(w.id, "Mary Jane")
 	sim.set_person_name(r.id, "Zoë")
 	var text := SaveCodec.encode(state, 1, sim)
-	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.SCHEMA_VERSION, "a name needs format %d" % SaveCodec.SCHEMA_VERSION)
+	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.IDENTITY_VERSION, "a name needs format %d" % SaveCodec.IDENTITY_VERSION)
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok and res.sim != null, "loads: %s" % res.error)
 	if res.sim == null:

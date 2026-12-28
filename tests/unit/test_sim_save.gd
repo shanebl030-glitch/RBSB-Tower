@@ -670,6 +670,80 @@ func test_riders_put_down_early_by_a_shortened_shaft_never_count_as_arrived() ->
 	check(not sim.unreachable_rooms.is_empty(), "the top floor's offices are reported unreachable")
 
 
+## Found by B3.2's dense-rush run: riders who got on at a floor the shortening then removes keep a
+## ride that fits the shorter shaft (they count as boarded at its nearest end, or get off there if
+## that is also where they were going), so every route and save stays valid on every tick.
+func test_riders_who_boarded_on_a_removed_floor_keep_a_valid_ride() -> void:
+	var lift := _busy_tower()
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	var from_top := func() -> Array[Person]:
+		var out: Array[Person] = []
+		for p: Person in sim.people.values():
+			if p.state == Person.State.RIDING and p.current_leg().floor == 6:
+				out.append(p)
+		return out
+	var guard := 0
+	while (from_top.call() as Array).is_empty() and guard < 12 * 3600:
+		sim.tick()
+		guard += 1
+	var riders: Array[Person] = from_top.call()
+	check(not riders.is_empty(), "someone got on at the top floor and is riding down")
+	check(state.resize(lift.id, 0, 6).is_ok(), "shorten the shaft to floors G-5")
+	for i in 900:
+		sim.tick()
+		var problems := sim.verify()
+		if not problems.is_empty():
+			fail("tick %d: %s" % [i, problems[0]])
+			return
+		if i % 60 == 0:
+			var res := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
+			if not check(res.ok, "tick %d: the save loads: %s" % [i, res.error]):
+				return
+	for p: Person in riders:
+		check(p.state != Person.State.RIDING or sim.cars[lift.id].serves(p.current_leg().floor), "person %d rides within the shaft" % p.id)
+
+
+## The two cut-short cases in one: a rider whose ride, cut to the shorter shaft, would start and
+## end on the same floor gets off there and re-plans (never a ride from a floor to itself).
+##   A: got on at 6 for 5, shaft shortened to G-5 (their boarding floor is gone);
+##   B: got on at 4 for 6, car between 5 and 6, shaft shortened to G-4 (the car is put at 4).
+func test_a_ride_cut_to_nothing_puts_the_rider_off_at_the_end() -> void:
+	for spec: Array in [[6, 5, 6 * 8, 6, "A"], [4, 6, 5 * 8 + 4, 5, "B"]]:
+		state = TowerState.new(rules)
+		var lift := _busy_tower() # lift G-6
+		var sim := TowerSim.new(state)
+		sim.founder_visits = false
+		var car: LiftCar = sim.cars[lift.id]
+		var p := Person.new(sim.next_person_id, Person.Kind.VISITOR, state.base_at(0, 1).id)
+		sim.next_person_id += 1
+		p.state = Person.State.RIDING
+		p.floor = spec[0]
+		p.x = TransportNetwork.lift_x(lift)
+		p.legs.assign([TransportNetwork.Leg.new(TransportNetwork.LegKind.LIFT, spec[0], spec[1], p.x, lift.id)])
+		sim.people[p.id] = p
+		car.pos = spec[2]
+		car.dir = signi(spec[1] - spec[0])
+		car.passengers.append(p.id)
+		car.slots[0] = p.id
+		car.rebuild_cache(sim.people)
+		var before := sim.verify()
+		check(before.is_empty(), "%s: a valid ride to start with: %s" % [spec[4], before])
+		check(state.resize(lift.id, 0, spec[3]).is_ok(), "%s: shorten to G-%d" % [spec[4], spec[3] - 1])
+		sim.ensure_synced()
+		check(not car.passengers.has(p.id), "%s: off the car" % spec[4])
+		check(p.state != Person.State.RIDING, "%s: not riding" % spec[4])
+		check_eq(p.boarded_at, -1, "%s: not a completed ride" % spec[4])
+		for i in 600:
+			sim.tick()
+			var problems := sim.verify()
+			if not problems.is_empty():
+				fail("%s, tick %d: %s" % [spec[4], i, problems[0]])
+				break
+		var res := SaveCodec.decode(SaveCodec.encode(state, 1, sim), rules)
+		check(res.ok, "%s: the save loads: %s" % [spec[4], res.error])
+
+
 # --- P2: transfer state (schema 6) -------------------------------------------------------------
 
 ## True when some car is mid-transfer at a stop with more of its batch still to come.

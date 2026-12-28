@@ -234,3 +234,88 @@ Each of the following deliberate code faults was caught by at least one test:
 - no detach on a new game;
 - p95 shown as the maximum.
 
+
+## 7. B3.2 as delivered (for review)
+
+**What changed in behaviour.** A lift leg's route cost now uses the live wait estimate from
+`LiftEstimate` (§6) instead of the fixed 60 s. Riding time and door time are unchanged. This
+applies in two places:
+- **When a trip is planned** (`TowerSim.plan_route`, used when someone sets off and when they
+  re-plan). Each estimate is computed once per plan and then reused.
+- **Once on reaching a lift landing, before joining the queue** (`TowerSim._reconsider`). The
+  person compares the live cost of the rest of their plan with the best live route from where
+  they stand. That route may use another shaft, or the stairs. They switch only if it is faster by
+  more than `SWITCH_MARGIN` (90 s). After switching, they join the next queue they reach,
+  whatever it looks like by then. There is no second re-check, so nobody hops between queues.
+
+Nothing is random and nothing depends on timing. The same tower gives the same result every run
+(tested, including identical transfers before and after a save and load).
+
+**One search rule added.** A route never rides the same shaft twice in a row. The benchmark found
+this: with live waits, "ride up to an empty floor, then back down" could look cheaper than waiting
+to go down, and it produced broken plans (101 re-plans in one run). With the fixed estimate this
+can never be cheaper, so classic routes are unaffected. A regression test covers it.
+
+**An older bug, found and fixed along the way.** Shortening a shaft corrected a rider's
+destination when its floor was removed, but not the floor they had boarded on. Two cases were
+left with an impossible ride, which `verify` and loading reject:
+- a rider who got on at a removed floor;
+- a car caught outside the new span with a rider whose shortened ride would start and end on one
+  floor.
+
+This happens without B3.2: the new test reproduces it in a tower with a single shaft. B3.2 exposed
+it because more people now use a newly built shaft in the U4 dense-rush edit test. Now, the ride
+counts from the shaft's nearest end, or, if nothing is left of it, the rider gets off there and
+re-plans. Either way it is never recorded as a completed ride. Tests cover both cases, with
+`verify` on every tick and a save that loads.
+
+**Saves: format 11** (approved). "lift_rechosen" lists the people who have switched and are on
+their way to the new lift:
+- it is written only while someone is mid-switch, so most saves stay in format 10 or older,
+  exactly as before;
+- older files load with nobody mid-switch, through a 10 → 11 migration;
+- files are validated: each entry must be in order, refer to a real person who is walking or on
+  the stairs, and have a lift leg ahead; the list is never empty in format 11;
+- an older file may not carry the key, and every edit is caught by the checksum.
+
+The tests make all their own files and never read the owner's save.
+
+**Classic dispatch stays available** (`TowerSim.load_aware_lifts = false`; not saved; always on
+in play). The P2 baseline tests (room life, lighting, RL1) compare presentation features against
+the recorded P2 transfers. They now pin classic dispatch, just as they already pin
+`founder_visits = false`. The benchmark uses it for the "before" column.
+
+**Measured on `b3-rush`** (660 people, 07:00 to midnight on day 1, deterministic; the same trips
+in both columns, 1,752 completed each, 0 given up, 0 re-plans):
+
+| | 2 shafts, classic | 2 shafts, B3.2 | 4 shafts, classic | 4 shafts, B3.2 |
+|---|---|---|---|---|
+| Median wait | 29.9 min | 28.2 min | 8.6 min | 6.5 min |
+| 19 in 20 waited under | 185.3 min | 189.1 min | 76.2 min | 43.1 min |
+| Longest wait | 259.2 min | 238.1 min | 183.7 min | 116.8 min |
+| Waited over 2 min | 91.8% | 86.2% | 86.2% | 77.6% |
+| Peak queues | 255 : 197 | 230 : 204 | 78 / 83 / 104 / 13 | 48 / 54 / 47 / 53 |
+| Boardings (lift legs) | 1,752 | 1,829 | 1,752 | 1,788 |
+| Switches at a landing | 0 | 319 | 0 | 252 |
+| Simulation cost per tick | 16 µs | 58 µs | 25 µs | 81 µs |
+
+Against the §3 targets:
+- **Peak queues within about 15%: met.** With 2 shafts the peaks went from 255 : 197 to
+  230 : 204 (11% apart). With 4 shafts, from 13–104 to 47–54.
+- **Lower morning p95:** met with 4 shafts (08:00 37 → 25 min; 09:00 60 → 35 min; 10:00 65 →
+  8 min). Mixed with 2 shafts (08:00 56 → 58 min; 09:00 100 → 94 min; 10:00 140 → 128 min). Two
+  cars cannot carry this crowd, and choosing between two full queues moves people around but adds
+  no capacity. That is what B3.3 zoning, or more shafts, is for.
+- **No increase in trips given up: met** (0 and 0).
+
+The extra boardings are trips that now use two shafts, changing on a floor where the second queue
+is short. Each is a real ride and is counted as one.
+
+**Cost.** Live planning makes the simulation about 3 to 4 times as costly per tick on this
+fixture. At 10× speed (300 ticks a second) that is about 24 ms of each real second for 660
+people. This was measured in the cloud container, not on owner hardware. The private beta's
+benchmark procedure records it on the owner's laptop.
+
+**Not changed:** car speed, the 15 s dwell (B3.4 is deferred), capacity and queue drawing. The
+founder follows the same choice rule as everyone else, and his waits stay out of the figures, as
+in B3.1.

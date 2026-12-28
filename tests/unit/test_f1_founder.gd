@@ -241,7 +241,7 @@ func test_a_save_with_him_inside_restores_exactly_and_carries_on() -> void:
 	var made := _saved_with_founder_inside()
 	var sim: TowerSim = made[0]
 	var text: String = made[1]
-	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.SCHEMA_VERSION, "format %d once he has visited" % SaveCodec.SCHEMA_VERSION)
+	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.IDENTITY_VERSION, "format %d once he has visited" % SaveCodec.IDENTITY_VERSION)
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok and res.sim != null, "loads: %s" % res.error)
 	if not res.ok or res.sim == null:
@@ -270,7 +270,7 @@ func test_a_tower_he_never_visited_is_still_written_in_the_older_format() -> voi
 	var sim := TowerSim.new(state)
 	sim.run(60)
 	var v := int(JSON.parse_string(SaveCodec.encode(state, 1, sim))["schema_version"])
-	check(v < SaveCodec.SCHEMA_VERSION, "no founder and no names: older format %d (readable by the previous release)" % v)
+	check(v < SaveCodec.IDENTITY_VERSION, "no founder and no names: older format %d (readable by the previous release)" % v)
 
 
 func test_saves_cannot_duplicate_or_forge_the_founder() -> void:

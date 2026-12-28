@@ -36,6 +36,9 @@ var spot: int = -1
 ## IN_ROOM: the tick they came in through the door, or last failed to set off (drawing walks them
 ## between the door and their spot from then); -1 = already in place (staged or upgraded save).
 var room_since: int = -1
+## B3.2: re-chose their route at a lift landing and is on the way to the new one; that next
+## lift leg is joined without a second re-check (cleared as it starts). Saved (format 11).
+var lift_rechosen: bool = false
 
 
 func _init(p_id: int, p_kind: Kind, p_room: int) -> void:

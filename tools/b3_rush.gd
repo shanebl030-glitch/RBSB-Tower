@@ -4,7 +4,8 @@
 ## anyone's save. Deterministic (the simulation has no seed): the same arguments give the same
 ## figures on every run, so B3.2 and B3.3 can be compared with this baseline exactly.
 ##
-##   godot --headless --path . --script res://tools/b3_rush.gd -- --shafts=16,40 --out=DIR
+##   godot --headless --path . --script res://tools/b3_rush.gd -- --shafts=16,40 --out=DIR \
+##       [--dispatch=load-aware|classic]   (classic: the fixed 60 s estimate, as before B3.2)
 ##
 ## The tower: 64 bays, lobby row on G, offices on floors 1–14, flats on 15–20, cafés filling the
 ## gaps so every floor is one walkable run; one lift shaft G–20 at each bay in --shafts (default
@@ -52,11 +53,13 @@ static func _row(state: TowerState, next: Array, t: String, f: int) -> void:
 
 
 ## Runs `ticks` from 07:00 on day 1 and returns the report (also used by the tests).
-static func measure(shafts: Array[int], ticks: int) -> Dictionary:
+## `load_aware` (B3.2): false runs the classic fixed-estimate dispatch, for before/after.
+static func measure(shafts: Array[int], ticks: int, load_aware: bool = true) -> Dictionary:
 	var rules := GameRules.load_default()
 	var state := build(rules, shafts)
 	var sim := TowerSim.new(state)
 	sim.founder_visits = false
+	sim.load_aware_lifts = load_aware
 	sim.stage_full_occupancy()
 	var stats := TransportStats.new(sim)
 	var first_day := sim.day()
@@ -75,7 +78,8 @@ static func measure(shafts: Array[int], ticks: int) -> Dictionary:
 		peaks["bays %d-%d" % [r.bay, r.end_bay() - 1]] = {"queue": p.x, "at": RoomStatus.when_label(sim, p.y)}
 	var h: Dictionary = m.report()
 	return {
-		"fixture": "b3-rush", "shafts": shafts, "people": sim.people.size(), "ticks": ticks,
+		"fixture": "b3-rush", "dispatch": "load-aware" if load_aware else "classic", "shafts": shafts,
+		"landing_switches": sim.lift_switches, "people": sim.people.size(), "ticks": ticks,
 		"integrity_problems": state.verify_integrity(), "sim_problems": sim.verify(),
 		"boardings": s["n"], "wait_s": {"mean": s["mean"], "p50": s["p50"], "p95": s["p95"], "max": s["max"]},
 		"share_over_2_min": snappedf(float(s["long_share"]), 0.001), "busiest_hour": s["busiest_hour"],
@@ -88,7 +92,7 @@ static func measure(shafts: Array[int], ticks: int) -> Dictionary:
 
 
 func _init() -> void:
-	var args := {"shafts": "", "out": "test-output/b3-rush"}
+	var args := {"shafts": "", "out": "test-output/b3-rush", "dispatch": "load-aware"}
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--") and a.contains("="):
 			args[a.substr(2, a.find("=") - 2)] = a.substr(a.find("=") + 1)
@@ -97,13 +101,13 @@ func _init() -> void:
 		shafts.clear()
 		for v: String in String(args["shafts"]).split(","):
 			shafts.append(v.to_int())
-	var rep := measure(shafts, SimClock.SECONDS_PER_DAY - 7 * 3600)
+	var rep := measure(shafts, SimClock.SECONDS_PER_DAY - 7 * 3600, String(args["dispatch"]) != "classic")
 	DirAccess.make_dir_recursive_absolute(args["out"])
-	var path := String(args["out"]).path_join("b3-rush-%s.json" % ",".join(PackedStringArray(shafts.map(str))))
+	var path := String(args["out"]).path_join("b3-rush-%s-%s.json" % [",".join(PackedStringArray(shafts.map(str))), rep["dispatch"]])
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	f.store_string(JSON.stringify(rep, "\t"))
 	f.close()
-	print("b3-rush %s: %d people, %d boardings, p50 %ds, p95 %ds, max %ds, %.1f%% over 2 min, %.1f us/tick -> %s" % [
-		shafts, rep["people"], rep["boardings"], rep["wait_s"]["p50"], rep["wait_s"]["p95"], rep["wait_s"]["max"],
+	print("b3-rush %s %s: %d switches, %d people, %d boardings, p50 %ds, p95 %ds, max %ds, %.1f%% over 2 min, %.1f us/tick -> %s" % [
+		shafts, rep["dispatch"], rep["landing_switches"], rep["people"], rep["boardings"], rep["wait_s"]["p50"], rep["wait_s"]["p95"], rep["wait_s"]["max"],
 		100.0 * float(rep["share_over_2_min"]), rep["tick_usec_mean"], path])
 	quit(0 if (rep["integrity_problems"] as Array).is_empty() and (rep["sim_problems"] as Array).is_empty() else 1)

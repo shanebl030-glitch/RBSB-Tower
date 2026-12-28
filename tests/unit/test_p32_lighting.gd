@@ -209,6 +209,7 @@ func test_residents_asleep_at_night_awake_in_the_evening_and_morning() -> void:
 func test_lighting_changes_no_behaviour_or_save() -> void:
 	var sim := _mixed()
 	sim.founder_visits = false # the recorded P2 baseline predates the founder (F1)
+	sim.load_aware_lifts = false # and B3.2's load-aware lift choice: classic dispatch, as recorded
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
 	var n := [0]
@@ -232,10 +233,13 @@ func test_lighting_changes_no_behaviour_or_save() -> void:
 	before_each()
 	var plain := _mixed()
 	plain.founder_visits = false
+	plain.load_aware_lifts = false
 	plain.run(plain.day_start(3) - plain.now())
 	check_eq(JSON.stringify(plain.snapshot()).sha256_text(), lit_snapshot.sha256_text(), "identical simulation state with or without lighting")
 	check_eq(SaveCodec.encode(state, 1, plain).sha256_text(), lit_save.sha256_text(), "identical save")
-	check_eq(SaveCodec.SCHEMA_VERSION, 10, "no save format change for lighting (format 10 is F1's founder and names record)")
+	# Lighting added no save format: 10 is F1's founder and names record, 11 B3.2's lift re-choices.
+	check_eq(SaveCodec.IDENTITY_VERSION, 10, "no save format change for lighting (format 10 is F1's founder and names record)")
+	check_eq(SaveCodec.SCHEMA_VERSION, 11, "and the newest is B3.2's format 11, not lighting's")
 
 
 # --- inspector ------------------------------------------------------------------------------------

@@ -7,6 +7,27 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### B3.2: people choose the lift with the shorter wait (decision 8141511833)
+- **Route choice uses each lift's live estimated wait** instead of a fixed minute: queued people,
+  free space, where the car is and its stops on the way. It applies when a trip is planned, and
+  once more on reaching the landing. There, a person switches to another lift, or to the stairs,
+  only when that is clearly faster (by more than 90 s), and only once, so nobody hops between
+  queues.
+- **Rush-hour benchmark** (660 people, same trips in both columns):
+  - with 4 shafts, 19 in 20 waited under 43 min instead of 76, and the longest wait fell from
+    184 to 117 min; the peak queues are now 47–54 instead of 13–104;
+  - with 2 shafts, queues are balanced (230 : 204 instead of 255 : 197), but waits barely change:
+    two cars cannot carry that crowd (B3.3 zoning is the next lever);
+  - no trips were given up. Details in docs/B3-TRANSPORT-PROPOSAL.md §7.
+- **Save format 11**, written only while someone is mid-switch; otherwise saves are written in
+  the older formats exactly as before. Older saves load unchanged, through a tested migration,
+  with validation and tamper checks.
+- **Fixed (older bug, found by B3.2's tests):** shortening a shaft could leave a rider who got on
+  at a removed floor with an impossible ride, and with it a save that would not load. They now
+  ride from the nearest end, or get off there and re-plan.
+- The simulation costs about 3 to 4 times as much per tick in a rush. This is measured in the
+  cloud container; owner-hardware figures come from the beta benchmark.
+
 ### B3.1: lift waits measured and explained (decision 8139694408)
 - **Finances (B), "Lift waits today":**
   - how many people boarded;

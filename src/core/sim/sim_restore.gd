@@ -55,6 +55,9 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	var names_problem := _names(sim, d.get("names", null))
 	if names_problem != "":
 		return names_problem
+	var rechosen_problem := _lift_rechosen(sim, d.get("lift_rechosen", null))
+	if rechosen_problem != "":
+		return rechosen_problem
 	var spot_problem := _check_spots(sim)
 	if spot_problem != "":
 		return spot_problem
@@ -98,6 +101,31 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	if not problems.is_empty():
 		return "The simulation failed validation: %s" % problems[0]
 	return sim
+
+
+## B3.2: [person id, ...] in strictly ascending id, each someone walking or on the stairs with a
+## lift leg still ahead: the leg they re-chose at a landing and will join without re-checking.
+static func _lift_rechosen(sim: TowerSim, raw: Variant) -> String:
+	if typeof(raw) != TYPE_ARRAY:
+		return "The simulation has no list of lift re-choices."
+	var last := 0
+	for e: Variant in raw:
+		var id := JsonInt.to_int(e)
+		if not id.ok or id.value <= last:
+			return "The simulation's lift re-choices are not in order."
+		last = id.value
+		var p: Person = sim.people.get(id.value)
+		if p == null or not (p.state in [Person.State.WALKING, Person.State.ON_STAIRS]):
+			return "The simulation lists person %d as re-choosing a lift, but they are not on the way." % id.value
+		var lift_ahead := false
+		for i in range(p.leg_index, p.legs.size()):
+			if p.legs[i].kind == TransportNetwork.LegKind.LIFT:
+				lift_ahead = true
+				break
+		if not lift_ahead:
+			return "The simulation lists person %d as re-choosing a lift, with no lift ahead." % id.value
+		p.lift_rechosen = true
+	return ""
 
 
 ## N1: [[person id, name], ...] in strictly ascending id, each a live worker or resident (never
