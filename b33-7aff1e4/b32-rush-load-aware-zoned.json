@@ -1,0 +1,25 @@
+{
+	"at_1000": {
+		"boardings": 823,
+		"long_share": 0.850546780072904,
+		"max": 4048,
+		"p50": 547,
+		"p95": 2521,
+		"switches": 133
+	},
+	"dispatch": "load-aware",
+	"people": 660,
+	"queues_0820": {
+		"bay 24": 26,
+		"bay 40": 22,
+		"bay 56": 1,
+		"bay 8": 18
+	},
+	"queues_0850": {
+		"bay 24": 36,
+		"bay 40": 48,
+		"bay 56": 27,
+		"bay 8": 36
+	},
+	"zoned": true
+}
