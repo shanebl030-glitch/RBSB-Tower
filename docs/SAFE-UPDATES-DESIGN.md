@@ -1591,6 +1591,50 @@ must be private and authenticated. Options:
 Then the private beta `.deb`, sent in conversation. With option C instead of A, PKG4 is dropped
 and the beta still installs and updates from file.
 
+### 23.7a Decisions taken (Shano "Approved.", recorded by James 8162255336)
+- **D3:** an optional update check for the private beta; start-up check off by default.
+- **D11:** option A in principle. Prefer the OS keyring; agree a secure alternative before storing
+  any credential. Nothing is created yet.
+- **D10:** polkit through the package system, validated on stock Mint.
+- **D12, D14, D15:** as proposed. Both Intel Arc and the RTX 4060 must work, with a working
+  default-GPU path.
+- **D2:** Shano signs offline.
+- PKG1 may start; each later stage has its own review gate.
+
+### 23.7b PKG1 as delivered (for review)
+- **Package** (`tools/deb.sh`):
+  - `rbsb-tower-beta`, version `<game>~beta<N>`;
+  - installs `/opt/rbsb-tower-beta/` (binary, pack, `override.cfg`), `/usr/games/rbsb-tower-beta`,
+    the menu entry, the hicolor SVG icon, a manual page, and docs with the notices and the pack
+    listing;
+  - the menu entry sets `PrefersNonDefaultGPU=true` and has the actions `--nvidia` (PRIME offload
+    variables) and `--default-gpu` (clears them; the working default path).
+- **Deviation from 23.2:**
+  - the launch command is `/usr/games/rbsb-tower-beta` rather than `/usr/bin` (the Debian place
+    for games, which lintian requires for section `games`);
+  - there are no maintainer scripts at all, because dpkg's triggers refresh the menu and icon caches.
+- **lintian** is clean. Three overrides, each with its reason:
+  - files under `/opt` (a third-party add-on);
+  - libraries the official Godot build embeds;
+  - the official template is not built as PIE.
+- **Data folder:** `override.cfg` sets `custom_user_dir_name="RBSB-Tower-Beta"`. Checked on the real
+  export: one beside the binary takes effect, one in the working folder does not.
+- **Install mode:** `InstallInfo` decides it from the executable's exact folder
+  (`/opt/rbsb-tower-beta`). It is shown on the main menu, in About and in the system report.
+- **Lifecycle test** (`tools/tests/test_deb_lifecycle.sh`, 42 checks):
+  - install;
+  - upgrade N→N+1;
+  - downgrade (refused without `--allow-downgrades`, then allowed);
+  - truncated package (refused, nothing changed);
+  - interrupted run (`dpkg --unpack` → `iU`, recovered with `dpkg --configure -a`);
+  - remove, reinstall, purge and reinstall.
+
+  After each step, a test user's saves and settings must be byte-identical, and the installed
+  game must load the tower and find Ross, Sam and Michele exactly once (QA scenario `pkg-find`).
+- **Not covered by PKG1:** kill-at-random-point dpkg interruption (only the unpacked-not-configured
+  state is tested); the polkit hand-off (PKG3); real desktop menus, icons and GPU behaviour, which
+  need Shano's machine.
+
 ### 23.8 Decisions for Shano
 | # | Decision | Recommendation |
 |---|---|---|

@@ -80,6 +80,21 @@ It is byte-reproducible: file order, ownership and timestamps (the commit time) 
 CI uploads `dist/` as the artifact `rbsb-tower-test-candidate-<full commit sha>` on every run. These are
 test candidates for Shano, **not releases**.
 
+### Beta Debian package (PKG1)
+```bash
+tools/build.sh
+tools/deb.sh --beta 7            # dist/deb/rbsb-tower-beta_0.2.0~beta7_amd64.deb (+ .sha256, PACKAGE-INFO.txt)
+```
+- The package installs the game in `/opt/rbsb-tower-beta`, the launch command
+  `/usr/games/rbsb-tower-beta`, the menu entry "RBSB-Tower (Beta)" and the icon.
+- Saves and settings live in `~/.local/share/RBSB-Tower-Beta`. Installing, upgrading,
+  removing or purging the package never touches that folder.
+- `--private-atlases` adds the git-ignored private people sprites and writes a `*.PRIVATE.deb`,
+  for private betas only. Never attach one to GitHub or CI.
+- Lifecycle test, on a throwaway system only: `RBSB_DEB_TEST_DISPOSABLE=1
+  tools/tests/test_deb_lifecycle.sh OLD.deb NEW.deb SAVE`. Make SAVE with
+  `godot --headless --path . --script res://tools/make_named_save.gd -- --dir=/abs/folder`.
+
 ## In-game QA scenarios (real exported build)
 
 The shipped game has a QA driver that is **only** enabled by explicit command-line arguments after `--`.

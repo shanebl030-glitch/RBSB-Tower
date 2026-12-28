@@ -59,6 +59,8 @@ var movie_speed := SimClock.Speed.FAST
 var qa_at: int = -1
 ## --qa-overlay: the diagnostic overlay is shown for the whole run.
 var overlay: bool = false
+var qa_source := ""
+var qa_find: PackedStringArray = []
 var minutes: float = 30.0
 var seconds: float = 60.0
 var hide_layers: PackedStringArray = PackedStringArray()
@@ -125,6 +127,10 @@ func _ready() -> void:
 			people_style = a.trim_prefix("--qa-people-style=")
 		elif a == "--qa-overlay":
 			overlay = true
+		elif a.begins_with("--qa-source="):
+			qa_source = a.trim_prefix("--qa-source=")
+		elif a.begins_with("--qa-find="):
+			qa_find = a.trim_prefix("--qa-find=").split(",", false)
 	if out_dir.is_empty():
 		out_dir = OS.get_user_data_dir().path_join("qa_out")
 	DirAccess.make_dir_recursive_absolute(out_dir)
@@ -141,6 +147,8 @@ func _run() -> void:
 			await _smoke()
 		"screenshots":
 			await _screenshots()
+		"pkg-find":
+			await _pkg_find()
 		"soak":
 			await _soak()
 		"hints":
@@ -222,6 +230,35 @@ func _run() -> void:
 	for f: String in _failures:
 		print("  - " + f)
 	get_tree().quit(0 if ok else 1)
+
+
+## PKG1 (tools/tests/test_deb_lifecycle.sh): the INSTALLED package's own game loads a named tower
+## through the real Load path and finds each named person by name. --qa-source is only ever read:
+## its bytes are copied into this run's isolated folder (user://qa_runs/<pid>) first.
+func _pkg_find() -> void:
+	await _frames(10)
+	var install := InstallInfo.current()
+	var found := {}
+	var report := {"install_mode": install.mode, "channel": install.channel, "data_dir": install.data_dir,
+			"build": BuildInfo.label(), "found": found}
+	_expect(not qa_find.is_empty(), "--qa-find must list the names to look for")
+	var bytes := FileAccess.get_file_as_bytes(qa_source) if not qa_source.is_empty() else PackedByteArray()
+	_expect(bytes.size() > 0, "--qa-source must name a readable save")
+	if bytes.size() > 0:
+		DirAccess.make_dir_recursive_absolute(game.store.slot_path(1).get_base_dir())
+		var f := FileAccess.open(game.store.slot_path(1), FileAccess.WRITE)
+		_expect(f != null, "the QA run's save folder is writable")
+		if f != null:
+			f.store_buffer(bytes)
+			f.close()
+		_expect(game.load_from_slot(1), "the save loads through the game's Load path")
+		await _frames(5)
+		_expect(game.current_slot == 1, "the top bar names the loaded slot")
+		for n: String in qa_find:
+			var exact := game.sim.find_people(n).filter(func(pid: int) -> bool: return game.sim.names.get(pid, "") == n)
+			found[n] = exact.size()
+			_expect(exact.size() == 1, "%s found exactly once after loading (found %d)" % [n, exact.size()])
+	_write_json("qa-pkg-find%s.json" % _suffix(), report)
 
 
 func _remove_run_dir() -> void:

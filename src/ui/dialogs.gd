@@ -158,7 +158,10 @@ class MainMenu extends ModalDialog:
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var sub := UiTheme.label("Tower construction · v%s" % ProjectSettings.get_setting("application/config/version"), "DimLabel", HORIZONTAL_ALIGNMENT_CENTER)
 		content.add_child(sub)
-		var build := UiTheme.label(BuildInfo.label(), "DimLabel", HORIZONTAL_ALIGNMENT_CENTER)
+		var build_text := BuildInfo.label()
+		if InstallInfo.current().mode == InstallInfo.MODE_PACKAGE:
+			build_text += " · beta package"
+		var build := UiTheme.label(build_text, "DimLabel", HORIZONTAL_ALIGNMENT_CENTER)
 		build.name = "BuildLabel"
 		content.add_child(build)
 		content.add_child(HSeparator.new())
@@ -436,6 +439,8 @@ class AboutDialog extends ModalDialog:
 		_text("Shane BlackbuRn is the human author of RBSB-Tower and decides what it is. Claude and James are AI assistants that helped build and review it under his direction. Naming Anthropic, OpenAI and the Godot Engine project here is an acknowledgement, not an endorsement by them.", "DimLabel")
 		_inner.add_child(HSeparator.new())
 		_text("Version %s (in development; not a release), %s" % [ProjectSettings.get_setting("application/config/version"), BuildInfo.label()], "DimLabel")
+		var install := InstallInfo.current()
+		_text("%s. Saves and settings: %s" % [install.summary(), install.shown_data_dir()], "DimLabel")
 		if people_credit.is_empty():
 			_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.", "DimLabel")
 		else:

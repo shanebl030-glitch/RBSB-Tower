@@ -7,6 +7,36 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### PKG1: the beta as a Debian package (owner approval 8162255336; SAFE-UPDATES-DESIGN §23)
+- **`tools/deb.sh --beta N`** builds `rbsb-tower-beta_<version>~beta<N>_amd64.deb` from the exported
+  game. It is reproducible (two builds are byte-identical) and lintian reports no errors or warnings.
+  - The game goes in `/opt/rbsb-tower-beta`; the launch command is `/usr/games/rbsb-tower-beta`.
+  - The menu entry is "RBSB-Tower (Beta)". It prefers the discrete GPU and has two extra actions:
+    "Play on NVIDIA GPU" and "Play on Default Graphics".
+  - Also included: the icon in the standard hicolor location, a manual page, and the licence notices.
+  - The package has **no maintainer scripts**, so installing or removing it never touches home folders.
+  - The launcher refuses to run the game as root.
+- **Separate beta data folder:** the packaged game keeps saves and settings in
+  `~/.local/share/RBSB-Tower-Beta`, chosen by an `override.cfg` beside the binary. Godot ignores
+  one in the working folder. The normal `~/.local/share/RBSB-Tower` folder is never written.
+- **The game says how it is installed:** the main menu adds "beta package" to the build line;
+  About and the system report show the install mode, the install folder and the data folder.
+- **Private sprites only on request:** the git-ignored people and founder sprite sets are added
+  only with `--private-atlases`. The file is then named `*.PRIVATE.deb` and is never published.
+  CI builds Classic-only packages.
+- **Lifecycle test** (`tools/tests/test_deb_lifecycle.sh`, run on a throwaway system with a
+  synthetic named save). It covers install, upgrade, downgrade (refused unless allowed), a
+  truncated package (refused, nothing changed), an interrupted dpkg run (recovered with
+  `dpkg --configure -a`), remove, reinstall, purge and reinstall. After each step:
+  - the saves and settings are checked to be byte-identical;
+  - the installed game loads the tower through its own Load path and finds each named person
+    (new QA scenario `pkg-find`).
+
+  CI runs it on clean Ubuntu 22.04, Ubuntu 24.04, Linux Mint 21 and Linux Mint 22 containers.
+- Not yet built: importing towers from standalone betas (PKG2), the Updates dialog (PKG3) and the
+  online check (PKG4). The menu entry, icon, GPU choice and password prompt still need testing on
+  Shano's machine.
+
 ### Owner report: names not found after reload (8146982663, 8147417833)
 - **Cause not yet established.** The report could not be reproduced on the beta build (4f3b2ce).
   It was tried in the simulation, through the save store and through the full game UI, including

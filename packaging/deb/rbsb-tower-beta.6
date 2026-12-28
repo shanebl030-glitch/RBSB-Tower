@@ -1,0 +1,30 @@
+.\" RBSB-Tower beta launcher manual page. Created By Shane BlackbuRn
+.TH RBSB-TOWER-BETA 6 "" "RBSB-Tower" "Games"
+.SH NAME
+rbsb-tower-beta \- start the RBSB-Tower private beta
+.SH SYNOPSIS
+.B rbsb-tower-beta
+.RB [ \-\-nvidia | \-\-default\-gpu ]
+.SH DESCRIPTION
+Starts RBSB-Tower, an original 2D tower construction and management game
+(private beta channel, not a release). The menu entry "RBSB-Tower (Beta)" runs
+the same command.
+.SH OPTIONS
+.TP
+.B \-\-nvidia
+Start the game on the NVIDIA GPU (PRIME render offload).
+.TP
+.B \-\-default\-gpu
+Start the game on the default graphics, whatever the desktop prefers.
+.SH FILES
+.TP
+.I ~/.local/share/RBSB-Tower-Beta/
+Saves and settings for the beta channel. Installing, upgrading, removing or
+purging the package never touches this folder.
+.TP
+.I /opt/rbsb-tower-beta/
+The game itself, managed by the package system.
+.SH NOTES
+The game never needs root, and the launcher refuses to start it as root.
+.PP
+Created By Shane BlackbuRn

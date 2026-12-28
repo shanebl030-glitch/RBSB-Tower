@@ -216,6 +216,32 @@ jobs:
           grep -q "mode=fullscreen" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
           grep -q "^OVERALL: INCOMPLETE" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
 
+      - name: PKG1 Debian package (two beta versions, reproducible, lintian clean) and a synthetic named save
+        run: |
+          set -euo pipefail
+          tools/deb.sh --beta 1
+          cp dist/deb/rbsb-tower-beta_*~beta1_amd64.deb /tmp/beta1-first.deb
+          tools/deb.sh --beta 1 >/dev/null
+          cmp /tmp/beta1-first.deb dist/deb/rbsb-tower-beta_*~beta1_amd64.deb
+          echo "Package reproducible: a second build is byte-identical"
+          tools/deb.sh --beta 2
+          grep -q "^Private people sprites: not included" dist/deb/PACKAGE-INFO.txt
+          test -z "$(ls dist/deb/*.PRIVATE.deb 2>/dev/null)"
+          sudo apt-get update -qq && sudo apt-get install -y -qq lintian >/dev/null
+          lintian --fail-on error,warning dist/deb/*.deb
+          echo "lintian: no errors or warnings"
+          godot --headless --path . --script res://tools/make_named_save.gd -- --dir="$GITHUB_WORKSPACE/test-output/deb-save"
+          godot --headless --path . -- --save-info="$GITHUB_WORKSPACE/test-output/deb-save/slot_1.rbsbsave" | grep -q "(3 named)"
+
+      - name: Upload the Debian packages for the lifecycle tests (Classic people only, synthetic save)
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-lifecycle-input
+          path: |
+            dist/deb/*.deb
+            test-output/deb-save/slot_1.rbsbsave
+          retention-days: 7
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -237,3 +263,30 @@ jobs:
           name: rbsb-tower-ci-builds
           path: build/
           retention-days: 7
+
+  # PKG1 (SAFE-UPDATES-DESIGN section 23.6): the package on clean Ubuntu and Linux Mint systems.
+  deb-lifecycle:
+    needs: test-and-build-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "linuxmintd/mint21-amd64", "linuxmintd/mint22-amd64"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb-lifecycle-input
+          path: input
+
+      - name: Install, upgrade, downgrade, damaged and interrupted runs, remove, purge and reinstall (${{ matrix.image }})
+        env:
+          RBSB_DEB_TEST_DISPOSABLE: "1"
+        run: |
+          grep PRETTY_NAME /etc/os-release
+          bash tools/tests/test_deb_lifecycle.sh input/dist/deb/*~beta1_amd64.deb input/dist/deb/*~beta2_amd64.deb input/test-output/deb-save/slot_1.rbsbsave

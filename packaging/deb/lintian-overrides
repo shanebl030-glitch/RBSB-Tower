@@ -1,0 +1,9 @@
+# rbsb-tower-beta lintian overrides, each with its reason. Created By Shane BlackbuRn
+# A third-party add-on game, not part of Debian: /opt is the FHS place for add-on software, and
+# the game ships as one self-contained folder there (decision D12).
+rbsb-tower-beta: dir-or-file-in-opt *
+# The official Godot 4.7.2 release build links these into the engine statically; the binary is
+# the exported game, unchanged.
+rbsb-tower-beta: embedded-library *
+# The official Godot export template is not built as PIE; it is used unchanged.
+rbsb-tower-beta: hardening-no-pie *
