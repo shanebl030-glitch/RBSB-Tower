@@ -13,6 +13,8 @@ const CASUAL_BOTTOMS: Array[Color] = [Color("2e3f5e"), Color("4a4a4a"), Color("6
 ## Standing height in pixels (a storey is 96 px): about 1.6-1.85 m at this scale.
 const HEIGHT_MIN := 44.0
 const HEIGHT_SPREAD := 6.0
+## The founder's drawn height: 1.80 m on the scale above (44 px = 1.6 m, 50 px = 1.85 m).
+const FOUNDER_HEIGHT := 48.8
 
 
 class Look:
@@ -45,11 +47,13 @@ static func look_for(person_id: int, kind: Person.Kind) -> Look:
 				l.tie = [Color("9b2335"), Color("2f5d8a"), Color("4f6d3a"), Color("6b4b8a")][(h >> 15) % 4]
 			l.bag = (h >> 17) % 3 == 0
 		Person.Kind.FOUNDER:
-			# F1: one fixed, generic outfit (navy top, jeans) so he looks the same every visit.
-			# Not a likeness: his approved appearance stays private under G5.
-			l.top = Color("1f2f4d")
+			# F1/FS1: one fixed outfit in the colours of his approved one (black polo, jeans, dark
+			# shoes) and his recorded 1.80 m, so his Classic figure (the fallback without his
+			# private sprite set) matches him. A plain figure, not a likeness (G5).
+			l.top = Color("1c1c1e")
 			l.bottom = Color("3f5f8a")
-			l.shoes = Color("4a3426")
+			l.shoes = Color("2a2522")
+			l.height = FOUNDER_HEIGHT
 		_:
 			l.top = CASUAL_TOPS[(h >> 11) % CASUAL_TOPS.size()]
 			l.bottom = CASUAL_BOTTOMS[(h >> 14) % CASUAL_BOTTOMS.size()]

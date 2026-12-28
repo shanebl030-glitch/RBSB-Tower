@@ -27,6 +27,13 @@ var _mesh: ArrayMesh
 ## setting when the private atlases are installed.
 var sprites: SpritePeople = null
 var _batch: SpriteBatch = null
+## FS1: Shano's own set (private; null when not installed). Used only while `sprites` is on
+## (MakeHuman style) and only for the founder; without it he is drawn as his Classic figure.
+var founder_sprites: SpritePeople = null
+var _founder_batch: SpriteBatch = null
+## This frame: the founder drawn with his own sprites (0 or 1) / as his Classic figure.
+var drawn_founder_sprites: int = 0
+var drawn_founder_classic: int = 0
 var _zoom_now: float = 1.0
 var _after_mesh: ArrayMesh
 ## The sprite meshes drawn last frame: kept referenced until the next draw, because the renderer
@@ -140,6 +147,8 @@ func _draw() -> void:
 	if state == null:
 		return
 	drawn_sprites = 0
+	drawn_founder_sprites = 0
+	drawn_founder_classic = 0
 	sprite_tiers.clear()
 	max_sprite_magnification = 0.0
 	var zoom := screen_scale()
@@ -149,6 +158,7 @@ func _draw() -> void:
 	# Counts and badges go in a second mesh so they stay above sprite people (B1).
 	var after := ArtMesh.new()
 	_batch = SpriteBatch.new() if sprites != null else null
+	_founder_batch = SpriteBatch.new() if sprites != null and founder_sprites != null else null
 	if sim != null:
 		_paint_vacancy(rec, view)
 	_paint_lifts(rec, view, zoom >= DETAIL_ZOOM, zoom >= FAR_ZOOM, zoom)
@@ -166,6 +176,11 @@ func _draw() -> void:
 			var sm := _batch.build(tier)
 			_sprite_meshes.append(sm)
 			draw_mesh(sm, sprites.textures[tier])
+	if _founder_batch != null:
+		for tier: int in _founder_batch.tiers_used():
+			var fm := _founder_batch.build(tier)
+			_sprite_meshes.append(fm)
+			draw_mesh(fm, founder_sprites.textures[tier])
 	_after_mesh = after.build()
 	if after.vertex_count() > 0: # an empty mesh has no surface to draw (it would log an error)
 		draw_mesh(_after_mesh, null)
@@ -801,10 +816,19 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 	else:
 		var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
 		var type_phase := anim_time * 9.0 + float(p.id % 97) if typing else -1.0
-		if _batch != null and sit <= 0.0 and not typing:
+		var founder := p.kind == Person.Kind.FOUNDER
+		var as_sprite := _batch != null and sit <= 0.0 and not typing
+		if as_sprite and founder and _founder_batch != null:
+			_add_sprite(p, foot, facing, moving, shade, founder_sprites, _founder_batch)
+			drawn_founder_sprites += 1
+		elif as_sprite and not founder:
 			_add_sprite(p, foot, facing, moving, shade)
 		else:
+			# Classic figure: Classic style, sitting/typing, or Shano without his own set (he is
+			# never drawn with the generic sprite).
 			PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h, type_phase)
+			if founder:
+				drawn_founder_classic += 1
 		if typing:
 			drawn_typing += 1
 	drawn_people += 1
@@ -818,16 +842,20 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 
 ## B1: one sprite person. The distance used for the walk frame matches the Classic phase (x,
 ## plus the climb on stairs), so pause/1x/3x/10x behave the same in both styles.
-func _add_sprite(p: Person, foot: Vector2, facing: float, moving: bool, shade: float) -> void:
+func _add_sprite(p: Person, foot: Vector2, facing: float, moving: bool, shade: float,
+		sheet: SpritePeople = null, batch: SpriteBatch = null) -> void:
+	if sheet == null:
+		sheet = sprites
+		batch = _batch
 	var h := look(p).height
 	var dist := foot.x + (absf(foot.y) * 0.6 * facing if p.state == Person.State.ON_STAIRS else 0.0)
-	var frame := sprites.frame_for(dist, facing, h, moving, SpritePeople.phase_for_id(p.id))
-	var q := sprites.quad(foot, facing, h, frame, _zoom_now)
-	var tex := sprites.textures[q.tier]
-	_batch.add(q, shade, Vector2(tex.get_width(), tex.get_height()))
+	var frame := sheet.frame_for(dist, facing, h, moving, SpritePeople.phase_for_id(p.id))
+	var q := sheet.quad(foot, facing, h, frame, _zoom_now)
+	var tex := sheet.textures[q.tier]
+	batch.add(q, shade, Vector2(tex.get_width(), tex.get_height()))
 	drawn_sprites += 1
 	sprite_tiers[q.tier] = sprite_tiers.get(q.tier, 0) + 1
-	max_sprite_magnification = maxf(max_sprite_magnification, sprites.magnification(h * _zoom_now))
+	max_sprite_magnification = maxf(max_sprite_magnification, sheet.magnification(h * _zoom_now))
 
 
 ## Where a boarder crossing the doors is drawn: Vector3(world x, feet y, facing). They move from

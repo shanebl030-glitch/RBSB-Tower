@@ -19,6 +19,11 @@ const DEFAULT_DIR := "res://private_assets/people"
 ## Folder name beside the executable where a private package puts the atlases. Exports never embed
 ## private_assets (export_presets.cfg excludes it), so a public build simply has no MakeHuman people.
 const PACKAGED_DIR_NAME := "people_atlas"
+## FS1 (decision 8135797501): Shano's own private set, same format, marked "subject": "founder".
+## It is used for the one founder only; the two loaders refuse each other's sets.
+const FOUNDER_DEFAULT_DIR := "res://private_assets/founder"
+const FOUNDER_PACKAGED_DIR_NAME := "founder_atlas"
+const FOUNDER_SUBJECT := "founder"
 ## Required credit while these people are installed (docs/B1-SPRITE-LICENSING.md section 4).
 const ATTRIBUTION := "People sprites rendered from MakeHuman assets (CC0 1.0, makehumancommunity.org) with MPFB. Walk motion: CMU Graphics Lab Motion Capture Database, subject 35 trial 01 (BVH conversion by Bruce Hahne). The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 const PLACEHOLDER_NOTE := "Standing, queuing and waiting use a held frame from the walk: a placeholder pose until captured idle motion is approved."
@@ -59,6 +64,30 @@ static func load_first(dirs: Array) -> SpritePeople:
 
 
 static func load_from(dir: String) -> SpritePeople:
+	return _load(dir, false)
+
+
+## Shano's set from `dir`, or null (his Classic figure is used).
+static func load_founder(dir: String) -> SpritePeople:
+	return _load(dir, true)
+
+
+static func founder_candidate_dirs(exe_dir: String) -> Array[String]:
+	var dirs: Array[String] = [FOUNDER_DEFAULT_DIR]
+	if not exe_dir.is_empty():
+		dirs.append(exe_dir.path_join(FOUNDER_PACKAGED_DIR_NAME))
+	return dirs
+
+
+static func load_founder_first(dirs: Array) -> SpritePeople:
+	for d: Variant in dirs:
+		var sp := load_founder(str(d))
+		if sp != null:
+			return sp
+	return null
+
+
+static func _load(dir: String, founder: bool) -> SpritePeople:
 	var meta_path := dir.path_join("people_atlas.json")
 	if not FileAccess.file_exists(meta_path):
 		return null
@@ -66,6 +95,8 @@ static func load_from(dir: String) -> SpritePeople:
 	if typeof(meta) != TYPE_DICTIONARY:
 		return null
 	var m: Dictionary = meta
+	if (str(m.get("subject", "")) == FOUNDER_SUBJECT) != founder:
+		return null # his likeness never draws an ordinary person, and a generic set never draws him
 	var sp := SpritePeople.new()
 	sp.frames = int(m.get("frames", 0))
 	sp.held_frame = int(m.get("held_frame", 0))

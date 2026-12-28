@@ -7,6 +7,19 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### FS1: Shano's own sprite set (private; decision 8135797501)
+- In the MakeHuman people style, the founder is drawn with his own sprite set, rendered from his
+  frozen, approved model with the same walk and pipeline as the generic people. It is used for
+  him only, never for an ordinary person. The two sets are marked so that neither loader accepts
+  the other's.
+- The set is a private file (G5). It is not in the repository, any export or public evidence.
+  The private package carries it in `founder_atlas/` beside the game.
+- Without it (or in Classic style), he is his Classic figure. That figure is now in the colours of his
+  approved outfit (black polo, jeans) and at his recorded 1.80 m. He is never drawn as the
+  generic sprite. Sitting, typing and riding stay Classic for everyone, as in B1.
+- The set changes nothing in the simulation or saves (test). Tests: `test_fs1_founder_atlas` (2),
+  `test_founder_sprites` (4, real scene).
+
 ### F1/N1/F2: the founder Shano, person names and Find (decisions 8133943552, 8133982444)
 - **One founder, Shano.** He is not a random person and never appears as an ordinary one.
   - Each day he arrives at about 09:00 (a fixed, repeatable time) at a café that can be reached

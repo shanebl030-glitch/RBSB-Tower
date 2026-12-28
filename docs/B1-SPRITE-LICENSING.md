@@ -19,8 +19,9 @@ gate (`docs/ASSET-LICENSING.md`) still applies in full.
 - one walk cycle.
 
 **Not covered:**
-- the founder character, his likeness and the private reference photographs. These stay private
-  under the G5 gate and are not in the atlases.
+- the private reference photographs. They stay private under the G5 gate and are in no atlas.
+- the founder's own sprite set (FS1, below): same sources, but private under G5 for a different
+  reason (his likeness).
 - any public distribution. The atlases stay git-ignored (`/private_assets/`) and outside every
   export (`export_presets.cfg` excludes `private_assets/*`, and a unit test checks this). A private
   package ships them in a separate `people_atlas/` folder next to the executable.
@@ -141,3 +142,24 @@ installed, must include:
 - `data/asset_inventory.json` records tracked files only. The atlases are not tracked, so their
   checksums are recorded in the private package's SHA256SUMS instead. Public distribution would need
   inventory records and Shano's separate authorisation.
+
+## FS1: the founder's private sprite set (decision 8135797501)
+
+Shano approved a dedicated sprite set for the single founder, rendered from his frozen, approved
+model.
+- **Files:** `private_assets/founder/` (git-ignored). The private package ships it in a separate
+  `founder_atlas/` folder next to the executable, apart from `people_atlas/`. It is never in an
+  export or on public GitHub.
+- **Sources:** the same as the generic set. The MakeHuman/MPFB body and clothing assets are CC0
+  (section 1). The walk is the same approved CMU subject 35 trial 01 cycle and pipeline (section 2),
+  so the same attribution applies. The likeness itself is Shano's: it is private by his decision
+  (G5), not because of a third-party licence.
+- **Use:** only the one founder. Its `people_atlas.json` is marked `"subject": "founder"`. The
+  ordinary-people loader refuses such a set, and the founder loader refuses an unmarked set
+  (`test_fs1_founder_atlas`).
+- **Fallback:** without the set, the founder is drawn as his plain Classic figure, never as the
+  generic sprite (`test_founder_sprites`). The set changes nothing in the simulation or saves.
+- **Height:** the model's top is at 1.996 m against his recorded 1.80 m. The approved model is
+  unchanged; the game draws him at 1.80 m. The stride scales with the drawn height, so feet stay
+  planted.
+

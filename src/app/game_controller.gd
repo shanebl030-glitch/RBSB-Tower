@@ -11,6 +11,10 @@ static var save_dir_override: String = ""
 static var settings_path_override: String = ""
 ## B1: folder of the private sprite-people atlases (tests point this at a fixture or a missing folder).
 static var people_atlas_dir_override: String = ""
+## FS1 tests: where to look for Shano's own sprite set instead of the usual places.
+static var founder_atlas_dir_override: String = ""
+var _founder_sprites: SpritePeople = null
+var _founder_dir_loaded: String = "-"
 var _people_sprites: SpritePeople = null
 var _people_dir_loaded: String = ""
 
@@ -903,6 +907,7 @@ func _apply_settings() -> void:
 	get_window().content_scale_factor = settings.ui_scale
 	Engine.max_fps = settings.max_fps
 	view.sim_layer.sprites = _sprite_people() if settings.people_style == SettingsStore.PEOPLE_MAKEHUMAN else null
+	view.sim_layer.founder_sprites = _founder_sprite_set() if view.sim_layer.sprites != null else null
 
 
 ## B1: the sprite-people atlases, loaded once per folder; null when not installed (Classic is used).
@@ -917,6 +922,23 @@ func _sprite_people() -> SpritePeople:
 		_people_dir_loaded = key
 		_people_sprites = SpritePeople.load_first(dirs)
 	return _people_sprites
+
+
+## FS1: Shano's private sprite set, loaded once per folder; null when not installed (he is
+## then drawn as his Classic figure, never as a generic sprite).
+func _founder_sprite_set() -> SpritePeople:
+	var dirs: Array[String] = []
+	if founder_atlas_dir_override != "":
+		dirs.append(founder_atlas_dir_override)
+	elif people_atlas_dir_override != "":
+		pass # a test chose the people atlases: never pick up a private founder set from this machine
+	else:
+		dirs = SpritePeople.founder_candidate_dirs("" if OS.has_feature("editor") else OS.get_executable_path().get_base_dir())
+	var key := ";".join(dirs)
+	if key != _founder_dir_loaded:
+		_founder_dir_loaded = key
+		_founder_sprites = SpritePeople.load_founder_first(dirs)
+	return _founder_sprites
 
 
 ## True when the window mode the engine started with is a fullscreen mode.
