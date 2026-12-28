@@ -71,6 +71,25 @@ benchmarks and Shano's approval before any code.
   - A requirement applies only once its facility has shipped. Legacy saves get a defined
     starting rating.
 
+## Owner requirement: MakeHuman people keep one identity in every activity (recorded 28 December 2026; acceptance criterion)
+
+Recorded from PR #3 comment 8145681557 (James, at Shano's request, after Shano's B3.2 playtest:
+"MakeHuman walking models are not bad, but visibly revert to Classic figures when sitting or
+going to bed").
+
+- **Final acceptance of the MakeHuman people style:** each person keeps the same character's
+  appearance and identity across **walking, standing, waiting, sitting, café and office work,
+  bed and sleep, lift riding and stairs**.
+- **No visible swaps to Classic figures** in any activity the finished style supports.
+- Until the motion milestone for an activity is approved, its Classic fallback stays, and it stays
+  explicitly labelled as a preview (Settings, Help and the package notes already say so).
+- The founder keeps his own unique identity and frozen appearance (decisions 8135797501 and
+  8138991701) in every one of these activities, with his own sets only.
+- This is an acceptance criterion, not approval of any motion work. The B4 raw-preview review
+  (decision 8139638309) remains a separate gate, and the six private trials are not retargeted
+  before it. Licence gates are unchanged: a live CMU verification before any public release, and
+  likeness assets private under G5.
+
 ## Owner requirement: built-in upgrades and a `.deb` package at every approved milestone (recorded 26 December 2026; design only)
 
 Recorded from PR #3 comment 8085327396 (Shano's requirement, relayed by James). It does not
