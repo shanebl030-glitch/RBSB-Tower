@@ -1,0 +1,54 @@
+== install 0.2.0~beta8
+  PASS apt installs the package with its dependencies
+  PASS installed version is 0.2.0~beta8
+  PASS launch command, menu entry and icon are installed
+  PASS the game and its override.cfg are in /opt/rbsb-tower-beta
+  PASS the installed menu entry validates
+  PASS nothing the package owns is in a home folder
+  PASS no maintainer scripts
+  PASS the launcher refuses to start the game as root
+  PASS system report: beta package install
+  PASS system report: data folder is the beta folder (home shown as ~)
+  PASS system report: no home folder path
+  PASS the first start created the beta data folder, owned by the user
+  PASS the normal RBSB-Tower folder was not created
+  PASS after install: the installed game loads the tower and finds Ross, Sam and Michele (package mode, beta data folder)
+  PASS after the game ran: saves and settings byte-identical
+== PKG2: import from a standalone beta's profile through the installed game's menu
+  PASS the installed game imports the standalone tower through its menu and finds Ross, Sam and Michele
+  PASS the standalone profile is unchanged (contents, modes and times)
+  PASS after the import (it went into the QA run's own folder): saves and settings byte-identical
+== upgrade to 0.2.0~beta9
+  PASS apt upgrades to the newer package
+  PASS installed version is 0.2.0~beta9
+  PASS after upgrade: saves and settings byte-identical
+  PASS after upgrade: the installed game loads the tower and finds Ross, Sam and Michele (package mode, beta data folder)
+== downgrade
+  PASS an older package is not installed without --allow-downgrades
+  PASS with --allow-downgrades the older package installs
+  PASS installed version is 0.2.0~beta8
+  PASS after downgrade: saves and settings byte-identical
+  PASS upgrade again
+== damaged package
+  PASS a truncated package is refused
+  PASS the installed version is unchanged
+  PASS and the package is still fully installed
+  PASS after the refused package: the installed game loads the tower and finds Ross, Sam and Michele (package mode, beta data folder)
+== interrupted dpkg run (unpacked, not configured)
+  PASS dpkg --unpack leaves the package unconfigured
+  PASS dpkg --configure -a recovers it
+  PASS after the interrupted run: saves and settings byte-identical
+  PASS upgrade again
+== remove, reinstall, purge, reinstall
+  PASS apt removes the package
+  PASS the game, launcher and menu entry are gone
+  PASS after remove: saves and settings byte-identical
+  PASS reinstall
+  PASS after reinstall: the installed game loads the tower and finds Ross, Sam and Michele (package mode, beta data folder)
+  PASS apt purges the package
+  PASS nothing of the package is left in dpkg
+  PASS after purge: saves and settings byte-identical
+  PASS reinstall after purge
+  PASS after purge and reinstall: the installed game loads the tower and finds Ross, Sam and Michele (package mode, beta data folder)
+  PASS at the end: saves and settings byte-identical
+DEB LIFECYCLE: PASS
