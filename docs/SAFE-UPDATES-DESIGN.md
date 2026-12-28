@@ -1665,15 +1665,23 @@ maintainer address, and packaged releases starting at `0.2.0~beta1`.
 - **The source is only ever read.** The tests compare its contents, modes and times before and
   after.
 
-**Deviation: snapshot code in the game.** §20 kept all of `updater/` out of the game's export. The
-import reuses the verified snapshot, so the game now carries exactly four updater scripts:
-`save_snapshot.gd`, `updater_io.gd`, `updater_result.gd` and `canonical_json.gd`. No signature,
-manifest, journal, trust or install code. A unit test fails if:
-- any other updater script is not excluded (new ones included);
-- or anything the game carries uses a class it doesn't carry.
+**Deviation: shared updater core.** §20 kept all of `updater/` out of the game's export, and it
+still is. The import reuses the verified snapshot, so the four scripts both the game and the
+updater need now live in **`src/updater_core/`**: `save_snapshot.gd`, `updater_io.gd`,
+`updater_result.gd` and `canonical_json.gd`. None of them holds signature, manifest, journal, trust
+or install code. The updater's own export must include `src/updater_core/` (SU4).
+
+A unit test fails if:
+- `updater/*` is not excluded;
+- or anything the game carries uses a class defined in `updater/`.
 
 The package test found the second case: `SaveSnapshot` used `RsaKey` for its digests, and the
 installed game didn't compile. The digest moved to `UpdaterIO.sha256_bytes`.
+
+A first attempt exported the four from a partly excluded `updater/`. That made CI's two exports
+differ (CI run 52404982289, found with `tools/pck_diff.py`): Godot lists exported classes folder by
+folder, and in the partly excluded folder the order varied. In a folder exported whole they come
+out sorted, like every other folder.
 
 **Limitation: coreutils ≥ 9.4.** The snapshot's no-replace rename needs `mv --no-copy`, which is
 coreutils 9.4: in Mint 22 and Ubuntu 24.04, but not in Mint 21 or Ubuntu 22.04 (8.32). There the

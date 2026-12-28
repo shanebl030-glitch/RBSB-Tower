@@ -19,8 +19,9 @@ released, and these entries describe work in progress.
 - Unreadable and newer saves are shown and skipped. A damaged save can be imported from its good
   backup. Settings are imported only when the beta has none. "Choose Folder…" imports from
   another folder.
-- The game now carries the four updater scripts the backup needs, and no other updater code (test
-  enforced).
+- The scripts the backup needs moved from `updater/` to `src/updater_core/`, so the game carries
+  no `updater/` code (test enforced). A partly excluded folder had made exports differ.
+  `tools/pck_diff.py` names the differing entries of two packs.
 - The import needs coreutils 9.4 (Mint 22 / Ubuntu 24.04). On older systems it refuses before
   copying anything.
 - Tests: `test_profile_import`, `test_pkg2_import_flow`, plus an import step in the package

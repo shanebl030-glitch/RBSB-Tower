@@ -246,35 +246,30 @@ func test_the_standalone_profile_is_found_beside_the_beta_folder() -> void:
 	check_eq(ProfileImport.default_source("/home/s/.local/share/RBSB-Tower"), "", "a standalone build has nothing to import")
 
 
-## The game carries only the snapshot code from updater/ (SaveSnapshot and what it needs). Every
-## other updater script stays out of the game's export, including any added later.
-func test_only_the_snapshot_code_of_the_updater_is_exported_with_the_game() -> void:
+## The game carries none of updater/. The code both need (snapshot, checked I/O, results,
+## canonical JSON) lives in src/updater_core/, a folder exported whole: a partly excluded folder
+## made the exported class list's order vary between exports (CI run 52404982289). Nothing the
+## game carries may use a class defined in updater/, or the game would not compile (the installed
+## package once failed this way: SaveSnapshot used RsaKey).
+func test_the_game_carries_no_updater_code_only_the_shared_core() -> void:
 	var cfg := FileAccess.get_file_as_string("res://export_presets.cfg")
 	var line := ""
 	for l: String in cfg.split("\n"):
 		if l.begins_with("exclude_filter="):
 			line = l
-	var allowed := ["canonical_json.gd", "save_snapshot.gd", "updater_io.gd", "updater_result.gd"]
-	for f: String in DirAccess.get_files_at("res://updater"):
-		if not f.ends_with(".gd"):
-			continue
-		if allowed.has(f):
-			check(not line.contains("updater/" + f), "%s is exported (the import's snapshot needs it)" % f)
-		else:
-			check(line.contains("updater/%s," % f) or line.contains("updater/%s\"" % f), "%s is excluded from the game" % f)
-	check(not line.contains("updater/*"), "the exclusion lists files, so the four above are exported")
-	# Nothing exported may use a class that is not: the game would fail to compile (found on the
-	# installed package: SaveSnapshot used RsaKey for its digests).
+	check(line.contains("updater/*"), "all of updater/ is excluded from the game")
+	check(not line.contains("src/"), "nothing in src/ is excluded")
+	var core := DirAccess.get_files_at("res://src/updater_core")
+	for f: String in ["canonical_json.gd", "save_snapshot.gd", "updater_io.gd", "updater_result.gd"]:
+		check(core.has(f), "src/updater_core/%s exists" % f)
 	var excluded: PackedStringArray = []
 	for f: String in DirAccess.get_files_at("res://updater"):
-		if f.ends_with(".gd") and not allowed.has(f):
+		if f.ends_with(".gd"):
 			var m := RegEx.create_from_string("(?m)^class_name\\s+(\\w+)").search(FileAccess.get_file_as_string("res://updater/" + f))
 			if m != null:
 				excluded.append(m.get_string(1))
-	check(excluded.size() >= 10, "found the excluded classes: %s" % ", ".join(excluded))
+	check(excluded.size() >= 10, "found the updater-only classes: %s" % ", ".join(excluded))
 	var exported: PackedStringArray = []
-	for f: String in allowed:
-		exported.append("res://updater/" + f)
 	var stack: Array[String] = ["res://src"]
 	while not stack.is_empty():
 		var d: String = stack.pop_back()
