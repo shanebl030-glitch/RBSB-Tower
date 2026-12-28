@@ -1,0 +1,139 @@
+# B3: load-aware transport (proposal, for review before any code)
+
+Created By Shane BlackbuRn
+
+Approval context: decision 8116446218 (G3/B3) on PR #3. It approves the stage-A target (96 bays, 60
+floors, 6 basements), with load-aware transport and lift dispatch **before** height expansion. It
+asks for a bounded implementation and QA slice that addresses long waits, rush-hour congestion and
+meaningful wait metrics. It rules out simply increasing car speeds or hiding queues. Decision
+8139284975 asks for this proposal, with review before implementation.
+
+**Status: proposal only. No transport code has been changed.**
+
+## 1. How transport works today (read from the code)
+- **One car per shaft** (`LiftCar`), under collective control. It stops for passengers' floors and for
+  people waiting in its direction. A full car passes hall calls.
+- **People choose a route once**, when they plan it (`TransportNetwork`). Every lift leg costs the
+  same **fixed 60 s wait estimate**, plus 30 s door time, plus travel. The estimate ignores the
+  queue, so everyone picks the nearest suitable shaft, however long its queue is. They then wait at
+  that shaft until boarded.
+- **Car timings** (`data/game_rules.json`, `lift_car.gd`):
+  - 16 people per car, 8 s per floor;
+  - doors 9 s to open and 9 s to close;
+  - doors stay open 15 s after the last person crosses;
+  - 4 s per person crossing.
+- **Metrics:** the day report has the average and maximum lift wait, rides, trip times, re-plans and
+  abandoned trips. There are no percentiles, no per-hour breakdown and no per-shaft queue figures.
+
+## 2. Baseline measurement (synthetic, deterministic; not the owner's save)
+- **Fixture:** a 64-bay, 20-floor tower with a lobby row and 660 people (588 office staff on floors
+  1-14, 72 residents on floors 15-20, cafés filling the gaps).
+- **Lifts:** two full-height shafts, at bays 16 and 40.
+- **Run:** one simulated day on the current code. A repeat run gave identical figures.
+
+| Configuration | Boardings | Mean wait | Median | p95 | Max | Waits over 2 min |
+|---|---|---|---|---|---|---|
+| 2 shafts (current timings) | 1,739 | 61.6 min | 31.2 min | 185.5 min | 259 min | 92.5% |
+| 4 shafts (current timings) | 1,734 | 21.7 min | 8.7 min | 76.6 min | 184 min | 87.1% |
+| 2 shafts, dwell 5 s (experiment) | 1,743 | 49.5 min | 22.2 min | 155.8 min | 231 min | 90.1% |
+| 4 shafts, dwell 5 s (experiment) | 1,743 | 14.6 min | 7.0 min | 44.8 min | 155 min | 84.8% |
+
+Findings:
+1. **Unbalanced shafts.** In the 08:00-09:00 rush, shaft 1's queue peaked at **252** people and
+   shaft 2's at **153**. People join the nearer shaft because the estimate cannot see queues.
+2. **Capacity, not only dispatch.** Even with four shafts the morning p95 is about an hour. A car
+   going up from the lobby stops at almost every floor. Each stop costs about 33 s of doors and
+   dwell, plus 4 s per person, so a 20-floor round trip takes about 15 minutes for 16 people.
+3. **Shorter dwell helps but does not solve it** (mean wait 20-33% lower).
+4. **The rush is the problem.** Waits between 13:00 and 16:00 are 4-6 minutes, still above a
+   comfortable figure.
+
+These are measurements on a synthetic tower. They show the shape of Shano's experience with 609
+people, not his exact numbers. His save is never used as a fixture.
+
+## 3. Proposed slices (each review-gated; no car speed increase; queues stay visible)
+
+### B3.1: Measure and explain (no behaviour change)
+- **Day report "Transport" section:**
+  - wait p50, p95 and max;
+  - share of waits over 2 minutes;
+  - waits by hour of the day;
+  - the longest queue per shaft and when it happened;
+  - re-plans and trips given up.
+- **Shaft inspector, live:**
+  - people waiting on each floor;
+  - the car's load;
+  - an estimated wait for a new arrival, labelled as an estimate;
+  - a plain reason when a shaft is overloaded, for example "142 waiting at the lobby: about
+    40 min. Another shaft or zoning would help."
+- **Benchmark:** the fixture above becomes a committed QA scenario and headless test
+  (`b3-rush`), with its baseline figures recorded, so every later slice is measured against it.
+- **Save:** no change. Its saves and simulation hashes stay identical (neutrality test).
+
+### B3.2: Load-aware lift choice
+- **Estimate:** a lift leg's route cost uses a deterministic wait estimate taken from the car's
+  current state, replacing the fixed 60 s. Inputs:
+  - the people already queued at that landing;
+  - the car's free space;
+  - its position and committed stops;
+  - a measured round-trip time.
+- **When it applies:** when a route is planned, and **once more on reaching the landing** before
+  joining a queue. There, a person switches to another reachable shaft, or takes the stairs for a
+  short hop, only if it is clearly better (a fixed margin, to prevent dithering). After joining, they
+  stay put: no endless queue-hopping.
+- **Determinism:** same tower, same seed, same result. The estimate is computed from simulation
+  state, never from timing or randomness.
+- **Save:** at most one per-person flag ("has re-chosen this leg"), which would bring format 11
+  with a migration tested on copies. If it can be derived, there is no format change.
+- **Target on the fixture:** peak queues balanced (252:153 → within about 15%) and lower morning
+  p95. No increase in trips given up.
+
+### B3.3: Shaft zoning (served floors), the player-facing capacity lever
+- **What the player sets:** in the shaft inspector, which floors a shaft stops at. The lobby and
+  its ends are always served. Example: shaft A serves the lobby and floors 1-10; shaft B serves the
+  lobby and floors 11-20 and runs express past 1-10 (normal speed, no stops).
+- **How it fits:** routing and the load-aware estimate respect served floors. A floor a shaft skips
+  is drawn as such, with a clear marker. Nothing is hidden, and cars are not faster.
+- **Save:** format 11, with a per-shaft served-floor set. Old saves load as "every floor", which is
+  exactly today's behaviour, so loading changes nothing until the player sets zones. The migration
+  is tested on copies, with verified pre-upgrade backups as now.
+- **Expected effect** (an estimate, to be measured in the slice): halving the stops per round trip
+  should roughly halve the round-trip time for zoned banks, the largest single gain available
+  without faster cars.
+
+### B3.4 (needs a separate decision): timing review
+Doors stay open 15 s after the last person crosses; real lifts use roughly 2-5 s. The experiment
+above shows 5 s cutting mean waits by 20-33%. This is a tuning decision, not a dispatch fix, so it is
+listed separately for Shano. It does not change car speed or capacity, and the queue is still drawn
+in full. **Not done unless approved.**
+
+### Out of scope here
+- Multi-car shafts and lift banks, and sky lobbies: possible later proposals.
+- Changing when people arrive.
+- Any speed or capacity increase.
+- Height expansion (stage A follows B3).
+
+## 4. QA for each slice
+- **Tests first:**
+  - unit tests for the estimate, the switch rule, served floors and determinism;
+  - an integration test on the `b3-rush` fixture;
+  - `verify()` consistency every 300 ticks.
+- **Neutrality:**
+  - B3.1 changes no simulation hash;
+  - B3.2 and B3.3 record new baselines only with before/after figures;
+  - an unzoned tower behaves exactly as today.
+- **Saves:** format 11 round trip, old-save migration on copies, tamper rejection (invalid served
+  sets) and owner-save protection unchanged.
+- **Measurements:**
+  - per-hour wait p50/p95/max and peak queues, before and after, on the fixture at about 600 and
+    about 1,000 people;
+  - planning cost per tick (must stay within the frame budget at 1,000 people).
+- **Evidence:** stills and a 1×/3×/10× clip of the morning rush, before and after, plus the full
+  suite and CI.
+- **Owner hardware:** a private build for Shano's Intel / RTX 4060 laptop at the end of B3.
+
+## 5. Decisions requested
+1. Approve B3.1 → B3.2 → B3.3 as the bounded B3 slice, implemented in that order, with review at
+   each step.
+2. B3.4 dwell tuning: approve, reject, or decide after B3.3's measurements (recommended).
+3. Confirm that a save format 11 is acceptable for B3.2/B3.3, with migration on copies.
