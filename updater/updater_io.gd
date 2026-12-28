@@ -196,6 +196,16 @@ static func exists_any(path: String) -> bool:
 	return FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path) or is_link(path)
 
 
+## SHA-256 of `bytes` as hex. Lives here, beside the file digest, so the snapshot code the game carries
+## for PKG2's import needs no signature code.
+static func sha256_bytes(bytes: PackedByteArray) -> String:
+	var h := HashingContext.new()
+	h.start(HashingContext.HASH_SHA256)
+	if not bytes.is_empty(): # HashingContext.update reports an engine error on empty input
+		h.update(bytes)
+	return h.finish().hex_encode()
+
+
 static func sha256_file(path: String) -> String:
 	if is_link(path) or not FileAccess.file_exists(path):
 		return ""

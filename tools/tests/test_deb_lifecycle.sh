@@ -9,6 +9,8 @@
 #     each named person (QA scenario pkg-find), and reports package mode and the beta data folder.
 # Also: the launcher refuses root; a truncated package is refused with nothing changed; an
 # unpacked-but-unconfigured package (an interrupted dpkg run) is recovered by dpkg --configure -a.
+# PKG2: the installed game imports a tower from a standalone beta's profile through its own menu,
+# leaving that profile unchanged.
 # Only synthetic saves (tools/make_named_save.gd) are used.
 #
 # Usage: RBSB_DEB_TEST_DISPOSABLE=1 tools/tests/test_deb_lifecycle.sh OLD.deb NEW.deb SAVE.rbsbsave
@@ -77,6 +79,38 @@ printf '[display]\nshow_fps=true\n' > "$DATA/settings.cfg"; chown "$U:$U" "$DATA
 BASE="$(manifest)"
 find_check "after install"
 data_same "after the game ran"
+
+echo "== PKG2: import from a standalone beta's profile through the installed game's menu"
+# A synthetic standalone profile in the user's ~/.local/share/RBSB-Tower (where the standalone
+# betas keep their data). The installed game finds it beside its own folder, imports slot 1 into
+# its QA run's isolated folder through the real dialog, loads it and finds the names. The source
+# must be byte-identical afterwards (contents, mode and time) and the beta saves untouched.
+SRC="$H/.local/share/RBSB-Tower"
+install -d -o "$U" -g "$U" "$SRC" "$SRC/saves"
+install -o "$U" -g "$U" -m 0644 "$SAVE" "$SRC/saves/slot_1.rbsbsave"
+src_state() { (cd "$SRC" && find . -printf '%p %y %m %T@ %s\n' | LC_ALL=C sort; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
+SRC_BEFORE="$(src_state)"
+tag="i$RANDOM"
+as_user timeout 180 /usr/games/rbsb-tower-beta --headless -- --qa=pkg-import --qa-find=Ross,Sam,Michele \
+  --qa-out="$OUT" --qa-tag="$tag" > "$OUT/$tag.log" 2>&1
+j="$OUT/qa-pkg-import-$tag.json"
+if mv --help 2>/dev/null | grep -q -- '--no-copy'; then
+  if grep -q "QA pkg-import: PASS" "$OUT/$tag.log" && grep -q '"source": "~/.local/share/RBSB-Tower"' "$j"; then
+    pass "the installed game imports the standalone tower through its menu and finds Ross, Sam and Michele"
+  else
+    fail "pkg-import"; sed 's/^/      /' "$OUT/$tag.log" | tail -15; test -f "$j" && sed 's/^/      /' "$j"
+  fi
+else
+  # coreutils < 9.4 (Ubuntu 22.04 / Mint 21): the backup's no-replace rename is unavailable, so
+  # the import must refuse before copying anything (fail closed).
+  if grep -q "No backup of this game" "$j" && ! grep -q '"result": "complete"' "$j"; then
+    pass "old coreutils (no mv --no-copy): the import refuses before copying, with the reason shown"
+  else
+    fail "pkg-import on old coreutils did not refuse cleanly"; sed 's/^/      /' "$OUT/$tag.log" | tail -15; test -f "$j" && sed 's/^/      /' "$j"
+  fi
+fi
+check "the standalone profile is unchanged (contents, modes and times)" test "$(src_state)" = "$SRC_BEFORE"
+data_same "after the import (it went into the QA run's own folder)"
 
 echo "== upgrade to $(debver "$NEW")"
 check "apt upgrades to the newer package" apt-get install -y -qq "$NEW"

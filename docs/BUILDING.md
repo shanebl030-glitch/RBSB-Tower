@@ -94,6 +94,11 @@ tools/deb.sh --beta 7            # dist/deb/rbsb-tower-beta_0.2.0~beta7_amd64.de
 - Lifecycle test, on a throwaway system only: `RBSB_DEB_TEST_DISPOSABLE=1
   tools/tests/test_deb_lifecycle.sh OLD.deb NEW.deb SAVE`. Make SAVE with
   `godot --headless --path . --script res://tools/make_named_save.gd -- --dir=/abs/folder`.
+  The test also imports SAVE from a synthetic standalone profile through the installed game's menu
+  (PKG2).
+- Import QA from source (PKG2): `xvfb-run -a <godot> --path . -- --qa=pkg-import
+  --qa-import-from=/abs/profile --qa-find=Ross,Sam,Michele --qa-out=dir`. The profile folder must
+  hold `saves/slot_1.rbsbsave`; it is only read, and the import goes into the run's own folder.
 
 ## In-game QA scenarios (real exported build)
 

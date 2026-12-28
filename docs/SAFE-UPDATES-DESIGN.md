@@ -1635,6 +1635,58 @@ and the beta still installs and updates from file.
   state is tested); the polkit hand-off (PKG3); real desktop menus, icons and GPU behaviour, which
   need Shano's machine.
 
+### 23.7c PKG2 as delivered (for review)
+PKG1 accepted by Shano (James 8164558269): `/usr/games`, no maintainer scripts, the no-reply
+maintainer address, and packaged releases starting at `0.2.0~beta1`.
+
+**Import from an earlier standalone beta** (`src/persistence/profile_import.gd`, the main menu's
+"Import from an Earlier Beta", `Dialogs.ImportDialog`):
+- Offered only when the game's data folder is the beta channel's own (`RBSB-Tower-Beta`). The
+  source is the standalone betas' folder beside it (`~/.local/share/RBSB-Tower`), or any folder the
+  player chooses ("Choose Folder…").
+- The dialog lists slots 1–3 of the source, read with the game's own loader:
+  - each shows its day and time, balance, people, named count, format and save date;
+  - a damaged save is offered from its backup when that one loads, and says so;
+  - a save from a newer version, or one that can't be read, is shown with the reason and can't be
+    chosen.
+- **Nothing is chosen until the player chooses:** each slot starts at "Skip", and only free slots of
+  this game are offered. A slot is free only with no save, no backup and no temp file. Two towers
+  into one slot disables Import and says why.
+- Settings are offered only when this game has none.
+- On Import:
+  1. every choice is checked again;
+  2. the source files are read;
+  3. a **verified SU2b snapshot** of this game's data is taken into `<data>/backups/` (a failure
+     here copies nothing);
+  4. each save is written to `slot_N.rbsbsave.tmp`, synced, renamed into place and synced;
+  5. each is read back with the game's loader: identical bytes, same people, same named count.
+- A failure removes only the file this import placed for that slot, stops, and reports exactly
+  which slots were imported before it and where the backup is.
+- **The source is only ever read.** The tests compare its contents, modes and times before and
+  after.
+
+**Deviation: snapshot code in the game.** §20 kept all of `updater/` out of the game's export. The
+import reuses the verified snapshot, so the game now carries exactly four updater scripts:
+`save_snapshot.gd`, `updater_io.gd`, `updater_result.gd` and `canonical_json.gd`. No signature,
+manifest, journal, trust or install code. A unit test fails if:
+- any other updater script is not excluded (new ones included);
+- or anything the game carries uses a class it doesn't carry.
+
+The package test found the second case: `SaveSnapshot` used `RsaKey` for its digests, and the
+installed game didn't compile. The digest moved to `UpdaterIO.sha256_bytes`.
+
+**Limitation: coreutils ≥ 9.4.** The snapshot's no-replace rename needs `mv --no-copy`, which is
+coreutils 9.4: in Mint 22 and Ubuntu 24.04, but not in Mint 21 or Ubuntu 22.04 (8.32). There the
+import **refuses before copying anything** and says no backup could be made. The lifecycle test
+checks both behaviours.
+
+**Tests:**
+- `test_profile_import` (11 tests): scan, unreadable or newer saves, backup fallback, an exact copy
+  with names, occupied slots, bad choices, settings, a failed snapshot, every copy step failed in
+  turn, and the export guard.
+- `test_pkg2_import_flow` (4 tests): the real menu and dialog.
+- The lifecycle test's import step on the installed package (46 checks in total).
+
 ### 23.8 Decisions for Shano
 | # | Decision | Recommendation |
 |---|---|---|

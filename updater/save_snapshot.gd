@@ -200,7 +200,7 @@ static func _build(io: UpdaterIO, data_root: String, ps: Dictionary, tmp: String
 		if io.copy_file(src, dst) != OK:
 			return io_fail.call("copy %s" % rel)
 		var bytes := FileAccess.get_file_as_bytes(dst)
-		if RsaKey.sha256_hex(bytes) != sha or _stat(io, src) != before or UpdaterIO.sha256_file(src) != sha:
+		if UpdaterIO.sha256_bytes(bytes) != sha or _stat(io, src) != before or UpdaterIO.sha256_file(src) != sha:
 			return UpdaterResult.failure("data_changed", "%s changed while it was being backed up; try again when the game is closed. Nothing was changed." % rel)
 		entries.append({"bytes": bytes.size(), "category": ps.categories[rel], "header": header_of(ps.categories[rel], bytes),
 				"mode": before.mode, "mtime_ns": before.mtime_ns, "path": rel, "sha256": sha})
@@ -212,7 +212,7 @@ static func _build(io: UpdaterIO, data_root: String, ps: Dictionary, tmp: String
 	var dbytes := (text as String).to_ascii_buffer()
 	var dpath := tmp.path_join(DESCRIPTION)
 	var hpath := tmp.path_join(DIGEST)
-	if io.write_new(dpath, dbytes) != OK or io.write_new(hpath, (RsaKey.sha256_hex(dbytes) + "\n").to_ascii_buffer()) != OK:
+	if io.write_new(dpath, dbytes) != OK or io.write_new(hpath, (UpdaterIO.sha256_bytes(dbytes) + "\n").to_ascii_buffer()) != OK:
 		return io_fail.call("write the backup's description")
 	synced.append_array([dpath, hpath])
 	for p: String in synced:
@@ -259,7 +259,7 @@ static func verify(dir: String) -> UpdaterResult:
 		if io.kind_of(p) != "file" or FileAccess.get_unix_permissions(p) != 256:
 			return bad.call("its description is not a read-only file")
 	var dbytes := FileAccess.get_file_as_bytes(dpath)
-	if FileAccess.get_file_as_string(hpath) != RsaKey.sha256_hex(dbytes) + "\n":
+	if FileAccess.get_file_as_string(hpath) != UpdaterIO.sha256_bytes(dbytes) + "\n":
 		return bad.call("its description was changed or damaged")
 	var p := CanonicalJson.parse_strict(dbytes, 4 * 1024 * 1024)
 	if not p.ok or typeof(p.value) != TYPE_DICTIONARY or (p.value as Dictionary).get("snapshot_version") != SNAPSHOT_VERSION \

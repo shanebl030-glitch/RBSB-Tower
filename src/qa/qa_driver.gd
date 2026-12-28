@@ -61,6 +61,7 @@ var qa_at: int = -1
 var overlay: bool = false
 var qa_source := ""
 var qa_find: PackedStringArray = []
+var qa_import_from := ""
 var minutes: float = 30.0
 var seconds: float = 60.0
 var hide_layers: PackedStringArray = PackedStringArray()
@@ -131,6 +132,8 @@ func _ready() -> void:
 			qa_source = a.trim_prefix("--qa-source=")
 		elif a.begins_with("--qa-find="):
 			qa_find = a.trim_prefix("--qa-find=").split(",", false)
+		elif a.begins_with("--qa-import-from="):
+			qa_import_from = a.trim_prefix("--qa-import-from=")
 	if out_dir.is_empty():
 		out_dir = OS.get_user_data_dir().path_join("qa_out")
 	DirAccess.make_dir_recursive_absolute(out_dir)
@@ -149,6 +152,8 @@ func _run() -> void:
 			await _screenshots()
 		"pkg-find":
 			await _pkg_find()
+		"pkg-import":
+			await _pkg_import()
 		"soak":
 			await _soak()
 		"hints":
@@ -261,10 +266,77 @@ func _pkg_find() -> void:
 	_write_json("qa-pkg-find%s.json" % _suffix(), report)
 
 
+## PKG2: the import as the player does it, through the real main menu and dialog. Imports source
+## slot 1 into the first free slot of this run's isolated folder (user://qa_runs/<pid>), loads it,
+## finds each --qa-find name exactly once, and checks the source save is byte-identical
+## afterwards. The source is the standalone profile beside the beta data folder (the installed
+## package's real behaviour) unless --qa-import-from names another folder. Never written.
+func _pkg_import() -> void:
+	await _frames(10)
+	if qa_import_from != "":
+		GameController.import_source_override = qa_import_from
+		game.show_main_menu()
+		await _frames(5)
+	var source := game.import_source()
+	var src_save := source.path_join("saves/slot_1.rbsbsave")
+	var before := UpdaterIO.sha256_file(src_save) if FileAccess.file_exists(src_save) else ""
+	var found := {}
+	var report := {"install_mode": InstallInfo.current().mode, "source": InstallInfo.shown(source, OS.get_environment("HOME")),
+			"build": BuildInfo.label(), "found": found, "imported_into": 0}
+	_expect(before != "", "the source profile has a save in slot 1 (%s)" % source)
+	var ib: Button = game.modal_host.find_child("ImportButton", true, false)
+	_expect(ib != null and not ib.disabled, "the main menu offers Import from an Earlier Beta")
+	if ib != null and before != "":
+		_press_button(ib)
+		await _frames(5)
+		var d: Node = game.modal_host.find_child("ImportDialog", true, false)
+		_expect(d != null, "the import dialog opens")
+		var t: OptionButton = d.find_child("Target1", true, false) if d != null else null
+		_expect(t != null and not t.disabled and t.item_count > 1, "slot 1 can be given a free slot")
+		if t != null and t.item_count > 1:
+			t.select(1)
+			t.item_selected.emit(1)
+			var into: int = t.get_item_metadata(1)
+			report.imported_into = into
+			await _frames(3)
+			if DisplayServer.get_name() != "headless":
+				await _shot("pkg2-import-dialog")
+			var go: Button = d.find_child("ImportNowButton", true, false)
+			_press_button(go)
+			await _frames(8)
+			if DisplayServer.get_name() != "headless":
+				await _shot("pkg2-import-done")
+			var shown := _text_of(game.modal_host)
+			report.result = "complete" if shown.contains("Import complete") else ("not done: " + shown.substr(shown.find("Import not done")).left(400).c_escape())
+			_expect(shown.contains("Import complete"), "the import completes")
+			_expect(game.load_from_slot(into), "the imported tower loads through the game's Load path")
+			await _frames(5)
+			for n: String in qa_find:
+				var exact := game.sim.find_people(n).filter(func(pid: int) -> bool: return game.sim.names.get(pid, "") == n)
+				found[n] = exact.size()
+				_expect(exact.size() == 1, "%s found exactly once after the import (found %d)" % [n, exact.size()])
+	_expect(UpdaterIO.sha256_file(src_save) == before, "the source save is unchanged")
+	_write_json("qa-pkg-import%s.json" % _suffix(), report)
+
+
+func _text_of(n: Node) -> String:
+	var s := ""
+	if n is Label:
+		s += (n as Label).text + "\n"
+	for c: Node in n.get_children():
+		s += _text_of(c)
+	return s
+
+
 func _remove_run_dir() -> void:
 	var run_dir := GameController.save_dir_override.get_base_dir()
 	if not run_dir.begins_with("user://qa_runs/"):
 		return
+	# PKG2: an import's snapshot (read-only by design) lives in the run folder's backups/.
+	var backups := ProjectSettings.globalize_path(run_dir.path_join("backups"))
+	if DirAccess.dir_exists_absolute(backups) and backups.contains("/qa_runs/"):
+		OS.execute("chmod", ["-R", "u+w", backups])
+		OS.execute("rm", ["-rf", "--", backups])
 	for sub: String in [GameController.save_dir_override, run_dir]:
 		var d := DirAccess.open(sub)
 		if d != null:

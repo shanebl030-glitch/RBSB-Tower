@@ -20,6 +20,8 @@ var _people_dir_loaded: String = ""
 
 var rules: GameRules
 var settings := SettingsStore.new()
+## Tests and QA: the folder to import earlier towers from (PKG2), instead of the standalone profile.
+static var import_source_override := ""
 var store: SaveStore
 var state: TowerState
 var history := ConstructionHistory.new()
@@ -280,7 +282,8 @@ func show_main_menu() -> void:
 	camera.configure(WorldGrid.plot_rect(rules.plot_width, rules.floor_count, rules.basement_floors))
 	camera.position = Vector2(rules.plot_width * WorldGrid.BAY_W * 0.5, -WorldGrid.FLOOR_H * 4.5)
 	camera.set_zoom_level(0.9)
-	_main_menu = Dialogs.MainMenu.new(_has_any_save())
+	_main_menu = Dialogs.MainMenu.new(_has_any_save(), import_source() != "")
+	_main_menu.import_profile.connect(open_import_dialog)
 	_main_menu.new_game.connect(start_new_game)
 	_main_menu.load_game.connect(open_load_dialog)
 	_main_menu.settings.connect(open_settings)
@@ -795,6 +798,68 @@ func save_to_slot(slot: int, dialog: ModalDialog = null) -> bool:
 		return true
 	Dialogs.MessageDialog.new("Save failed", result.error).open_in(modal_host)
 	return false
+
+
+# --- PKG2: import from an earlier standalone beta ----------------------------------------------
+
+## The earlier betas' profile, or "" when this build isn't using the beta channel's own data folder.
+func import_source() -> String:
+	if import_source_override != "":
+		return import_source_override
+	return ProfileImport.default_source(OS.get_user_data_dir())
+
+
+func _import_dest() -> String:
+	return ProjectSettings.globalize_path(store.base_dir).get_base_dir()
+
+
+## Settings are offered only when this game's settings file is the one in its data folder.
+func _import_settings_possible(imp: ProfileImport, source: String) -> bool:
+	var dest := _import_dest()
+	return ProjectSettings.globalize_path(settings.path) == dest.path_join("settings.cfg") and imp.settings_importable(source, dest)
+
+
+func open_import_dialog(source: String = "") -> void:
+	if mode != Mode.MENU:
+		return
+	if source == "":
+		source = import_source()
+	var imp := ProfileImport.new(rules)
+	var d := Dialogs.ImportDialog.new(InstallInfo.shown(source, OS.get_environment("HOME")), imp.scan(source),
+			imp.free_slots(_import_dest()), _import_settings_possible(imp, source))
+	d.import_requested.connect(func(choices: Dictionary, with_settings: bool) -> void:
+		var r := imp.run(source, _import_dest(), choices, with_settings)
+		if r.settings_imported:
+			settings.load_settings()
+			_apply_settings()
+		d.close()
+		show_main_menu()
+		var home := OS.get_environment("HOME")
+		if r.ok:
+			var lines: PackedStringArray = []
+			for v: Vector2i in r.imported:
+				lines.append("Slot %d of the earlier beta is now slot %d." % [v.x, v.y])
+			if r.settings_imported:
+				lines.append("Its settings were imported too.")
+			lines.append("\nA backup of this game's saves from just before the import is in %s." % InstallInfo.shown(r.snapshot, home))
+			Dialogs.MessageDialog.new("Import complete", "\n".join(lines)).open_in(modal_host)
+		else:
+			Dialogs.MessageDialog.new("Import not done", r.error).open_in(modal_host))
+	d.choose_folder.connect(func() -> void:
+		var fd := FileDialog.new()
+		fd.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+		fd.access = FileDialog.ACCESS_FILESYSTEM
+		fd.use_native_dialog = false
+		fd.title = "Choose the folder that holds the earlier beta's \"saves\" folder"
+		fd.current_dir = source if DirAccess.dir_exists_absolute(source) else OS.get_environment("HOME")
+		fd.dir_selected.connect(func(dir: String) -> void:
+			fd.queue_free()
+			d.close()
+			open_import_dialog(dir))
+		fd.canceled.connect(fd.queue_free)
+		modal_host.add_child(fd)
+		fd.popup_centered_ratio(0.7))
+	d.open_in(modal_host)
 
 
 func open_load_dialog() -> void:

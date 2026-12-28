@@ -7,6 +7,25 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### PKG2: import towers from an earlier standalone beta (owner approval 8164558269; SAFE-UPDATES-DESIGN §23.7c)
+- **Main menu → Import from an Earlier Beta** (only in the beta package, whose data lives in its own
+  folder):
+  - lists the standalone betas' towers with day, people, named count and format;
+  - the player picks a free slot for each, or skips it;
+  - occupied slots are never offered or written;
+  - a verified backup of this game's saves is taken first;
+  - each copy is read back and checked (same bytes, people and names);
+  - the earlier beta's folder is never changed.
+- Unreadable and newer saves are shown and skipped. A damaged save can be imported from its good
+  backup. Settings are imported only when the beta has none. "Choose Folder…" imports from
+  another folder.
+- The game now carries the four updater scripts the backup needs, and no other updater code (test
+  enforced).
+- The import needs coreutils 9.4 (Mint 22 / Ubuntu 24.04). On older systems it refuses before
+  copying anything.
+- Tests: `test_profile_import`, `test_pkg2_import_flow`, plus an import step in the package
+  lifecycle test.
+
 ### PKG1: the beta as a Debian package (owner approval 8162255336; SAFE-UPDATES-DESIGN §23)
 - **`tools/deb.sh --beta N`** builds `rbsb-tower-beta_<version>~beta<N>_amd64.deb` from the exported
   game. It is reproducible (two builds are byte-identical) and lintian reports no errors or warnings.

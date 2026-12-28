@@ -147,7 +147,11 @@ class MainMenu extends ModalDialog:
 	signal about
 	signal quit
 
-	func _init(has_saves: bool) -> void:
+	signal import_profile
+
+	## `can_import`: this build keeps its data in the beta channel's own folder, so towers from the
+	## standalone betas can be imported (PKG2).
+	func _init(has_saves: bool, can_import: bool = false) -> void:
 		super()
 		name = "MainMenu"
 		escape_closes = false
@@ -176,7 +180,119 @@ class MainMenu extends ModalDialog:
 				b.disabled = not has_saves
 				if not has_saves:
 					HoverTip.set_hint(b, "No saved games yet.")
+				if can_import:
+					var ib := add_button("Import from an Earlier Beta", func() -> void: import_profile.emit())
+					ib.name = "ImportButton"
+					ib.custom_minimum_size = Vector2(300, 40)
+					HoverTip.set_hint(ib, "Copy towers from the earlier standalone betas into this game. Nothing in their folder is changed.")
 		add_credit()
+
+
+## PKG2: choose which towers to copy from an earlier standalone beta, and into which free slot.
+## Nothing is chosen until the player chooses; occupied slots are never offered; the import itself
+## (ProfileImport.run) checks everything again.
+class ImportDialog extends ModalDialog:
+	signal import_requested(choices: Dictionary, settings: bool)
+	signal choose_folder
+
+	var _targets: Dictionary = {} # source slot -> OptionButton
+	var _settings_box: CheckBox
+	var _import_b: Button
+	var _note: Label
+
+	func _init(source_shown: String, cands: Array, free: Array[int], settings_ok: bool) -> void:
+		super()
+		name = "ImportDialog"
+		add_title("Import from an Earlier Beta")
+		add_text("Towers in %s:" % source_shown, "DimLabel", 560)
+		var any := false
+		for c: ProfileImport.Candidate in cands:
+			var p := PanelContainer.new()
+			p.name = "Source%d" % c.slot
+			content.add_child(p)
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 12)
+			p.add_child(row)
+			var text := VBoxContainer.new()
+			text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			text.custom_minimum_size = Vector2(360, 0)
+			row.add_child(text)
+			text.add_child(UiTheme.label("Slot %d" % c.slot, "HeadingLabel"))
+			var dl := UiTheme.label(c.summary, "DimLabel")
+			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			dl.custom_minimum_size = Vector2(360, 0)
+			if c.status == ProfileImport.UNREADABLE or c.status == ProfileImport.NEWER:
+				dl.add_theme_color_override("font_color", UiTheme.NEGATIVE)
+			text.add_child(dl)
+			var o := OptionButton.new()
+			o.name = "Target%d" % c.slot
+			o.add_item("Skip")
+			for slot: int in free:
+				o.add_item("Into slot %d" % slot)
+				o.set_item_metadata(o.item_count - 1, slot)
+			o.disabled = not c.importable() or free.is_empty()
+			o.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			o.custom_minimum_size = Vector2(150, 0)
+			o.item_selected.connect(func(_i: int) -> void: _refresh())
+			row.add_child(o)
+			_targets[c.slot] = o
+			any = any or c.importable()
+		if not any:
+			add_text("There is no tower here that this game can import.", "", 560)
+		elif free.is_empty():
+			add_text("All three of this game's slots are in use. An import never replaces a tower, so there is no room for one.", "", 560)
+		if settings_ok:
+			_settings_box = CheckBox.new()
+			_settings_box.name = "ImportSettings"
+			_settings_box.text = "Also import the earlier beta's settings (this game has none yet)"
+			_settings_box.toggled.connect(func(_on: bool) -> void: _refresh())
+			content.add_child(_settings_box)
+		add_text("Before anything is copied, a backup of this game's saves is made. Nothing in the earlier beta's folder is changed, and a slot that is in use is never offered or replaced.", "DimLabel", 560)
+		_note = UiTheme.label("", "DimLabel")
+		_note.name = "ImportNote"
+		_note.add_theme_color_override("font_color", UiTheme.NEGATIVE)
+		content.add_child(_note)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_END
+		row.add_theme_constant_override("separation", 8)
+		content.add_child(row)
+		var folder_b := UiTheme.button("Choose Folder…")
+		folder_b.name = "ChooseFolderButton"
+		HoverTip.set_hint(folder_b, "Import from another folder holding an earlier beta's saves folder.")
+		folder_b.pressed.connect(func() -> void: choose_folder.emit())
+		row.add_child(folder_b)
+		_import_b = UiTheme.button("Import", "PrimaryButton")
+		_import_b.name = "ImportNowButton"
+		_import_b.pressed.connect(_on_import)
+		row.add_child(_import_b)
+		var close_b := UiTheme.button("Close")
+		close_b.name = "CloseButton"
+		close_b.pressed.connect(close)
+		row.add_child(close_b)
+		_refresh()
+
+	func choices() -> Dictionary:
+		var out := {}
+		for from: int in _targets:
+			var o: OptionButton = _targets[from]
+			if o.selected > 0:
+				out[from] = int(o.get_item_metadata(o.selected))
+		return out
+
+	func _refresh() -> void:
+		var ch := choices()
+		var seen := {}
+		var clash := false
+		for from: int in ch:
+			clash = clash or seen.has(ch[from])
+			seen[ch[from]] = true
+		_note.text = "Two towers can't go into the same slot." if clash else ""
+		var settings := _settings_box != null and _settings_box.button_pressed
+		_import_b.disabled = clash or (ch.is_empty() and not settings)
+
+	func _on_import() -> void:
+		if not _import_b.disabled:
+			import_requested.emit(choices(), _settings_box != null and _settings_box.button_pressed)
 
 
 class PauseMenu extends ModalDialog:
