@@ -762,7 +762,9 @@ func _b1_pickup() -> void:
 ## each shaft's queue at both stills and the 10:00 figures.
 func _b32_rush(movie: bool) -> void:
 	await _start_new_game()
-	var Rush: GDScript = load("res://tools/b3_rush.gd")
+	var Rush := _b3_rush_script()
+	if Rush == null:
+		return
 	var shafts: Array[int] = [8, 24, 40, 56]
 	var state: TowerState = Rush.build(GameRules.load_default(), shafts)
 	game._begin_play(state)
@@ -811,12 +813,25 @@ func _b32_rush(movie: bool) -> void:
 	_write_json("%s-%s%s.json" % ["b32-movie" if movie else "b32-rush", dispatch, _suffix()], report)
 
 
+## The b3-rush tower builder (tools/b3_rush.gd). It is a developer tool and is not exported, so
+## in a packaged game these evidence scenarios fail with a reason instead of calling a missing
+## script (which crashes the release template).
+func _b3_rush_script() -> GDScript:
+	const PATH := "res://tools/b3_rush.gd"
+	if not ResourceLoader.exists(PATH):
+		_failures.append("This scenario needs the source tree (%s is not in a packaged game)." % PATH)
+		return null
+	return load(PATH)
+
+
 ## B3.1 evidence: the b3-rush tower (tools/b3_rush.gd) in the real game. Stills of the shaft
 ## inspector in the 08:20 rush and of Finances' lift waits at 10:00; writes b3-rush.json with the
 ## inspector text and the figures Finances shows.
 func _b3_rush() -> void:
 	await _start_new_game()
-	var Rush: GDScript = load("res://tools/b3_rush.gd")
+	var Rush := _b3_rush_script()
+	if Rush == null:
+		return
 	var shafts: Array[int] = [16, 40]
 	var state: TowerState = Rush.build(GameRules.load_default(), shafts)
 	game._begin_play(state)
@@ -980,7 +995,19 @@ func _soak() -> void:
 	var timeline: Array[Dictionary] = []
 	var minute_frames := PackedFloat32Array()
 	var max_rooms := 0
+	var dialogs_closed := 0
 	while Time.get_ticks_msec() < end_ms:
+		# Random clicks reach the HUD on purpose, including its Menu button. A player who opens a
+		# dialog by accident closes it with Escape before going on; without this, later clicks
+		# could press Quit, and the soak would end with no result.
+		if game.has_modal():
+			_key(KEY_ESCAPE)
+			await _frames(2)
+			if game.has_modal():
+				_failures.append("Soak: a dialog did not close with Escape")
+				break
+			dialogs_closed += 1
+			continue
 		var roll := rng.randf()
 		var vp := get_viewport().get_visible_rect().size
 		var growing := soak_rooms > 0 and game.state.room_count() < soak_rooms
@@ -1083,7 +1110,7 @@ func _soak() -> void:
 				"fps": Engine.get_frames_per_second()})
 			print("soak minute %d: %d actions, %d rooms, %.1f MB RSS, %d nodes, frame avg %.1f ms" % [timeline.size(), actions, game.state.room_count(), _rss_mb(), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), mstats.get("avg", 0.0)])
 	_write_json("soak-report%s.json" % _suffix(), {
-		"minutes_requested": minutes, "target_rooms": soak_rooms, "max_rooms": max_rooms,
+		"minutes_requested": minutes, "dialogs_closed": dialogs_closed, "target_rooms": soak_rooms, "max_rooms": max_rooms,
 		"starting_capital": game.rules.starting_balance, "actions": actions, "builds": builds, "demolitions": demolitions,
 		"undo_presses": undos, "lift_resizes": _lift_resized, "lift_refused_presses": _lift_refused, "saves_verified": saves, "loads_verified": loads, "final_rooms": game.state.room_count(),
 		"rss_start_mb": rss_start, "rss_peak_mb": rss_peak, "rss_end_mb": _rss_mb(),
@@ -1129,6 +1156,21 @@ var _lift_resized := 0
 var _lift_refused := 0
 
 
+## A screen point inside `lift`'s shaft where no person is drawn, or (-1, -1) if every candidate
+## point has someone on it. Checked against the game's own person hit test.
+func _free_lift_point(lift: RoomInstance) -> Vector2:
+	for f in range(lift.floor_index, lift.floor_index + lift.height):
+		for fy: float in [0.9, 0.5, 0.15]:
+			for bx: float in [1.5, 0.5, 2.5]:
+				var world := Vector2((lift.bay + bx) * WorldGrid.BAY_W, -(f + fy) * WorldGrid.FLOOR_H)
+				if game.state.room_at(int(lift.bay + bx), f) != lift:
+					continue
+				if game.view.sim_layer.person_at(world) != 0:
+					continue
+				return _world_to_screen(world)
+	return Vector2(-1.0, -1.0)
+
+
 func _first_lift() -> RoomInstance:
 	for r: RoomInstance in game.state.rooms():
 		if r.type_id == "lift":
@@ -1147,8 +1189,10 @@ func _soak_resize_lift(rng: RandomNumberGenerator) -> void:
 	_key(KEY_Q)
 	game.camera.centre_on(Vector2((lift.bay + 1.5) * WorldGrid.BAY_W, -(lift.floor_index + 0.5) * WorldGrid.FLOOR_H))
 	await _frames(1)
-	var target := _cell_screen(lift.bay + 1.5, lift.floor_index)
-	if _over_hud(target):
+	# A click on a person selects that person first (F2), and riders and queues stand in the
+	# shaft: aim at a point of the shaft with nobody drawn there.
+	var target := _free_lift_point(lift)
+	if target.x < 0.0 or _over_hud(target):
 		return
 	_click(target)
 	await _frames(1)
