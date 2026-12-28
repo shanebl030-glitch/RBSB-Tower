@@ -1,0 +1,22 @@
+{
+	"at_1000": {
+		"boardings": 376,
+		"busiest_hour": 9,
+		"long_share": 0.957446808510638,
+		"max": 6108,
+		"p50": 2857,
+		"p95": 5518,
+		"peaks": {
+			"1": [
+				255,
+				32411
+			],
+			"2": [
+				153,
+				32398
+			]
+		}
+	},
+	"inspector_0820": "Car at 10, up, doors open.\nAboard: 5 of 16 · Waiting: 140\nFull cars at G: est. 2 h 20 min",
+	"people": 660
+}
