@@ -1031,6 +1031,54 @@ func test_finances_with_a_full_week_fits_the_minimum_window() -> void:
 	check(game.find_child("FinancesDialog", true, false) == null, "closed")
 
 
+## B3.1: Finances shows today's lift waits from the game's transport statistics (observed, never
+## saved), and a new or loaded game starts them afresh on its own simulation.
+func test_finances_shows_todays_lift_waits() -> void:
+	await _start()
+	_people_tower()
+	game.sim.stage_full_occupancy()
+	var first := game.transport_stats
+	check(first != null and first.sim == game.sim, "statistics follow the game's simulation")
+	game.run_ticks(game.sim.day_start(2) + 10 * 3600 - game.sim.now()) # 10:00 on day 2
+	var s := game.transport_stats.summary()
+	check(int(s["n"]) > 0, "people rode the lifts this morning")
+	game.close_all_modals()
+	game.open_finances()
+	await wait_frames(3)
+	var d := game.find_child("FinancesDialog", true, false) as ModalDialog
+	check(d != null, "Finances open")
+	if d == null:
+		return
+	check(d.find_child("TransportColumn", true, false) != null, "a lift waits section")
+	var texts := _label_texts(d)
+	check(texts.has(FinancesDialog._duration(int(s["p50"]))), "the median wait shown: %s" % [s])
+	check(texts.has(FinancesDialog._duration(int(s["p95"]))), "the 95th-percentile wait shown")
+	check(texts.has("%d%%" % roundi(100.0 * float(s["long_share"]))), "the share waiting over 2 minutes")
+	check(texts.has("%02d:00–%02d:00" % [int(s["busiest_hour"]), int(s["busiest_hour"]) + 1]), "the busiest hour")
+	var hourly := d.find_child("HourlyTable", true, false) as GridContainer
+	check(hourly != null and hourly.get_child_count() == 3 * (1 + (s["by_hour"] as Dictionary).size()),
+			"one row per hour with boardings, plus headings")
+	for h: int in (s["by_hour"] as Dictionary):
+		check(texts.has("%02d:00" % h), "hour %02d listed" % h)
+	check(texts.has("Trips given up") and texts.has("Re-routed on the way"), "trips given up and re-routes shown")
+	var vp := tree.root.get_visible_rect()
+	check(vp.encloses(d.panel.get_global_rect()), "Finances still fits %s" % vp.size)
+	game.close_all_modals()
+	await wait_frames(1)
+	game.start_new_game() # the morning's play is unsaved: confirm discarding it, as a player would
+	await wait_frames(2)
+	var discard: Button = null
+	for b: Node in game.modal_host.find_children("*", "Button", true, false):
+		if (b as Button).text == "Discard changes":
+			discard = b
+	check(discard != null, "asked before discarding the unsaved morning")
+	if discard != null:
+		_press(discard)
+		await wait_frames(2)
+	check(game.transport_stats != first and game.transport_stats.sim == game.sim, "a new game starts its own statistics")
+	check(not first.sim.ticked.is_connected(first._on_tick), "the old ones stopped listening")
+
+
 func _label_texts(n: Node) -> PackedStringArray:
 	var out := PackedStringArray()
 	if n is Label:

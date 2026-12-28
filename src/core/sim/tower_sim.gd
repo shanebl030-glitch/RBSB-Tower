@@ -60,6 +60,8 @@ class Tenancy:
 
 ## Instrumentation only (never saved, no effect on play): one person crossed a lift car's doors.
 signal transferred(person_id: int, car_id: int, floor: int, boarded: bool, tick: int)
+## Instrumentation only (never saved, no effect on play): the end of one tick (B3.1 statistics).
+signal ticked(tick: int)
 
 var state: TowerState
 var rules: GameRules
@@ -211,6 +213,7 @@ func tick() -> void:
 		for i in range(boarded_before, boarded.size()):
 			_board(boarded[i])
 			transferred.emit(boarded[i].id, lid, f, true, t)
+	ticked.emit(t)
 
 
 func run(ticks: int) -> void:

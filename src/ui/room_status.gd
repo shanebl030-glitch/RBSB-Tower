@@ -13,12 +13,15 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 	if t.is_lift():
 		var car: LiftCar = sim.cars.get(room.id)
 		if car != null:
-			var where := "at floor %s" % Floors.label(car.floor_index()) if car.at_floor() \
-					else "between floors %s and %s" % [Floors.label(car.floor_index()), Floors.label(car.floor_index() + 1)]
-			var going := "going up" if car.dir > 0 else ("going down" if car.dir < 0 else "idle")
-			var doors: String = ["doors closed", "doors opening", "doors open", "doors closing"][car.door]
-			lines.append("Car %s, %s, %s." % [where, going, doors])
+			# B3.1: one line at the inspector's width (the queue line below needs the room).
+			var going := "up" if car.dir > 0 else ("down" if car.dir < 0 else "idle")
+			if car.at_floor():
+				var doors: String = ["doors closed", "doors opening", "doors open", "doors closing"][car.door]
+				lines.append("Car at %s, %s, %s." % [Floors.label(car.floor_index()), going, doors])
+			else: # moving: its doors are closed
+				lines.append("Car between %s and %s, %s." % [Floors.label(car.floor_index()), Floors.label(car.floor_index() + 1), going])
 			lines.append("Aboard: %d of %d · Waiting: %d" % [car.passengers.size(), car.capacity, car.waiting_count()])
+			_queue_lines(sim, car, lines)
 	elif t.is_stairs():
 		# The same count that decides whether the flight may move (U4d).
 		lines.append("On these stairs or crossing them: %d" % sim.people_on_flight(room.id))
@@ -70,9 +73,13 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 static func live_line_choices(t: RoomType) -> Array[PackedStringArray]:
 	var slots: Array[PackedStringArray] = []
 	if t.is_lift():
-		slots.append(PackedStringArray(["Car between floors B10 and B10, going down, doors closing.",
-				"Car at floor 29, going down, doors closing."]))
+		slots.append(PackedStringArray(["Car between B10 and B9, down.", "Car at B10, down, doors closing.",
+				"Car at B10, idle, doors opening."]))
 		slots.append(PackedStringArray(["Aboard: 999 of 999 · Waiting: 9999"]))
+		# B3.1: one line, so the shaft's buttons and links stay in view at the smallest window.
+		slots.append(PackedStringArray(["Nobody is waiting.", "Est. wait at B10: 99 h 59 min",
+				"Full cars at B10: est. 99 h 59 min", "Car busy: est. 99 h 59 min at B10",
+				"Stops: est. 99 h 59 min at B10"]))
 	elif t.is_stairs():
 		slots.append(PackedStringArray(["On these stairs or crossing them: 9999"]))
 	elif t.occupants > 0 or t.capacity > 0:
@@ -117,6 +124,57 @@ static func _occupancy(sim: TowerSim, room: RoomInstance) -> String:
 	if at >= 0:
 		return "Vacant: a tenant moves in at about %s." % _when(sim, at)
 	return "Vacant: no tenant will move in until it can be reached from a ground-floor lobby."
+
+
+## B3.1: one line about the longest queue (the lowest floor, then up, on a tie): the estimated
+## wait for someone joining it now, labelled an estimate, and when that is over 2 minutes, why:
+## more than a carful waiting ("Full cars"), the car finishing a sweep the other way first ("Car
+## busy"), or its stops on the way ("Stops"). Kept to one line so the inspector's buttons and
+## links stay in view at the smallest window.
+static func _queue_lines(sim: TowerSim, car: LiftCar, lines: PackedStringArray) -> void:
+	var floors := car.waiting.keys()
+	floors.sort()
+	var best_n := 0
+	var best_f := 0
+	var best_dir := 0
+	for f: int in floors:
+		for dir in [1, -1]:
+			var n := LiftEstimate.queued(car, sim.people, f, dir)
+			if n > best_n:
+				best_n = n
+				best_f = f
+				best_dir = dir
+	if best_n == 0:
+		lines.append("Nobody is waiting.")
+		return
+	var b := LiftEstimate.breakdown(car, sim.people, best_f, best_dir)
+	var where := Floors.label(best_f)
+	var wait := about(int(b["wait"]))
+	if int(b["wait"]) <= TransportStats.LONG_WAIT_TICKS:
+		lines.append("Est. wait at %s: %s" % [where, wait])
+	elif int(b["extra_trips"]) > 0:
+		lines.append("Full cars at %s: est. %s" % [where, wait])
+	elif bool(b["away"]):
+		lines.append("Car busy: est. %s at %s" % [wait, where])
+	elif int(b["stops"]) > 0:
+		lines.append("Stops: est. %s at %s" % [wait, where])
+	else:
+		lines.append("Est. wait at %s: %s" % [where, wait])
+
+
+## A wait in plain words: "under a minute", "3 min", "3 h 20 min" (to the nearest minute).
+static func about(ticks: int) -> String:
+	if ticks < 30:
+		return "under a minute"
+	var m := roundi(ticks / 60.0)
+	if m <= 60:
+		return "%d min" % m
+	return "%d h %d min" % [m / 60, m % 60]
+
+
+## "10:40" today, otherwise "day 3, 10:40".
+static func when_label(sim: TowerSim, tick: int) -> String:
+	return _when(sim, tick)
 
 
 ## "10:40" today, otherwise "day 3, 10:40".

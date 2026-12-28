@@ -8,7 +8,9 @@ asks for a bounded implementation and QA slice that addresses long waits, rush-h
 meaningful wait metrics. It rules out simply increasing car speeds or hiding queues. Decision
 8139284975 asks for this proposal, with review before implementation.
 
-**Status: proposal only. No transport code has been changed.**
+**Status:** approved as proposed in decision 8139694408: B3.1 → B3.2 → B3.3 in order, each
+review-gated; B3.4 deferred, and the 15 s dwell kept; save format 11 approved for B3.2/B3.3.
+**B3.1 is implemented (§6) and awaiting review. B3.2 has not started.**
 
 ## 1. How transport works today (read from the code)
 - **One car per shaft** (`LiftCar`), under collective control. It stops for passengers' floors and for
@@ -137,3 +139,98 @@ in full. **Not done unless approved.**
    each step.
 2. B3.4 dwell tuning: approve, reject, or decide after B3.3's measurements (recommended).
 3. Confirm that a save format 11 is acceptable for B3.2/B3.3, with migration on copies.
+
+## 6. B3.1 as delivered (for review)
+
+No behaviour change and no save change. The simulation gained one instrumentation signal,
+`ticked`, which nothing in the game listens to apart from the statistics below, and which is
+never saved.
+
+**Statistics (`src/core/sim/transport_stats.gd`).** These record today's waits as the game
+defines them: time in the queue, counted when the person boards, with the founder left out as in
+the day book. They keep:
+- every wait;
+- waits grouped by the hour of boarding;
+- each shaft's longest queue and the first moment it was reached;
+- yesterday's summary, once the day changes.
+
+A game loaded mid-day is counted from the moment it was opened, and Finances says so.
+
+**Estimate (`src/core/sim/lift_estimate.gd`).** This is a deterministic, read-only estimate of
+how long someone joining a queue now would wait. It adds up:
+- the car's trip to that floor, including its stops on the way, or finishing its sweep first if
+  it is heading the other way;
+- one round trip for each carful ahead of them;
+- the doors opening.
+
+B3.2 will use the same function for route choice.
+
+**Finances (B), "Lift waits today":**
+- how many people boarded;
+- the times under which half, and 19 in 20, waited (p50 and p95);
+- the longest wait;
+- the share who waited over 2 minutes;
+- the worst hour to board;
+- trips given up, and re-routes;
+- each shaft's longest queue and when it happened;
+- yesterday's p95.
+
+Beside it, a "By hour of boarding" table gives, for each hour, how many boarded and the time 19
+in 20 of them waited under.
+
+**Shaft inspector.** It stays the same height as before, so its buttons and links stay in view at
+1024×720 (the existing U3 tests enforce this):
+- The car line is shortened to fit one line, for example "Car at 12, up, doors open." or "Car
+  between 3 and 4, down."
+- One new line covers the longest queue. When the wait is short it reads "Est. wait at G: 4 min".
+  When the estimate is over 2 minutes, the line starts with the reason instead:
+  - "Full cars at G: est. 40 min": more than a carful is waiting;
+  - "Car busy: est. 12 min at 9": the car finishes a sweep the other way first;
+  - "Stops: est. 6 min at 9": its stops on the way.
+
+**Differences from §3, stated plainly:**
+- The inspector gives one line for the longest queue, not a list of every floor's queue. A full
+  list would push the shaft's buttons out of view at the smallest window. The queues on each
+  floor stay visible in the drawing itself.
+- The reason is a short cause ("Full cars", "Car busy", "Stops"), not a full sentence with a
+  suggested remedy.
+- Today's longest queue per shaft is in Finances, not the inspector.
+
+**Benchmark `b3-rush` (`tools/b3_rush.gd`).** This is the §2 tower, now committed:
+- 64 bays and 20 floors, with 660 people;
+- everyone is staged in at 07:00 on day 1, and the run measures to midnight.
+
+It is deterministic: two runs gave byte-identical figures and the same save hash. Run it with:
+
+    godot --headless --path . --script res://tools/b3_rush.gd -- --shafts=16,40 --out=DIR
+
+The baseline that B3.2 and B3.3 will be compared against:
+
+| Shafts (bays) | Boardings | Mean | Median | p95 | Max | Over 2 min | Peak queues |
+|---|---|---|---|---|---|---|---|
+| 2 (16, 40) | 1,752 | 61.1 min | 29.9 min | 185.3 min | 259.2 min | 91.8% | 255 (09:00), 197 (18:39) |
+| 4 (8, 24, 40, 56) | 1,752 | 21.4 min | 8.6 min | 76.2 min | 183.7 min | 86.2% | 78, 83, 104, 13 |
+
+In both runs nobody gave up a trip and there were no re-plans. Full cars passed waiting people
+249 times with 2 shafts and 139 times with 4. The run takes about 16–20 µs per tick on this
+container, which is not the owner's hardware.
+
+**Tests:**
+
+| Test file | Tests | What it covers |
+|---|---|---|
+| `test_b3_transport_stats` | 6 | Exact agreement with the U4c harness; neutrality (identical save); hourly figures; peak queues; day rollover; founder excluded |
+| `test_b3_lift_estimate` | 5 | Idle car; monotone in the queue; the round-trip step; read-only; sweep first |
+| `test_b3_shaft_status` | 4 | Inspector lines at 03:00 and in the 08:15 rush; slot widths; duration wording |
+| `test_b3_rush` | 2 | Valid tower; deterministic; agrees with the harness |
+| `test_game_flow` | 1 new | Finances section, the figures it shows, and a fresh start on a new game |
+
+Each of the following deliberate code faults was caught by at least one test:
+- no round trip;
+- no sweep;
+- founder counted;
+- peak time taken as the last moment instead of the first;
+- no day reset;
+- no detach on a new game;
+- p95 shown as the maximum.
+

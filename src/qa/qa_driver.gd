@@ -177,6 +177,8 @@ func _run() -> void:
 			await _shaft_numbers(true)
 		"fs1-founder":
 			await _fs1_founder()
+		"b3-rush":
+			await _b3_rush()
 		"credits":
 			await _credits()
 		_:
@@ -742,6 +744,48 @@ func _b1_pickup() -> void:
 ## FS1 check for the private package: MakeHuman style, a café tower, run to just after 09:00,
 ## then Find Shano. Reports whether his own sprite set is installed and used. The screenshot is
 ## only written with --qa-out and shows his likeness when the set is installed: PRIVATE (G5).
+## B3.1 evidence: the b3-rush tower (tools/b3_rush.gd) in the real game. Stills of the shaft
+## inspector in the 08:20 rush and of Finances' lift waits at 10:00; writes b3-rush.json with the
+## inspector text and the figures Finances shows.
+func _b3_rush() -> void:
+	await _start_new_game()
+	var Rush: GDScript = load("res://tools/b3_rush.gd")
+	var shafts: Array[int] = [16, 40]
+	var state: TowerState = Rush.build(GameRules.load_default(), shafts)
+	game._begin_play(state)
+	game.set_speed(SimClock.Speed.PAUSED)
+	game.sim.founder_visits = false
+	game.sim.stage_full_occupancy()
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	game.run_ticks(game.sim.day_start(1) + 8 * 3600 + 20 * 60 - game.sim.now()) # 08:20
+	var lift := state.shaft_at(16, 0)
+	_expect(lift != null, "the shaft at bay 16")
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = lift.id
+	game._show_selected_info()
+	_frame_world(24, 3.5, 0.55)
+	await _frames(20)
+	var inspector := RoomStatus.describe(game.sim, lift)
+	_expect(inspector.contains("est."), "the inspector gives an estimate in the rush: %s" % inspector)
+	if out_dir != "":
+		await _shot("b3-rush-1-inspector-0820")
+	game.run_ticks(game.sim.day_start(1) + 10 * 3600 - game.sim.now()) # 10:00
+	game.open_finances()
+	await _frames(10)
+	var s := game.transport_stats.summary()
+	_expect(int(s["n"]) > 0 and game.find_child("TransportColumn", true, false) != null, "Finances shows the lift waits")
+	if out_dir != "":
+		await _shot("b3-rush-2-finances-1000")
+	var peaks := {}
+	for lid: int in (s["peaks"] as Dictionary):
+		peaks[str(lid)] = [s["peaks"][lid].x, s["peaks"][lid].y]
+	_write_json("b3-rush%s.json" % _suffix(), {"inspector_0820": inspector, "people": game.sim.people.size(),
+		"at_1000": {"boardings": s["n"], "p50": s["p50"], "p95": s["p95"], "max": s["max"],
+			"long_share": s["long_share"], "busiest_hour": s["busiest_hour"], "peaks": peaks}})
+	game.close_all_modals()
+
+
 func _fs1_founder() -> void:
 	await _start_new_game()
 	game.settings.people_style = SettingsStore.PEOPLE_MAKEHUMAN

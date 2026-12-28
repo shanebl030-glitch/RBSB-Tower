@@ -26,6 +26,8 @@ var history := ConstructionHistory.new()
 var mode: Mode = Mode.MENU
 ## The people and lift simulation of the tower being played (null in the main menu).
 var sim: TowerSim
+## B3.1: today's lift waits, observed from `sim` (never saved; started afresh with each simulation).
+var transport_stats: TransportStats
 ## Game speed, and the speed to return to when unpausing.
 var speed: SimClock.Speed = SimClock.Speed.NORMAL
 var _resume_speed: SimClock.Speed = SimClock.Speed.NORMAL
@@ -319,6 +321,9 @@ func _bind_state(p_state: TowerState, playing: bool, p_sim: TowerSim = null) -> 
 	view.effects_enabled = playing
 	view.bind(state)
 	sim = (p_sim if p_sim != null else TowerSim.new(state)) if playing else null
+	if transport_stats != null:
+		transport_stats.detach()
+	transport_stats = TransportStats.new(sim) if sim != null else null
 	if sim != null:
 		sim.day_closed.connect(_on_day_closed)
 		sim.tenants_left.connect(_on_tenants_left)
@@ -725,7 +730,7 @@ func redo() -> void:
 func open_finances() -> void:
 	if mode != Mode.PLAYING or has_modal():
 		return
-	FinancesDialog.new(state, sim).open_in(modal_host)
+	FinancesDialog.new(state, sim, transport_stats).open_in(modal_host)
 
 
 # --- saving and loading -----------------------------------------------------------------------

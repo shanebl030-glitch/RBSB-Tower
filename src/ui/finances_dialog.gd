@@ -15,13 +15,16 @@ var _body: VBoxContainer
 
 var _state: TowerState
 var _sim: TowerSim
+var _stats: TransportStats
 
 
-func _init(p_state: TowerState, p_sim: TowerSim) -> void:
+## `p_stats`: today's lift waits (B3.1), if the game is observing them.
+func _init(p_state: TowerState, p_sim: TowerSim, p_stats: TransportStats = null) -> void:
 	super()
 	name = "FinancesDialog"
 	_state = p_state
 	_sim = p_sim
+	_stats = p_stats
 	add_title("Finances · %s" % _state.clock.label())
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -49,6 +52,14 @@ func _init(p_state: TowerState, p_sim: TowerSim) -> void:
 				int(week["unpaid"]), "WeekColumn"))
 	top.add_child(_tower_column())
 	top.add_child(_ledger_column())
+	if _stats != null:
+		_body.add_child(HSeparator.new())
+		var transport := HBoxContainer.new()
+		transport.name = "Transport"
+		transport.add_theme_constant_override("separation", GAP)
+		_body.add_child(transport)
+		transport.add_child(_transport_column())
+		transport.add_child(_hourly_column())
 	_body.add_child(HSeparator.new())
 	_body.add_child(_history_table(book))
 	add_credit()
@@ -183,6 +194,71 @@ func _tower_column() -> VBoxContainer:
 		var note := UiTheme.label("Counted since this save was upgraded today.", "DimLabel")
 		note.name = "PartialDayNote"
 		col.add_child(note)
+	return col
+
+
+## B3.1: today's lift waits: how long half and 19 in 20 waited, the longest, the share who
+## waited over 2 minutes, the hour with the longest waits, and each shaft's longest queue.
+func _transport_column() -> VBoxContainer:
+	var col := _column("Lift waits today", "TransportColumn")
+	var s := _stats.summary()
+	var g := _grid(col)
+	var n := int(s["n"])
+	if n == 0:
+		col.add_child(UiTheme.label("Nobody has boarded a lift yet today.", "DimLabel"))
+	else:
+		_row(g, "People who boarded", str(n))
+		_row(g, "Half waited under", _duration(int(s["p50"])))
+		_row(g, "19 in 20 waited under", _duration(int(s["p95"])))
+		_row(g, "Longest wait", _duration(int(s["max"])))
+		var share := roundi(100.0 * float(s["long_share"]))
+		_row(g, "Waited over 2 min", "%d%%" % share, "DimLabel", UiTheme.NEGATIVE if share >= 25 else null)
+		var h := int(s["busiest_hour"])
+		if h >= 0:
+			_row(g, "Worst hour to board", "%02d:00–%02d:00" % [h, h + 1])
+	if _sim != null:
+		_row(g, "Trips given up", str(_sim.book.abandoned), "DimLabel", UiTheme.NEGATIVE if _sim.book.abandoned > 0 else null)
+		_row(g, "Re-routed on the way", str(_sim.book.replans))
+	var peaks: Dictionary = s["peaks"]
+	var ids := peaks.keys()
+	ids.sort()
+	for lid: int in ids:
+		var r := _state.get_room(lid)
+		var peak: Vector2i = peaks[lid]
+		if r != null and peak.x > 0:
+			_row(g, "Queue, lift at bays %d–%d" % [r.bay, r.end_bay() - 1], "%d at %s" % [peak.x, RoomStatus.when_label(_sim, peak.y)])
+	if bool(s["partial"]):
+		var note := UiTheme.label("Counted since %s (when this game was opened)." % RoomStatus.when_label(_sim, int(s["counted_from"])), "DimLabel")
+		note.name = "TransportPartialNote"
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(note)
+	var y := _stats.yesterday()
+	if int(y.get("n", 0)) > 0:
+		var ny := UiTheme.label("Yesterday: 19 in 20 waited under %s." % _duration(int(y["p95"])), "DimLabel")
+		ny.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(ny)
+	return col
+
+
+## B3.1: today's lift waits by the hour people boarded: how many, and the time 19 in 20 waited
+## under.
+func _hourly_column() -> VBoxContainer:
+	var col := _column("By hour of boarding", "HourlyColumn")
+	var hours: Dictionary = _stats.summary()["by_hour"]
+	if hours.is_empty():
+		col.add_child(UiTheme.label("Nothing yet today.", "DimLabel"))
+		return col
+	var g := _grid(col, 3)
+	g.name = "HourlyTable"
+	for head: String in ["Hour", "Boarded", "19 in 20 under"]:
+		g.add_child(UiTheme.label(head, "DimLabel"))
+	var keys := hours.keys()
+	keys.sort()
+	for h: int in keys:
+		var hs: Dictionary = hours[h]
+		g.add_child(UiTheme.label("%02d:00" % h))
+		g.add_child(UiTheme.label(str(int(hs["n"])), "", HORIZONTAL_ALIGNMENT_RIGHT))
+		g.add_child(UiTheme.label(_duration(int(hs["p95"])), "", HORIZONTAL_ALIGNMENT_RIGHT))
 	return col
 
 

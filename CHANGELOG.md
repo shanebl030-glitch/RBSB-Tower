@@ -7,7 +7,26 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
-### FS1: Shano's own sprite set (private; decision 8135797501)
+### B3.1: lift waits measured and explained (decision 8139694408)
+- **Finances (B), "Lift waits today":**
+  - how many people boarded;
+  - the times under which half, and 19 in 20, waited;
+  - the longest wait, and the share who waited over 2 minutes;
+  - the worst hour to board, and waits by hour;
+  - each shaft's longest queue and when it happened;
+  - trips given up, and re-routes;
+  - yesterday's 19-in-20 figure.
+
+  These are counted from the game's own boardings and are never saved. A game opened mid-day is
+  counted from that moment, and says so.
+- **The shaft inspector** names the longest queue and gives an estimated wait for a newcomer
+  there, labelled as an estimate. When that wait is over 2 minutes, it gives a plain reason: over
+  a carful waiting, the car busy the other way, or its stops on the way.
+- **No change to how people or lifts behave, or to saves.** Observing changes nothing (tested).
+- **Benchmark:** `tools/b3_rush.gd`, a deterministic 660-person rush-hour tower. It records the
+  baseline that B3.2 and B3.3 will be measured against (docs/B3-TRANSPORT-PROPOSAL.md §6).
+
+
 - In the MakeHuman people style, the founder is drawn with his own sprite set, rendered from his
   frozen, approved model with the same walk and pipeline as the generic people. It is used for
   him only, never for an ordinary person. The two sets are marked so that neither loader accepts
