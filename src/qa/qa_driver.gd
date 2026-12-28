@@ -175,6 +175,8 @@ func _run() -> void:
 			await _shaft_numbers(false)
 		"shaft-numbers-movie":
 			await _shaft_numbers(true)
+		"fs1-founder":
+			await _fs1_founder()
 		"credits":
 			await _credits()
 		_:
@@ -734,6 +736,42 @@ func _b1_pickup() -> void:
 		"average_wait_today": game.sim.book.average_wait(), "average_ride_today": game.sim.book.average_ride()}
 	_write_json("b1-pickup%s.json" % _suffix(), report)
 	_expect(boarded_at >= 0, "The car collected the B1 caller while filmed (%s)" % [report])
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
+
+
+## FS1 check for the private package: MakeHuman style, a café tower, run to just after 09:00,
+## then Find Shano. Reports whether his own sprite set is installed and used. The screenshot is
+## only written with --qa-out and shows his likeness when the set is installed: PRIVATE (G5).
+func _fs1_founder() -> void:
+	await _start_new_game()
+	game.settings.people_style = SettingsStore.PEOPLE_MAKEHUMAN
+	game._apply_settings()
+	game.set_speed(SimClock.Speed.PAUSED)
+	var problem := DemoTowers.people_tower(_demo_build)
+	_expect(problem == "", "People tower builds: %s" % problem)
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	var arrived := func() -> bool:
+		var f := game.sim.founder()
+		return f != null and (f.state == Person.State.WALKING or f.state == Person.State.ON_STAIRS)
+	var found := _tick_until(arrived, 2 * SimClock.SECONDS_PER_DAY)
+	_expect(found, "Shano is walking in within two days")
+	var layer := game.view.sim_layer
+	var msg := game.show_founder()
+	var sprite_frames := 0
+	var classic_frames := 0
+	for i in 20:
+		await get_tree().process_frame
+		sprite_frames += layer.drawn_founder_sprites
+		classic_frames += layer.drawn_founder_classic
+	var report := {"generic_set_installed": layer.sprites != null, "founder_set_installed": layer.founder_sprites != null,
+		"find_message": msg, "frames_with_founder_sprite": sprite_frames, "frames_with_founder_classic": classic_frames,
+		"founder_name": game.sim.person_name(game.sim.founder()) if game.sim.founder() != null else ""}
+	_write_json("fs1-founder%s.json" % _suffix(), report)
+	if out_dir != "":
+		await _shot("fs1-founder-PRIVATE")
+	_expect(layer.founder_sprites == null or sprite_frames > 0, "With his set installed he is drawn with it: %s" % [report])
+	_expect(layer.founder_sprites != null or classic_frames > 0, "Without it he is his Classic figure: %s" % [report])
 	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
 
 
