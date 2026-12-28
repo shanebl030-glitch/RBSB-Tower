@@ -1,7 +1,8 @@
 ## B3.2 save format 11 (approved in 8139694408): "lift_rechosen", the ascending ids of people who
 ## re-chose their route at a lift landing and are on their way to the new one (they join the next
-## queue without a second re-check). Written only while someone holds it; otherwise the older
-## formats exactly as before. Older files load with nobody holding it; files are validated and
+## queue without a second re-check). Written from the first switch at a landing on, for good (like
+## formats 9 and 10), so a slot steps up once and keeps one pre-11 copy; before any switch, the
+## older formats exactly as before. Older files load with nobody holding it; files are validated and
 ## tamper-checked. Every file here is made by the test; no owner save is read or written.
 ## Created By Shane BlackbuRn
 extends TestCase
@@ -152,7 +153,6 @@ func test_format_11_files_are_validated() -> void:
 		"someone at work": func(st: Dictionary) -> void: st["sim"]["lift_rechosen"] = [someone_in_a_room],
 		"walking, with no lift ahead": func(st: Dictionary) -> void: st["sim"]["lift_rechosen"] = [walking_no_lift_ahead],
 		"not a whole number": func(st: Dictionary) -> void: st["sim"]["lift_rechosen"] = [p.id + 0.5],
-		"empty list in format 11": func(st: Dictionary) -> void: st["sim"]["lift_rechosen"] = [],
 	}
 	for what: String in cases:
 		var res := SaveCodec.decode(_tampered(text, cases[what]), rules)
@@ -161,3 +161,30 @@ func test_format_11_files_are_validated() -> void:
 	var edited: Dictionary = JSON.parse_string(text)
 	edited["state"]["sim"]["lift_rechosen"] = []
 	check(not SaveCodec.decode(JSON.stringify(edited), rules).ok, "an edit without re-signing fails the checksum")
+
+
+## Format 11 is kept once anyone has switched: later saves with nobody mid-switch stay format 11
+## (an empty list), and such a file loads and saves again as format 11. A slot therefore never
+## goes back and forth between 10 and 11 with the moment of saving.
+func test_format_11_sticks_once_anyone_has_switched() -> void:
+	var sim := _tower()
+	var p := _until_someone_rechose(sim)
+	check(p != null, "someone switched")
+	if p == null:
+		return
+	var guard := 0
+	while sim.has_lift_rechoices_pending() and guard < 3600:
+		sim.tick()
+		guard += 1
+	check(not sim.has_lift_rechoices_pending(), "a moment with nobody mid-switch")
+	var text := SaveCodec.encode(state, 1, sim)
+	var doc: Dictionary = JSON.parse_string(text)
+	check_eq(int(doc["schema_version"]), SaveCodec.SCHEMA_VERSION, "still format 11")
+	check_eq((doc["state"]["sim"] as Dictionary)["lift_rechosen"], [], "with nobody listed")
+	var res := SaveCodec.decode(text, rules)
+	check(res.ok and res.sim != null, "loads: %s" % res.error)
+	if res.sim == null:
+		return
+	check_eq(int(JSON.parse_string(SaveCodec.encode(res.state, 1, res.sim))["schema_version"]), SaveCodec.SCHEMA_VERSION,
+			"and saves again as format 11")
+	check_eq(JSON.stringify(res.sim.snapshot()), JSON.stringify(sim.snapshot()), "restores exactly")

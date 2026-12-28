@@ -1,4 +1,4 @@
-RBSB-Tower @VERSION@ - U4 Linux Mint beta candidate (PRIVATE, for QA and owner review)
+RBSB-Tower @VERSION@ - B3.2 Linux Mint beta (PRIVATE, for QA and owner review)
 Created By Shane BlackbuRn
 ==========================================================================
 
@@ -6,18 +6,24 @@ For James's QA and Shano's review only. NOT a public beta, NOT a release, no tag
 and NOT yet approved for installation. Built from game commit @GAMECOMMIT@ (see "Exact revision").
 Keep the build you play now exactly as it is until this one has been checked.
 
-What is new since the P3.1 test build
-  - U1  Docked construction panel and inspector; natural panning (drag, middle/right drag, Space).
-  - U2  Lift shafts get end handles: drag the top or bottom to extend or shorten, with a preview.
-  - L   Touching lobbies join into one connected lobby; demolishing removes the whole lobby.
-  - U3  Lift shafts may stand inside lobbies (keep 2 free bays as the entrance).
-  - P3.2 Day and night: rooms are lit by who is inside; sky and street follow the clock.
-  - U4  Lift shafts may pass through cafes, offices and flats (rooms stay open, re-laid around
-        the shaft); 3 clear bays between lifts; older close pairs are kept ("grandfathered").
-        Queues cap at the narrow gaps with a "+N" count.
-  - U4d A stair flight can be moved along its floors for $4,000 (Select it, "Move this flight").
-  - About & Credits (Menu): RBSB - Respect Between Solid Brothers and the credits
-        (owner-approved, Issue #4), with the third-party notices inside the game.
+What is new since the U4 candidate
+  - RL1  Room life: people in flats and offices sleep, watch TV, cook and type (drawing only).
+  - Lift shafts show floor numbers (G, 1, 2 ... and B1, B2 ... below ground).
+  - B1   People style (Settings): Classic figures, or "MakeHuman (preview)" walking sprites when
+         the private people_atlas folder is beside the game.
+  - F1/N1/F2  The founder, Shano: one persistent founder who visits a cafe on weekdays from about
+         09:00 to 17:00. Click a person to see who they are and give workers and residents a
+         name. Find (Ctrl+F) centres the camera on Shano or anyone you have named.
+  - FS1  In the MakeHuman style, Shano is drawn with his own sprites when the private
+         founder_atlas folder is beside the game; otherwise as his own Classic figure.
+  - B3.1 Finances (B) > "Lift waits today": boardings, typical and worst waits, waits by hour,
+         each shaft's longest queue. The lift inspector gives an estimated wait, and the reason
+         when it is long.
+  - B3.2 People choose the lift with the shorter wait: when they set off, and once more on
+         reaching the landing, where they switch to another lift or the stairs only if that is
+         clearly faster (by over 90 s), and only once. Queues spread across lifts.
+  - Fixed: shortening a shaft while someone was riding from a floor it removed could leave a
+         save that would not load.
 
 BEFORE YOU START: find your current tower, then protect it (do every step, in order)
   Your tower can be in one of two places, and the scripts never guess between them:
@@ -57,11 +63,16 @@ BEFORE YOU START: find your current tower, then protect it (do every step, in or
   is done and you have decided to switch.
 
 Saves: what this build does to them
-  - It reads every older save (formats 1-8) and upgrades it in memory; nothing is moved.
-  - A tower with a lift through a cafe, office or flat saves as format 9. Before the first format 9
-    save over an older one, it keeps a verified copy slot_N.pre-9-K.rbsbsave next to it. A lift in a
-    lobby keeps format 8 (with the slot_N.v7-K copy from U3); otherwise format 7.
+  - It reads every older save (formats 1-10) and upgrades it in memory; nothing is moved.
+  - Each save uses the oldest format that can hold the tower: 7; 8 with a lift in a lobby; 9 with
+    a lift through a cafe, office or flat; 10 once Shano has visited or someone has a name; 11
+    once anyone has switched lifts at a landing (B3.2; in practice the first rush with two or
+    more lifts). Each step is for good: a slot does not go back to an older format.
+  - The first time a slot steps up, the older file is kept, verified, next to it and never
+    overwritten: slot_N.v7-K (to 8), slot_N.pre-9-K (to 9), slot_N.pre-10-K (to 10),
+    slot_N.pre-11-K (to 11). Each is the last version that the build before can open.
   - Older builds refuse a newer-format save with "made by a newer version" and leave it unchanged.
+    The previous private beta (FS1) reads up to format 10.
   - Every overwrite also keeps the previous save as slot_N.rbsbsave.bak.
   - All of that happens in this build's ./test-profile copy; the old build's saves stay as they are.
 
@@ -89,9 +100,10 @@ Roll back / recover
   - Nothing to undo if you only used ./play-test-profile.sh here: quit, and keep playing the old
     build. Its saves were only read. Delete this folder to remove the candidate (its
     ./test-profile goes with it).
-  - Keep the newest tower you played in this build when switching back: the old build refuses
-    format 9 ("made by a newer version"). In THIS folder's test-profile/RBSB-Tower/saves the
-    slot_N.pre-9-K.rbsbsave copy is the last version the old build can open.
+  - Keep the newest tower you played in this build when switching back: an old build refuses a
+    newer format ("made by a newer version"). In THIS folder's test-profile/RBSB-Tower/saves the
+    slot_N.pre-N-K.rbsbsave copies are the last versions the older builds can open
+    (slot_N.pre-11-K for FS1). Anything played after that copy stays in this build.
   - Full restore from step 4 (with the game closed). The MANIFEST's "Restore into" line names the
     folder; for the old build's test profile that is:
       mv "$OLD/test-profile/RBSB-Tower" "$OLD/test-profile/RBSB-Tower.before-restore"
@@ -107,33 +119,56 @@ Launch details (Linux Mint 22.3 Cinnamon)
 
 Gameplay checklist (note anything odd, with the in-game time)
   [ ] Your copied tower loads with the day and balance find-my-saves.sh showed; people carry on.
-  [ ] Build a lift through an office, a cafe and a flat: the preview names the rooms it passes;
-      the rooms stay open and are re-laid; people walk around the shaft.
-  [ ] Try a lift too close to another: the preview names it and the nearest columns that fit.
-  [ ] Morning rush: queues at narrow gaps stop at the cap and show "+N"; everyone gets there.
-  [ ] Select a stair flight, press "Move this flight ($4,000)": red where it cannot go (with the
-      reason), green with the fee; click to move; Undo puts it back and refunds $4,000.
-  [ ] Lift handles: drag a shaft's top or bottom end; Esc cancels.
-  [ ] Day and night: rooms light up with people inside, dark when empty; 02:00 is dark.
-  [ ] Save, quit, start again, load: the same tower, people where they were.
+  [ ] Morning rush with two or more lifts: queues spread across the lifts instead of piling up at
+      the nearest one; nobody gets stuck; everyone reaches their room.
+  [ ] Select a busy lift at the rush: the inspector shows the longest queue and an estimated wait,
+      with a reason when it is over 2 minutes ("Full cars", "Car busy" or "Stops").
+  [ ] Finances (B): "Lift waits today" and "By hour of boarding" fill in through the day; a game
+      loaded mid-day says it counts from when it was opened.
+  [ ] Ctrl+F > Find Shano after 09:00 on a weekday (with a cafe reachable from a lobby): the camera
+      centres on him and shows his name. Click a worker, give them a name, find them with Ctrl+F.
+  [ ] Settings > People style: Classic and MakeHuman (preview). Zoom in and out in both.
+  [ ] Shorten and extend a busy lift with its end handles during the rush; save and load after.
+  [ ] Lifts through rooms, lifts in lobbies, "Move this flight", day and night: as in U4.
+  [ ] Save, quit, start again, load: the same tower, people where they were, Shano still Shano.
   [ ] Zoom in and out, pan, resize the window, fullscreen (F11), UI scale.
-  [ ] Menu > About & Credits: wording, names and roles as you approved; Third-party notices
-      opens; Tab and Shift+Tab stay inside; Esc and Close return; nothing in the game changes.
-  [ ] Note FPS (Settings > Show frame rate) zoomed in and out, on Intel Arc and on the RTX 4060.
-  Optional short zoom measurement: see docs/HARDWARE-TESTING.md (tools/zoom_compare.sh). It
-  records frame times only, on this computer; nothing is uploaded.
+  [ ] Note FPS (Settings > Show frame rate) zoomed in and out at 10x in a rush, on Intel and on the
+      RTX 4060.
+
+Hardware benchmark on your laptop (Intel + RTX 4060, 2560x1600; about 35 minutes)
+  Plug in the charger, close other heavy programs, leave the laptop alone while each runs (moving
+  the mouse is fine). Each script opens the game fullscreen at the screen's own resolution on the
+  Intel GPU and then, if the NVIDIA driver works, on the RTX 4060 (PRIME offload, for that run
+  only). Each uses its own throw-away profile: your saves and settings are never read or written.
+  Nothing is uploaded and nothing needs sudo.
+    ./bench-this-pc.sh       dense built-in tower, fixed camera path (about 8 minutes)
+    ./b1-bench.sh            Classic and MakeHuman people at about 600 and 1,000 people, wide,
+                             mid and close zoom (about 25 minutes; PRIVATE package only)
+  Each prints where it wrote REPORT.txt (in your home folder, rbsb-bench-<date> and
+  rbsb-b1-bench-<date>). Every run inside is marked PASS, FAIL or SKIPPED, with the GPU actually
+  used. Paste both REPORT.txt files into a comment on PR #3 (they are text only: no pictures, no
+  names, no saves). Please add: Linux Mint version, whether on mains power, and how the game felt
+  at 1x, 3x and 10x in a morning rush on each GPU.
+  --quick on either script gives a shorter run for a first try.
 
 Known limitations (honest status)
   - ALL ROOM ARTWORK IS PROVISIONAL (procedural placeholder art, not final graphics).
-  - Route choice ignores load: people pick lifts and stairs by distance, not by queue length, so
-    one lift can be busy while another is idle and some waits stay long at peaks. Planned for T1
-    (separate gate). Completed trips and people still waiting are reported separately.
+  - Lift choice now follows the estimated wait (B3.2), but it adds no capacity: with too few lifts
+    for the people, waits stay long at peaks. Choosing which floors each lift serves (zoning) is
+    the next step (B3.3, separate review). Car speed and the 15 s stop are unchanged (B3.4 is
+    deferred).
+  - In a heavy rush the simulation costs about 3 to 4 times as much as before B3.2. That is
+    measured only in a cloud container; the benchmark above measures it on your laptop.
+  - The Finances lift figures are not saved: after loading, they count from that moment.
+  - MakeHuman people (preview): one generic person; standing holds one pose; sitting, typing,
+    sleeping and lift riders use Classic figures. Variants are B2. The walk is CMU motion 35_01:
+    its licence check must be repeated live before any public release (PRIVATE use only now).
   - A fully stacked stair column cannot be moved with "Move this flight" (the lower flight holds
     up the upper one); demolish and rebuild instead. Staggered flights move one at a time.
   - A flight moves only along its own floors; a flight in use cannot be moved (try again shortly).
-  - No in-room activities yet (planned for P3.3). No sound or music in this build.
-  - Real GPU performance (Intel Arc, RTX 4060) at 2560x1600 is NOT measured by the developers:
-    only software rendering in a cloud container and CI. Physical GPU validation is pending.
+  - No sound or music in this build.
+  - Real GPU performance (Intel, RTX 4060) at 2560x1600 is NOT measured by the developers: only
+    software rendering in a cloud container and CI. That is what the benchmark above is for.
 
 What is in the package (assets and licences)
   - RBSB-Tower.x86_64 / RBSB-Tower.pck: the game. All artwork is drawn by the game's own code
@@ -143,7 +178,11 @@ What is in the package (assets and licences)
   - PCK-CONTENTS.txt lists every file inside RBSB-Tower.pck.
   - Scripts (plain text, readable before running, none needs sudo, none uses the network):
     find-my-saves.sh, backup-my-saves.sh, copy-saves-to-test-profile.sh (with save-locations.sh,
-    which they share), play-test-profile.sh, install-desktop-entry.sh, bench-this-pc.sh.
+    which they share), play-test-profile.sh, install-desktop-entry.sh, bench-this-pc.sh,
+    b1-bench.sh.
+  - PRIVATE package only: people_atlas/ (MakeHuman preview people) and founder_atlas/ (Shano's
+    likeness), each with its own CREDITS.txt and SHA256SUMS, and a PRIVATE-README.txt. Not for
+    sharing or uploading. Without them the game draws Classic figures.
 
 Exact revision
   Package built from commit @COMMIT@; game code @GAMECOMMIT@. Engine Godot @ENGINE@.

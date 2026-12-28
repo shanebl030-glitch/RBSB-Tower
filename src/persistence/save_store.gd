@@ -12,6 +12,8 @@
 ##      room, U4), the copy is slot_N.pre-9-K.rbsbsave (a 7 -> 9 step makes only this copy);
 ##      and when it is format 9 or older and the new save is format 10 (the founder or a name,
 ##      F1/N1), the copy is slot_N.pre-10-K.rbsbsave (any step up to 10 makes only this copy);
+##      and when it is format 10 or older and the new save is format 11 (someone mid-switch between
+##      lifts, B3.2), the copy is slot_N.pre-11-K.rbsbsave (any step up to 11 makes only this copy);
 ##   4. rename the temporary file over slot_N.rbsbsave.
 ## A failure at any step leaves the existing save untouched (step 4 is an atomic rename on Linux;
 ## the .bak copy is a second line of defence). Loading reports damaged saves and can fall back
@@ -77,6 +79,8 @@ const V7_TAG := "v7"
 const PRE9_TAG := "pre-9"
 ## F1/N1: the copy kept when a save older than format 10 is first replaced by format 10.
 const PRE10_TAG := "pre-10"
+## B3.2: the copy kept before a slot is first saved as format 11 (someone mid-switch between lifts).
+const PRE11_TAG := "pre-11"
 
 
 ## Kept copies of older-format saves made before this slot was first saved as format 8 (U3),
@@ -121,6 +125,15 @@ func pre10_copies(slot: int) -> PackedStringArray:
 
 func pre10_path(slot: int) -> String:
 	return pre_upgrade_path(slot, PRE10_TAG)
+
+
+## B3.2: copies kept before a slot was first saved as format 11, oldest first.
+func pre11_copies(slot: int) -> PackedStringArray:
+	return pre_upgrade_copies(slot, PRE11_TAG)
+
+
+func pre11_path(slot: int) -> String:
+	return pre_upgrade_path(slot, PRE11_TAG)
 
 
 ## Keeps a verified copy of the existing older-format save before it is replaced by format 8.
@@ -211,6 +224,8 @@ func save_slot(slot: int, state: TowerState, sim: TowerSim = null) -> WriteResul
 		var tag := ""
 		if existing_save != null and existing_save.ok:
 			if existing_save.schema_version < SaveCodec.SCHEMA_VERSION and check.schema_version >= SaveCodec.SCHEMA_VERSION:
+				tag = PRE11_TAG
+			elif existing_save.schema_version < SaveCodec.IDENTITY_VERSION and check.schema_version >= SaveCodec.IDENTITY_VERSION:
 				tag = PRE10_TAG
 			elif existing_save.schema_version < SaveCodec.ROOM_CROSSING_VERSION and check.schema_version >= SaveCodec.ROOM_CROSSING_VERSION:
 				tag = PRE9_TAG

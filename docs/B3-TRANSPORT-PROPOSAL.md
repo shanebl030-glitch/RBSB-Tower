@@ -271,12 +271,23 @@ re-plans. Either way it is never recorded as a completed ride. Tests cover both 
 
 **Saves: format 11** (approved). "lift_rechosen" lists the people who have switched and are on
 their way to the new lift:
-- it is written only while someone is mid-switch, so most saves stay in format 10 or older,
-  exactly as before;
+- a tower is saved as format 11 from its first switch at a landing on, for good, like formats 9
+  and 10. Until then, saves are written in the older formats exactly as before. (A first version
+  wrote 11 only while someone was mid-switch. Review of the save store showed that a slot would
+  then flip between 10 and 11 with the moment of saving, adding a new pre-upgrade copy at each
+  flip. The sticky rule gives one step up and one copy, which a test checks over an hour of
+  rush-time saves.)
+- the first format 11 save over an older file keeps a verified copy, slot_N.pre-11-K.rbsbsave,
+  which the previous build can open (the same rule as the v7, pre-9 and pre-10 copies);
 - older files load with nobody mid-switch, through a 10 → 11 migration;
-- files are validated: each entry must be in order, refer to a real person who is walking or on
-  the stairs, and have a lift leg ahead; the list is never empty in format 11;
+- files are validated: each entry must be in order and refer to a real person who is walking or
+  on the stairs, with a lift leg ahead;
 - an older file may not carry the key, and every edit is caught by the checksum.
+
+**A regression of the format bump, found and fixed before release.** The save store decided on
+the pre-10 copy by comparing with the newest format. When that became 11, a 9 → 10 step (the
+founder's first visit, or a first name) no longer kept its pre-10 copy. No test covered the pre-10
+copy; one does now (`test_b3_save_copies`), and it fails on the old comparison.
 
 The tests make all their own files and never read the owner's save.
 

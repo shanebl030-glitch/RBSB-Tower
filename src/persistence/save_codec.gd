@@ -50,8 +50,8 @@ const LOBBY_LAYER_VERSION := 8
 ## not met yet) and "names" ([person id, name], ascending). Written only once the founder has
 ## visited or someone has a name; otherwise the older formats are written as before.
 ## Format 11 (B3.2, PR #3) adds, to the simulation: "lift_rechosen" (ascending ids of people who
-## re-chose their route at a lift landing and are on the way to the new lift; never empty).
-## Written only while someone holds it; otherwise the older formats are written as before.
+## re-chose their route at a lift landing and are on the way to the new lift; may be empty).
+## Written from the first such switch on, for good; before it, the older formats as before.
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -87,7 +87,7 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 			snap.erase("founder_id")
 			snap.erase("names")
 		if version < SCHEMA_VERSION:
-			snap.erase("lift_rechosen") # nobody mid-switch (version_for)
+			snap.erase("lift_rechosen") # nobody has switched yet (version_for), so it is empty
 		state_dict["sim"] = snap
 	var doc := {
 		"format": FORMAT_ID,
@@ -100,8 +100,8 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 	return JSON.stringify(doc, "\t", true)
 
 
-## The format a save of this tower is written in: 11 while someone is mid-switch between lifts
-## (B3.2), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
+## The format a save of this tower is written in: 11 once someone has switched lifts at a landing
+## (B3.2, kept for good), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
 	if sim != null and sim.has_lift_rechoices():
@@ -245,13 +245,12 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 				if rechosen != null:
 					return _fail(out, "The save file has an invalid structure for its format version.")
 				sim_data["lift_rechosen"] = []
-			elif typeof(rechosen) == TYPE_ARRAY and (rechosen as Array).is_empty():
-				# Format 11 is written only while someone is mid-switch.
-				return _fail(out, "The save file has an invalid structure for its format version.")
 		var restored: Variant = TowerSim.from_snapshot(state, sim_data)
 		if restored is String:
 			return _fail(out, "The save file's people and lifts are invalid: %s" % restored)
 		out.sim = restored
+		if version.value >= SCHEMA_VERSION:
+			out.sim.lift_rechoice_seen = true # format 11 is kept for good (B3.2)
 	out.ok = true
 	out.state = state
 	return out

@@ -19,9 +19,13 @@ released, and these entries describe work in progress.
   - with 2 shafts, queues are balanced (230 : 204 instead of 255 : 197), but waits barely change:
     two cars cannot carry that crowd (B3.3 zoning is the next lever);
   - no trips were given up. Details in docs/B3-TRANSPORT-PROPOSAL.md §7.
-- **Save format 11**, written only while someone is mid-switch; otherwise saves are written in
-  the older formats exactly as before. Older saves load unchanged, through a tested migration,
-  with validation and tamper checks.
+- **Save format 11**, written from the first time anyone switches lifts at a landing (for good,
+  like formats 9 and 10). Until then, saves are written in the older formats exactly as before.
+  The first format 11 save keeps a verified copy of the older file (`slot_N.pre-11-K`), which the
+  previous build can open. Older saves load unchanged, through a tested migration, with
+  validation and tamper checks.
+- **Fixed before release:** with the new format, a first save with the founder or a name stopped
+  keeping its `pre-10` copy. This is now tested.
 - **Fixed (older bug, found by B3.2's tests):** shortening a shaft could leave a rider who got on
   at a removed floor with an impossible ride, and with it a save that would not load. They now
   ride from the nearest end, or get off there and re-plan.

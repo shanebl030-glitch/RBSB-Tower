@@ -86,6 +86,10 @@ var founder_visits: bool = true
 var load_aware_lifts: bool = true
 ## Instrumentation (never saved): switches made at a landing since this simulation started.
 var lift_switches: int = 0
+## B3.2: someone in this tower has switched lifts at a landing, now or in a game it was loaded
+## from. From then on it is saved as format 11 for good, so a slot steps up once (one pre-11 copy)
+## instead of going back and forth with the moment of saving. Implied by the file's format.
+var lift_rechoice_seen: bool = false
 ## Counts accepted name changes (never saved): lets the game tell that a rename is unsaved.
 var identity_revision: int = 0
 
@@ -401,6 +405,7 @@ func _reconsider(p: Person) -> bool:
 	p.leg_index = 0
 	p.lift_rechosen = first_lift >= 0
 	lift_switches += 1
+	lift_rechoice_seen = true
 	_start_leg(p)
 	return true
 
@@ -1292,8 +1297,14 @@ func snapshot() -> Dictionary:
 		"founder_id": founder_id, "names": ns, "lift_rechosen": rechosen}
 
 
-## B3.2: true while someone is on the way to a lift they re-chose at a landing (format 11).
+## B3.2: true once this tower needs format 11: someone has switched lifts at a landing (now, or
+## in the game it was loaded from).
 func has_lift_rechoices() -> bool:
+	return lift_rechoice_seen or has_lift_rechoices_pending()
+
+
+## B3.2: true while someone is on the way to a lift they re-chose at a landing.
+func has_lift_rechoices_pending() -> bool:
 	for p: Person in people.values():
 		if p.lift_rechosen:
 			return true
