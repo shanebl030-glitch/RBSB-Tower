@@ -129,7 +129,10 @@ jobs:
           # build's commit into the pack) must be byte-identical to it.
           rm -rf /tmp/first-export && cp -a build /tmp/first-export
           tools/build.sh
-          cmp /tmp/first-export/linux/RBSB-Tower.pck build/linux/RBSB-Tower.pck
+          if ! cmp /tmp/first-export/linux/RBSB-Tower.pck build/linux/RBSB-Tower.pck; then
+            python3 tools/pck_diff.py --dump /tmp/first-export/linux/RBSB-Tower.pck build/linux/RBSB-Tower.pck || true
+            exit 1
+          fi
           cmp /tmp/first-export/linux/RBSB-Tower.x86_64 build/linux/RBSB-Tower.x86_64
           test ! -e data/build_info.json
           echo "Export reproducible: pack and executable identical (commit stamp included)"
