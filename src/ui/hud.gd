@@ -21,6 +21,8 @@ signal select_room_pressed(room_id: int)
 signal lift_resize_pressed(room_id: int, new_bottom: int, new_height: int)
 ## U4d: the stair-flight inspector's "Move this flight" button.
 signal move_flight_pressed(room_id: int)
+## B3.3: a floor toggle in the lift inspector: make shaft `room_id` stop at (`serve`) or pass `floor`.
+signal floor_service_pressed(room_id: int, floor: int, serve: bool)
 ## A time control was pressed (a SimClock.Speed value).
 signal speed_selected(speed: int)
 ## F2/N2: a new name typed for the person shown in the inspector ("" clears it).
@@ -95,6 +97,17 @@ var _lift_reasons: Label
 var _links: VBoxContainer
 ## Inspector lift buttons by action: "extend_up", "extend_down", "shorten_top", "shorten_bottom".
 var lift_buttons: Dictionary[String, Button] = {}
+## B3.3: the lift inspector's floor toggles (pressed = the lift stops there), by floor; the box
+## holding them with its heading, and the visible reasons for the toggles that are refused.
+var _floor_box: VBoxContainer
+var _floor_grid: GridContainer
+var _floor_reasons: Label
+var _floor_buttons: Dictionary[int, Button] = {}
+## The shaft (id, bottom, height) the toggles were made for, and the reachability checks cached
+## for one layout revision (each needs two route networks, so they are not redone every refresh).
+var _floor_key: Array = []
+var _floor_check_key: Array = []
+var _floor_checks: Dictionary[int, ActionResult] = {}
 var _tip: PanelContainer
 var _tip_label: Label
 var _coords: Label
@@ -474,6 +487,28 @@ func _build_info_panel(parent: Control) -> void:
 	_lift_reasons.add_theme_color_override("font_color", UiTheme.NEGATIVE.lightened(0.2))
 	_lift_reasons.visible = false
 	col.add_child(_lift_reasons)
+	_floor_box = VBoxContainer.new()
+	_floor_box.name = "LiftFloorService"
+	_floor_box.add_theme_constant_override("separation", 4)
+	_floor_box.visible = false
+	var floor_heading := UiTheme.label("Stops at (click to change):")
+	floor_heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	floor_heading.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
+	floor_heading.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	_floor_box.add_child(floor_heading)
+	_floor_grid = GridContainer.new()
+	_floor_grid.name = "LiftFloorButtons"
+	_floor_grid.columns = 8
+	_floor_grid.add_theme_constant_override("h_separation", 3)
+	_floor_grid.add_theme_constant_override("v_separation", 3)
+	_floor_box.add_child(_floor_grid)
+	_floor_reasons = UiTheme.label("")
+	_floor_reasons.name = "LiftFloorReasons"
+	_floor_reasons.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_floor_reasons.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
+	_floor_reasons.add_theme_color_override("font_color", UiTheme.NEGATIVE.lightened(0.2))
+	_floor_reasons.visible = false
+	_floor_box.add_child(_floor_reasons)
 	_info_move_flight = UiTheme.button("Move this flight")
 	_info_move_flight.name = "InfoMoveFlightButton"
 	_info_move_flight.focus_mode = Control.FOCUS_NONE
@@ -483,6 +518,8 @@ func _build_info_panel(parent: Control) -> void:
 			move_flight_pressed.emit(_move_flight_room))
 	col.add_child(_info_move_flight)
 	col.add_child(_info_demolish)
+	# B3.3: after Demolish, so the controls above keep their place in the column.
+	col.add_child(_floor_box)
 
 
 func _build_overlays() -> void:
@@ -804,6 +841,11 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 	var crossing := _crossing_lines(state, room)
 	if crossing != "":
 		body += "\n\n" + crossing
+	if t.is_lift() and not room.skip.is_empty():
+		var names: PackedStringArray = []
+		for f: int in room.skip:
+			names.append(Floors.label(f))
+		body += "\n\nPasses floor%s %s without stopping." % ["" if names.size() == 1 else "s", ", ".join(names)]
 	_set_info_text(t.display_name, body, true)
 	_set_links(_links_for(state, room))
 	_size_live_block(t)
@@ -814,9 +856,11 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 			else ("Demolish this room" if not t.is_transport() else ("Demolish these stairs" if t.is_stairs() else "Demolish this %s" % t.display_name.to_lower()))
 	if t.is_lift():
 		_show_lift_buttons(state, room)
+		_show_floor_service(state, room)
 	else:
 		_lift_row.visible = false
 		_lift_reasons.visible = false
+		_floor_box.visible = false
 	_move_flight_room = room.id if t.is_stairs() else -1
 	_info_move_flight.visible = t.is_stairs()
 	if t.is_stairs():
@@ -856,6 +900,70 @@ func _show_lift_buttons(state: TowerState, room: RoomInstance) -> void:
 		b.pressed.connect(func() -> void: lift_resize_pressed.emit(room_id, bottom, height))
 	_lift_reasons.text = "\n".join(reasons)
 	_lift_reasons.visible = not reasons.is_empty()
+
+
+## B3.3: one toggle per floor the shaft spans, lowest first (pressed = it stops there). A floor it
+## always stops at, or whose loss would cut off rooms people reach now, is disabled with the reason
+## as its hint; those reasons are also written out under the toggles. The toggles are made again
+## only when the shaft's span changes, so a click held across a live refresh lands.
+func _show_floor_service(state: TowerState, room: RoomInstance) -> void:
+	_floor_box.visible = true
+	var key := [room.id, room.floor_index, room.height]
+	if key != _floor_key:
+		_floor_key = key
+		for c: Node in _floor_grid.get_children():
+			_floor_grid.remove_child(c)
+			c.queue_free()
+		_floor_buttons.clear()
+		for f in range(room.floor_index, room.top_floor() + 1):
+			var b := UiTheme.button(Floors.label(f), "FloorChip")
+			b.name = "LiftFloor_%s" % Floors.label(f)
+			b.toggle_mode = true
+			b.focus_mode = Control.FOCUS_NONE
+			b.custom_minimum_size = Vector2(26, 26)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var room_id := room.id
+			var floor := f
+			b.pressed.connect(func() -> void:
+				floor_service_pressed.emit(room_id, floor, bool(b.get_meta("serve", false))))
+			_floor_grid.add_child(b)
+			_floor_buttons[f] = b
+	var check_key := [state.layout_revision, room.id]
+	if check_key != _floor_check_key:
+		_floor_check_key = check_key
+		_floor_checks.clear()
+	var reasons: Array[String] = []
+	for f: int in _floor_buttons:
+		var b := _floor_buttons[f]
+		var stops := room.stops_at(f)
+		b.set_pressed_no_signal(stops)
+		b.set_meta("serve", not stops)
+		if not stops:
+			b.disabled = false
+			HoverTip.set_hint(b, "Floor %s: the lift passes it. Click to stop there again (free)." % Floors.label(f))
+			continue
+		if not _floor_checks.has(f):
+			_floor_checks[f] = state.check_floor_service(room.id, f, false)
+		var check: ActionResult = _floor_checks[f]
+		b.disabled = not check.is_ok()
+		if check.is_ok():
+			HoverTip.set_hint(b, "Floor %s: the lift stops here. Click to pass it without stopping (free)." % Floors.label(f))
+		else:
+			HoverTip.set_hint(b, check.message)
+			if check.code == ActionResult.Code.CUTS_OFF:
+				reasons.append(check.message)
+	_floor_reasons.text = "\n".join(reasons)
+	_floor_reasons.visible = not reasons.is_empty()
+
+
+## B3.3: the lift inspector's floor toggles by floor (empty unless a shaft is shown).
+func floor_service_buttons() -> Dictionary[int, Button]:
+	return _floor_buttons if _floor_box.visible else ({} as Dictionary[int, Button])
+
+
+## B3.3: the visible reasons under the floor toggles ("" when none are shown).
+func floor_service_reason_text() -> String:
+	return _floor_reasons.text if _floor_box.visible and _floor_reasons.visible else ""
 
 
 ## The visible refusal reasons under the lift buttons ("" when none are shown).

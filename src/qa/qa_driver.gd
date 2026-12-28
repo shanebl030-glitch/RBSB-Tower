@@ -16,7 +16,8 @@
 ##   --qa-max-fps=<n>                benchmark: frame-rate cap during measurement (default 0 = none)
 ##   --qa=b32-rush | b32-movie        B3.2 load-aware lift choice on the 4-shaft rush tower (stills
 ##                                   at 08:20/08:50 and Finances at 10:00, or a 3x clip from 08:00 with
-##                                   --write-movie); --qa-dispatch=classic for the before-B3.2 choice
+##                                   --write-movie); --qa-dispatch=classic for the before-B3.2 choice;
+##                                   --qa-zoned for the B3.3 low/high zones
 ##   --qa=rl1-life | rl1-movie        RL1 room life (docs/ROOM-LIFE-INVESTIGATION.md): flats in the
 ##                                   evening, at bedtime, asleep, waking and by day, offices at work,
 ##                                   at close, normal and far zoom; the movie mode films 10x, 1x and 3x
@@ -50,6 +51,10 @@ var out_dir: String = ""
 var tag: String = ""
 ## B3.2 evidence: "classic" runs the fixed-estimate lift choice (as before B3.2) for comparison.
 var dispatch: String = "load-aware"
+## B3.3: --qa-zoned (b32-rush/b32-movie): split the shafts into a low and a high zone first.
+var zoned := false
+## B3.3: --qa-speed=1|3|10 (b32-movie): the game speed filmed (default 3).
+var movie_speed := SimClock.Speed.FAST
 ## zoom-compare: seconds of the day to measure at (-1: 08:00).
 var qa_at: int = -1
 ## --qa-overlay: the diagnostic overlay is shown for the whole run.
@@ -108,6 +113,10 @@ func _ready() -> void:
 				qa_at = clampi(hm[0].to_int(), 0, 23) * 3600 + clampi(hm[1].to_int(), 0, 59) * 60
 		elif a.begins_with("--qa-dispatch="):
 			dispatch = a.trim_prefix("--qa-dispatch=")
+		elif a == "--qa-zoned":
+			zoned = true
+		elif a.begins_with("--qa-speed="):
+			movie_speed = {"1": SimClock.Speed.NORMAL, "10": SimClock.Speed.FASTEST}.get(a.trim_prefix("--qa-speed="), SimClock.Speed.FAST)
 		elif a.begins_with("--qa-tag="):
 			tag = a.trim_prefix("--qa-tag=")
 		elif a.begins_with("--qa-office-floors="):
@@ -759,7 +768,8 @@ func _b1_pickup() -> void:
 ## the classic fixed estimate with --qa-dispatch=classic. Stills of the ground floor at 08:20 and
 ## 08:50 (the queues at the four shafts) and Finances at 10:00. b32-movie (run with --write-movie)
 ## films the ground floors at 3x from 08:00 for --qa-seconds (default 30). Writes b32-rush.json:
-## each shaft's queue at both stills and the 10:00 figures.
+## each shaft's queue at both stills and the 10:00 figures. B3.3: --qa-zoned splits the shafts
+## into a low and a high zone first (tools/b3_rush.gd zone()); file names gain "-zoned".
 func _b32_rush(movie: bool) -> void:
 	await _start_new_game()
 	var Rush := _b3_rush_script()
@@ -767,6 +777,8 @@ func _b32_rush(movie: bool) -> void:
 		return
 	var shafts: Array[int] = [8, 24, 40, 56]
 	var state: TowerState = Rush.build(GameRules.load_default(), shafts)
+	if zoned:
+		Rush.zone(state)
 	game._begin_play(state)
 	game.set_speed(SimClock.Speed.PAUSED)
 	game.sim.founder_visits = false
@@ -781,16 +793,18 @@ func _b32_rush(movie: bool) -> void:
 			var car: LiftCar = game.sim.cars[state.shaft_at(b, 0).id]
 			q["bay %d" % b] = car.waiting_count()
 		return q
-	var report := {"dispatch": dispatch, "people": game.sim.people.size()}
+	var report := {"dispatch": dispatch, "zoned": zoned, "people": game.sim.people.size()}
+	var label := dispatch + ("-zoned" if zoned else "")
 	var day := game.sim.day_start(1)
 	_frame_world(32, 3.0, 0.42)
 	_move(Vector2(5, 5)) # no hover tooltip over the view
 	if movie:
 		game.run_ticks(day + 8 * 3600 - game.sim.now())
 		await _frames(10)
-		game.set_speed(SimClock.Speed.FAST)
+		game.set_speed(movie_speed)
 		await _frames(int((seconds if seconds > 0.0 else 30.0) * 30))
 		game.set_speed(SimClock.Speed.PAUSED)
+		report["speed"] = SimClock.GAME_SECONDS_PER_REAL_SECOND[movie_speed] / 30
 		report["movie_end"] = game.sim.now() - day
 		report["queues_at_movie_end"] = queues.call()
 	else:
@@ -799,7 +813,17 @@ func _b32_rush(movie: bool) -> void:
 			await _frames(20)
 			report["queues_%02d%02d" % hm] = queues.call()
 			if out_dir != "":
-				await _shot("b32-rush-%s-%02d%02d" % [dispatch, hm[0], hm[1]])
+				await _shot("b32-rush-%s-%02d%02d" % [label, hm[0], hm[1]])
+		if zoned and out_dir != "":
+			# B3.3: the low-zone shaft's inspector, scrolled to its floor chips.
+			game.selected_room_id = state.shaft_at(shafts[0], 0).id
+			game._show_selected_info()
+			await _frames(5)
+			game.hud.info_scroll.ensure_control_visible(game.hud.find_child("LiftFloorService", true, false))
+			await _frames(5)
+			await _shot("b32-rush-%s-inspector-0850" % label)
+			game.selected_room_id = -1
+			game.set_tool(Hud.TOOL_SELECT)
 		game.run_ticks(day + 10 * 3600 - game.sim.now())
 		game.open_finances()
 		await _frames(10)
@@ -807,10 +831,10 @@ func _b32_rush(movie: bool) -> void:
 		report["at_1000"] = {"boardings": s["n"], "p50": s["p50"], "p95": s["p95"], "max": s["max"],
 			"long_share": s["long_share"], "switches": game.sim.lift_switches}
 		if out_dir != "":
-			await _shot("b32-rush-%s-finances-1000" % dispatch)
+			await _shot("b32-rush-%s-finances-1000" % label)
 		game.close_all_modals()
 	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
-	_write_json("%s-%s%s.json" % ["b32-movie" if movie else "b32-rush", dispatch, _suffix()], report)
+	_write_json("%s-%s%s.json" % ["b32-movie" if movie else "b32-rush", label, _suffix()], report)
 
 
 ## The b3-rush tower builder (tools/b3_rush.gd). It is a developer tool and is not exported, so

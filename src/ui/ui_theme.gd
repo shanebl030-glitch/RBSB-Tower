@@ -78,6 +78,20 @@ static func build() -> Theme:
 		sb.content_margin_top = 7
 		sb.content_margin_bottom = 7
 	t.set_stylebox("normal", "Button", normal)
+	# B3.3: compact toggles (the lift inspector's floor chips), so a tall shaft's floors fit.
+	t.set_type_variation("FloorChip", "Button")
+	for state_name: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		# A disabled chip is always a floor the lift stops at and cannot pass (an end, the ground
+		# floor, or the last way to a room): drawn as a dimmed "stops here", never as "passed".
+		var src: StyleBoxFlat = {"normal": normal, "hover": hover, "pressed": pressed, "hover_pressed": pressed,
+			"disabled": _flat(Color(ACCENT, 0.12), 8, Color(ACCENT, 0.45), 1)}[state_name]
+		var chip := src.duplicate() as StyleBoxFlat
+		chip.content_margin_left = 2
+		chip.content_margin_right = 2
+		chip.content_margin_top = 3
+		chip.content_margin_bottom = 3
+		t.set_stylebox(state_name, "FloorChip", chip)
+	t.set_color("font_disabled_color", "FloorChip", Color(TEXT, 0.7))
 	t.set_stylebox("hover", "Button", hover)
 	t.set_stylebox("pressed", "Button", pressed)
 	t.set_stylebox("hover_pressed", "Button", pressed)

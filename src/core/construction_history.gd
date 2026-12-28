@@ -8,7 +8,7 @@
 class_name ConstructionHistory
 extends RefCounted
 
-enum Kind { BUILD, DEMOLISH, RESIZE, MOVE_STAIRS }
+enum Kind { BUILD, DEMOLISH, RESIZE, MOVE_STAIRS, ZONE }
 
 const MAX_ENTRIES := 200
 
@@ -16,7 +16,7 @@ class Entry:
 	var kind: Kind
 	var room: RoomInstance
 	var amount: int
-	## RESIZE and MOVE_STAIRS: the structure before the change, and the exact ledger parts it
+	## RESIZE, MOVE_STAIRS and ZONE: the structure before the change, and the exact ledger parts it
 	## booked (a move books its fee as `spent`).
 	var before: RoomInstance = null
 	var spent: int = 0
@@ -99,6 +99,17 @@ func resize(state: TowerState, room_id: int, new_bottom: int, new_height: int) -
 	return result
 
 
+## B3.3: makes a lift shaft stop at (`serve`) or pass a floor, through the history. Free; undo
+## restores the shaft's floors exactly (re-checked, so an undo never cuts rooms off).
+func set_floor_service(state: TowerState, room_id: int, floor: int, serve: bool) -> ActionResult:
+	var result := state.set_floor_service(room_id, floor, serve)
+	if result.is_ok():
+		var e := Entry.new(Kind.ZONE, result.room.copy(), 0)
+		e.before = result.previous.copy()
+		_push(e)
+	return result
+
+
 ## Moves a stair flight through the history (U4d). Refused while anyone is on it.
 func move_stairs(state: TowerState, room_id: int, new_bay: int) -> ActionResult:
 	var busy := _flight_busy(room_id)
@@ -139,6 +150,8 @@ func undo(state: TowerState) -> ActionResult:
 			if busy != null:
 				return busy
 			result = state.apply_stairs_move(entry.room, entry.before, -entry.spent)
+		Kind.ZONE:
+			result = state.apply_floor_service(entry.room, entry.before)
 		_:
 			result = state.apply_resize(entry.room, entry.before, -entry.spent, -entry.refunded, entry.pairs)
 	if result.is_ok():
@@ -171,6 +184,8 @@ func redo(state: TowerState) -> ActionResult:
 			if busy != null:
 				return busy
 			result = state.apply_stairs_move(entry.before, entry.room, entry.spent)
+		Kind.ZONE:
+			result = state.apply_floor_service(entry.before, entry.room)
 		_:
 			result = state.apply_resize(entry.before, entry.room, entry.spent, entry.refunded)
 	if result.is_ok():

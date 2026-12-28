@@ -274,7 +274,11 @@ func _start_leg(p: Person) -> void:
 			_active[p.id] = true
 		TransportNetwork.LegKind.LIFT:
 			var car: LiftCar = cars.get(leg.link_id)
-			if car == null or not car.serves(leg.floor) or not car.serves(leg.to_floor):
+			var shaft := state.get_room(leg.link_id)
+			# B3.3: never queue at, or for, a floor the shaft passes (defence in depth: sync
+			# already cuts such routes short).
+			if car == null or not car.serves(leg.floor) or not car.serves(leg.to_floor) \
+					or shaft == null or not shaft.stops_at(leg.floor) or not shaft.stops_at(leg.to_floor):
 				_replan(p)
 				return
 			if p.lift_rechosen:
@@ -770,6 +774,7 @@ func sync() -> void:
 	_layout_seen = state.layout_revision
 	network = TransportNetwork.new(state)
 	_sync_cars()
+	_apply_zones()
 	_sync_population()
 	_sync_tenancy()
 	# U4: people at home or at work stand at their room's arrival point, which moves when a
@@ -789,7 +794,11 @@ func sync() -> void:
 		if p == null:
 			continue
 		if p.state == Person.State.ON_STAIRS and state.get_room(p.current_leg().link_id) != null:
-			continue # finish the flight; it still exists
+			# Finish the flight; it still exists. If the rest of the route no longer fits (B3.3:
+			# it boards a lift at a floor the shaft now passes), re-plan at the top.
+			if p.leg_index + 1 < p.legs.size() and SimRestore.route_problem(self, p) != "":
+				p.legs.resize(p.leg_index + 1)
+			continue
 		if p.state == Person.State.ON_STAIRS:
 			var leg := p.current_leg()
 			p.floor = leg.floor
@@ -806,6 +815,45 @@ func sync() -> void:
 		if SimRestore.route_problem(self, p) != "":
 			p.legs.resize(p.leg_index + 1)
 	_visitor_day = -1 # replanned next tick (cafés may have changed)
+
+
+## B3.3: after a zone change nobody may wait for a car at a floor its shaft passes, or ride
+## towards one. People queued there re-plan (sync re-plans everyone waiting). Riders bound for a
+## skipped floor get off at the next floor the shaft stops at beyond it, in their direction of
+## travel (there always is one: the shaft's end is always served), and re-plan from there; the
+## ride they boarded for is no longer timed as completed. Unzoned shafts are untouched.
+func _apply_zones() -> void:
+	for lid: int in _car_order:
+		var r := state.get_room(lid)
+		if r == null or r.skip.is_empty():
+			continue
+		var car: LiftCar = cars[lid]
+		var changed := false
+		for pid: int in car.passengers:
+			var p: Person = people[pid]
+			var leg := p.current_leg()
+			if r.stops_at(leg.to_floor):
+				continue
+			var d := signi(leg.to_floor - leg.floor)
+			if d == 0:
+				d = car.dir if car.dir != 0 else 1
+			var to := leg.to_floor + d
+			while not r.stops_at(to) and r.spans_floor(to):
+				to += d
+			if not r.stops_at(to):
+				# Not possible while the ends are served; kept safe: the nearest end.
+				to = r.top_floor() if d > 0 else r.floor_index
+			p.legs[p.leg_index] = TransportNetwork.Leg.new(leg.kind, leg.floor, to, leg.x, leg.link_id)
+			p.legs.resize(p.leg_index + 1)
+			p.boarded_at = -1
+			changed = true
+		for wf: int in car.waiting.keys():
+			if not r.stops_at(wf):
+				car.waiting.erase(wf)
+				changed = true
+		if changed:
+			car.rebuild_cache(people)
+			car.recommit_exits(people)
 
 
 func _sync_cars() -> void:
@@ -1369,12 +1417,16 @@ func verify() -> PackedStringArray:
 			var p: Person = people.get(pid)
 			if p == null or p.state != Person.State.RIDING:
 				out.append("Car %d carries person %d who is not riding." % [lid, pid])
+			elif not r.stops_at(p.current_leg().to_floor):
+				out.append("Person %d rides car %d to floor %d, which it passes." % [pid, lid, p.current_leg().to_floor])
 		for f: int in car.waiting:
 			for pid: int in car.waiting[f]:
 				placed[pid] = placed.get(pid, 0) + 1
 				var p: Person = people.get(pid)
 				if p == null or p.state != Person.State.WAITING or p.floor != f:
 					out.append("Person %d queued at car %d floor %d is not waiting there." % [pid, lid, f])
+				if not r.stops_at(f):
+					out.append("Person %d is queued at car %d on floor %d, which it passes." % [pid, lid, f])
 	var household: Dictionary[int, int] = {}
 	for p: Person in people.values():
 		if p.is_tenant():

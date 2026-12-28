@@ -259,6 +259,8 @@ func _connect_hud() -> void:
 	hud.lift_resize_pressed.connect(func(room_id: int, new_bottom: int, new_height: int) -> void:
 		resize_lift(room_id, new_bottom, new_height))
 	hud.move_flight_pressed.connect(begin_flight_move)
+	hud.floor_service_pressed.connect(func(room_id: int, floor: int, serve: bool) -> void:
+		set_floor_service(room_id, floor, serve))
 	hud.speed_selected.connect(func(s: int) -> void: set_speed(s as SimClock.Speed))
 
 
@@ -561,6 +563,14 @@ func demolish_room(room_id: int) -> ActionResult:
 ## Extends or shortens a lift shaft to span `new_bottom` over `new_height` storeys (undoable).
 func resize_lift(room_id: int, new_bottom: int, new_height: int) -> ActionResult:
 	var result := history.resize(state, room_id, new_bottom, new_height)
+	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
+	_refresh_hud() # after the history entry exists, so Undo/Redo show it (and the inspector)
+	return result
+
+
+## B3.3: makes lift shaft `room_id` stop at (`serve`) or pass `floor`, as one undoable step. Free.
+func set_floor_service(room_id: int, floor: int, serve: bool) -> ActionResult:
+	var result := history.set_floor_service(state, room_id, floor, serve)
 	hud.toast(result.message, ToastStack.Kind.SUCCESS if result.is_ok() else ToastStack.Kind.ERROR)
 	_refresh_hud() # after the history entry exists, so Undo/Redo show it (and the inspector)
 	return result

@@ -13,6 +13,8 @@ var joins: int = 0
 var layout: RoomArt.LobbyLayout = null
 ## U4b: the re-laid furniture of a room crossed by lift shafts, or null for the classic drawing.
 var room_layout: RoomLayout = null
+## B3.3: a lift shaft's skipped floors (drawn as passed landings).
+var skip: PackedInt32Array = PackedInt32Array()
 ## P3.2: the lighting this room is drawn with (null until the first refresh).
 var light: RoomLighting.LightState = null
 var _anim: RoomAnimLayer
@@ -38,7 +40,7 @@ func _draw() -> void:
 	# The static interior is recorded once into a single mesh: one draw call per room.
 	if _mesh == null:
 		var rec := ArtMesh.new()
-		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed), joins, layout, room_layout, floor_index)
+		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed), joins, layout, room_layout, floor_index, skip)
 		_mesh = rec.build()
 	draw_mesh(_mesh, null)
 

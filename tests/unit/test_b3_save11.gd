@@ -53,7 +53,7 @@ func test_no_one_holding_it_keeps_the_older_formats() -> void:
 	var sim := _tower()
 	sim.run(3600)
 	var doc: Dictionary = JSON.parse_string(SaveCodec.encode(state, 1, sim))
-	check(int(doc["schema_version"]) < SaveCodec.SCHEMA_VERSION, "older format %d" % int(doc["schema_version"]))
+	check(int(doc["schema_version"]) < SaveCodec.LIFT_CHOICE_VERSION, "older format %d" % int(doc["schema_version"]))
 	check(not (doc["state"]["sim"] as Dictionary).has("lift_rechosen"), "no new key")
 
 
@@ -65,8 +65,8 @@ func test_a_switch_in_progress_is_saved_in_format_11_and_restored_exactly() -> v
 		return
 	var text := SaveCodec.encode(state, 1, sim)
 	var doc: Dictionary = JSON.parse_string(text)
-	check_eq(int(doc["schema_version"]), SaveCodec.SCHEMA_VERSION, "format 11")
-	check_eq(SaveCodec.SCHEMA_VERSION, 11, "format 11 is B3.2's")
+	check_eq(int(doc["schema_version"]), SaveCodec.LIFT_CHOICE_VERSION, "format 11")
+	check_eq(SaveCodec.LIFT_CHOICE_VERSION, 11, "format 11 is B3.2's")
 	check(((doc["state"]["sim"] as Dictionary)["lift_rechosen"] as Array).has(float(p.id)), "lists them")
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok and res.sim != null, "loads: %s" % res.error)
@@ -179,12 +179,12 @@ func test_format_11_sticks_once_anyone_has_switched() -> void:
 	check(not sim.has_lift_rechoices_pending(), "a moment with nobody mid-switch")
 	var text := SaveCodec.encode(state, 1, sim)
 	var doc: Dictionary = JSON.parse_string(text)
-	check_eq(int(doc["schema_version"]), SaveCodec.SCHEMA_VERSION, "still format 11")
+	check_eq(int(doc["schema_version"]), SaveCodec.LIFT_CHOICE_VERSION, "still format 11")
 	check_eq((doc["state"]["sim"] as Dictionary)["lift_rechosen"], [], "with nobody listed")
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok and res.sim != null, "loads: %s" % res.error)
 	if res.sim == null:
 		return
-	check_eq(int(JSON.parse_string(SaveCodec.encode(res.state, 1, res.sim))["schema_version"]), SaveCodec.SCHEMA_VERSION,
+	check_eq(int(JSON.parse_string(SaveCodec.encode(res.state, 1, res.sim))["schema_version"]), SaveCodec.LIFT_CHOICE_VERSION,
 			"and saves again as format 11")
 	check_eq(JSON.stringify(res.sim.snapshot()), JSON.stringify(sim.snapshot()), "restores exactly")

@@ -32,12 +32,19 @@ const PANEL_SEAM := Color(0, 0, 0, 0.35)
 const PANEL_HIGHLIGHT := Color(1, 1, 1, 0.05)
 ## The floor numbers: a quiet mid grey, opaque (overlapping strokes must not darken).
 const NUMBER := Color("858b93")
+## B3.3: a passed landing's number, and its striped band.
+const NUMBER_PASSED := Color("4a4e54")
+const PASSED_STRIPE := Color("c9a227")
+const PASSED_DARK := Color("2a2b2e")
 const NUMBER_H := 40.0
 
 
 ## Draws the static shaft. `bottom_floor` is the floor index of its lowest landing (for the
 ## numbers). Returns how many landing numbers were drawn.
-static func draw_lift(ci: Object, s: Vector2, rng: RandomNumberGenerator, bottom_floor: int = 0) -> int:
+## `skipped` (B3.3): the floors the shaft passes without stopping; their landings get no call
+## buttons, a dimmed number and a striped "passes" band (skip_mark_rect).
+static func draw_lift(ci: Object, s: Vector2, rng: RandomNumberGenerator, bottom_floor: int = 0,
+		skipped: PackedInt32Array = PackedInt32Array()) -> int:
 	var storeys := maxi(roundi(s.y / H), 1)
 	var labels := landing_labels(bottom_floor, storeys)
 	# Shaft interior: dark steel panels, a seam down the middle and across each storey.
@@ -71,7 +78,8 @@ static func draw_lift(ci: Object, s: Vector2, rng: RandomNumberGenerator, bottom
 	var drawn := 0
 	for k in storeys:
 		var box := floor_number_rect(s, k)
-		ShaftGlyphs.draw_text(ci, labels[k], box, NUMBER)
+		var passed := skipped.has(bottom_floor + storeys - 1 - k)
+		ShaftGlyphs.draw_text(ci, labels[k], box, NUMBER_PASSED if passed else NUMBER)
 		drawn += 1
 	# Machine at the head of the shaft: sheave and motor block in the top storey's ceiling.
 	var sheave := Vector2(s.x * 0.5, CEIL + 8)
@@ -83,7 +91,10 @@ static func draw_lift(ci: Object, s: Vector2, rng: RandomNumberGenerator, bottom
 	# Landings: slab, ceiling band and the call buttons. (The car, ropes and counterweight are
 	# drawn on top by SimLayer, at the simulated position.)
 	for k in storeys:
-		_landing(ci, s, k, rng)
+		var passed := skipped.has(bottom_floor + storeys - 1 - k)
+		_landing(ci, s, k, rng, not passed)
+		if passed:
+			_passed_band(ci, skip_mark_rect(s, k))
 	# Shaft walls left and right.
 	ci.draw_rect(Rect2(0, 0, 3, s.y), FRAME)
 	ci.draw_rect(Rect2(s.x - 3, 0, 3, s.y), FRAME)
@@ -136,7 +147,7 @@ static func _car_rect(s: Vector2, k: float) -> Rect2:
 	return Rect2(s.x * 0.5 - w * 0.5, floor_y - 66.0, w, 66.0)
 
 
-static func _landing(ci: Object, s: Vector2, k: int, _rng: RandomNumberGenerator) -> void:
+static func _landing(ci: Object, s: Vector2, k: int, _rng: RandomNumberGenerator, served: bool = true) -> void:
 	var y0 := k * H
 	var floor_y := y0 + H - SLAB
 	# Floor slab and lit edge (the landing in front of the doors).
@@ -144,6 +155,8 @@ static func _landing(ci: Object, s: Vector2, k: int, _rng: RandomNumberGenerator
 	ci.draw_line(Vector2(0, floor_y + 0.5), Vector2(s.x, floor_y + 0.5), SLAB_EDGE, 1.0)
 	# Ceiling band.
 	Paint.vgrad(ci, Rect2(0, y0, s.x, CEIL), Color("2d3138"), Color("383d45"))
+	if not served:
+		return # B3.3: a floor the lift passes has no call buttons
 	# Call buttons beside the car, clear of it.
 	var panel := call_panel_rect(s, k)
 	Paint.box(ci, panel, Color("8e979f"), 1)
@@ -155,6 +168,28 @@ static func _landing(ci: Object, s: Vector2, k: int, _rng: RandomNumberGenerator
 ## the car (as in the approved concept).
 static func car_indicator_rect(car: Rect2) -> Rect2:
 	return Rect2(car.get_center().x - 13.0, car.position.y - 15.0, 26.0, 9.0)
+
+
+## B3.3: the striped band across a landing the lift passes without stopping (storey k from the
+## top), just above its slab and between the shaft walls.
+static func skip_mark_rect(s: Vector2, k: int) -> Rect2:
+	var floor_y := k * H + H - SLAB
+	return Rect2(4.0, floor_y - 10.0, s.x - 8.0, 9.0)
+
+
+static func _passed_band(ci: Object, r: Rect2) -> void:
+	ci.draw_rect(r, PASSED_DARK)
+	var x := r.position.x - r.size.y
+	while x < r.end.x:
+		var a := Vector2(maxf(x, r.position.x), r.end.y)
+		var b := Vector2(minf(x + r.size.y, r.end.x), r.position.y)
+		var a2 := Vector2(maxf(x + 4.0, r.position.x), r.end.y)
+		var b2 := Vector2(minf(x + 4.0 + r.size.y, r.end.x), r.position.y)
+		if a.x < a2.x and b.x < b2.x:
+			Paint.colored_polygon(ci, PackedVector2Array([a, a2, b2, b]), PASSED_STRIPE)
+		x += 8.0
+	ci.draw_rect(r, Color(0, 0, 0, 0.5), false, 1.0)
+
 
 
 ## Call buttons beside the car at storey k (up lamp on top, down lamp below).

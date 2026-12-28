@@ -1,7 +1,8 @@
-## Pre-upgrade copies for formats 10 and 11 (decision 8139694408: format 11 "with backup"). The first
+## Pre-upgrade copies for formats 10, 11 and 12 (decision 8139694408: format 11 "with backup"). The first
 ## time a slot is about to be overwritten by a format 10 save (the founder or a name, F1/N1), the old
 ## file is kept, verified, as slot_N.pre-10-K.rbsbsave; by a format 11 save (someone mid-switch
-## between lifts, B3.2), as slot_N.pre-11-K.rbsbsave: the newest step's copy only, which the build
+## between lifts, B3.2), as slot_N.pre-11-K.rbsbsave; by a format 12 save (a shaft zone, B3.3), as
+## slot_N.pre-12-K.rbsbsave: the newest step's copy only, which the build
 ## before it can open. Failures change nothing. Every file here is made by the test.
 ## Created By Shane BlackbuRn
 extends TestCase
@@ -95,7 +96,7 @@ func test_the_first_format_11_save_keeps_a_verified_pre_11_copy() -> void:
 	_until_mid_switch(sim)
 	var w := store.save_slot(1, sim.state, sim)
 	check(w.ok, "format 11 save: %s" % w.error)
-	check_eq(_version(store.slot_path(1)), SaveCodec.SCHEMA_VERSION, "format 11")
+	check_eq(_version(store.slot_path(1)), SaveCodec.LIFT_CHOICE_VERSION, "format 11")
 	var copy := store.pre11_path(1)
 	check(copy.ends_with("slot_1.pre-11-1.rbsbsave"), "numbered pre-11 copy: %s" % copy)
 	check_eq(_bytes(copy), old, "byte for byte the format 10 save")
@@ -105,7 +106,7 @@ func test_the_first_format_11_save_keeps_a_verified_pre_11_copy() -> void:
 	for i in 12: # an hour of the rush, saving every five minutes, mid-switch or not
 		sim.run(300)
 		check(store.save_slot(1, sim.state, sim).ok, "save %d" % i)
-		check_eq(_version(store.slot_path(1)), SaveCodec.SCHEMA_VERSION, "save %d stays format 11" % i)
+		check_eq(_version(store.slot_path(1)), SaveCodec.LIFT_CHOICE_VERSION, "save %d stays format 11" % i)
 	check_eq(store.pre11_copies(1).size(), 1, "still one pre-11 copy: copies cannot pile up")
 
 
@@ -132,3 +133,26 @@ func test_a_failed_pre_11_copy_leaves_the_slot_untouched() -> void:
 	check_eq(_bytes(store.slot_path(1)), old, "slot untouched")
 	check_eq(store.pre11_copies(1).size(), 0, "no partial copy")
 	check(not FileAccess.file_exists(store.temp_path(1)), "no temporary file")
+
+
+func test_the_first_format_12_save_keeps_a_verified_pre_12_copy() -> void:
+	var sim := _sim()
+	_until_mid_switch(sim)
+	check(store.save_slot(1, sim.state, sim).ok, "format 11 save")
+	check_eq(_version(store.slot_path(1)), SaveCodec.LIFT_CHOICE_VERSION, "format 11")
+	var old := _bytes(store.slot_path(1))
+	var a := sim.state.shaft_at(9, 0)
+	check(sim.state.set_floor_service(a.id, 7, false).is_ok(), "A skips floor 7")
+	var w := store.save_slot(1, sim.state, sim)
+	check(w.ok, "format 12 save: %s" % w.error)
+	check_eq(_version(store.slot_path(1)), SaveCodec.SCHEMA_VERSION, "format 12")
+	var copy := store.pre12_path(1)
+	check(copy.ends_with("slot_1.pre-12-1.rbsbsave"), "numbered pre-12 copy: %s" % copy)
+	check_eq(_bytes(copy), old, "byte for byte the format 11 save")
+	check(SaveCodec.decode(FileAccess.get_file_as_string(copy), rules).ok, "and it still loads")
+	check_eq(store.pre11_copies(1).size(), 0, "an 11 -> 12 step makes only the pre-12 copy")
+	check(sim.state.set_floor_service(a.id, 7, true).is_ok(), "serve 7 again")
+	for i in 3:
+		check(store.save_slot(1, sim.state, sim).ok, "save %d" % i)
+		check_eq(_version(store.slot_path(1)), SaveCodec.SCHEMA_VERSION, "save %d stays format 12" % i)
+	check_eq(store.pre12_copies(1).size(), 1, "still one pre-12 copy")

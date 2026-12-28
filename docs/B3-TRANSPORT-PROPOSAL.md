@@ -330,3 +330,99 @@ benchmark procedure records it on the owner's laptop.
 **Not changed:** car speed, the 15 s dwell (B3.4 is deferred), capacity and queue drawing. The
 founder follows the same choice rule as everyone else, and his waits stay out of the figures, as
 in B3.1.
+
+
+## 8. B3.3 as delivered (for review)
+
+Decision 8145681557: "implement player-controlled floor assignments with the agreed lobby service,
+reachability, active rider/queue handling and anti-stranding tests. Report before/after at both
+benchmark population sizes; keep B3.4 dwell deferred and all speed/capacity constraints."
+
+### What the player gets
+- The shaft inspector's **Stops at** row has one button per floor. Clicking a floor makes the
+  lift pass it (normal speed, no stop); clicking again restores the stop. It is free and undoable,
+  and it survives resizing (floors a resize removes drop out of the list).
+- **Lobby service:** the ground floor (where people enter and leave) and both ends of the shaft
+  always stop. Their buttons are locked, and the tooltip says why.
+- **Reachability:** passing a floor is refused if any room people can reach now would become
+  unreachable. The check runs on the real transport network, with the change applied, and the
+  inspector lists the rooms it would cut off. Undo and redo run the same check.
+- **Drawing:** passed floors keep their floor number, dimmed, and lose their call buttons. A
+  striped band marks them across the shaft. The inspector lists them ("Passes floor(s) ...").
+
+### Active riders and queues (anti-stranding)
+When zones change while people are moving:
+- **Riders** bound for a floor that is now passed get off at the next floor the car serves in
+  their direction of travel. Their trip is then re-planned from there (walk, stairs or another
+  lift).
+- **Queues** at a now-passed floor are cleared, and those people re-plan at once.
+- **People on the stairs** whose remaining route used the change re-plan when they step off.
+- The simulation's own checks now reject a car queue at a passed floor, and a ride to one, so a
+  save cannot hold either. Restore rejects a route that boards or alights at a passed floor (the
+  one exception is a rider who boarded before the change).
+
+The tests that prove it (tests/unit/test_b3_zoning.gd, 17 tests; test_b3_zoning_ui.gd, 7):
+- a car never opens at a passed floor;
+- queued people go another way;
+- riders are redirected and still reach their office;
+- stair-walkers re-plan;
+- zoning a full tower mid-rush (08:30) strands nobody: integrity is checked every 300 ticks, the
+  number of trips given up is unchanged, and nobody is still moving at 23:59;
+- determinism, and undo and redo (including demolish followed by undo).
+
+A mutation check confirmed the tests can fail: with the rider and queue handling disabled, the
+rider-redirect test and the mid-rush test both fail.
+
+### Save format 12 (a deviation from §3's "format 11")
+§3 proposed format 11 for zones. Format 11 had already shipped, in the private B3.2 beta, for
+lift switching. A zoned save written as format 11 would load in that beta with its zones silently
+dropped. B3.3 therefore uses **format 12**:
+- it is written from the first floor a player passes, and kept for good (like formats 9–11);
+- the first format 12 save keeps a verified copy of the older file, `slot_N.pre-12-K`;
+- a format 11 file that carries zones is refused as tampered;
+- older saves load unchanged, with every floor served;
+- the tests (tests/unit/test_b3_save12.gd) cover the round trip (identical after an hour of
+  play), the migration, tamper cases and the pre-12 copy. They only use copies.
+
+### Before/after (b3-rush, load-aware dispatch in every column; synthetic; not the owner's save)
+The "no zones" column is B3.2 as it stands on this branch: its saved tower is byte-identical to
+the shipped B3.2 build's (SHA-256 254a6121... and b8853351...), so B3.3 changes nothing until a
+floor is passed. Two zonings are measured, because the result depends on the player's split:
+- **Middle split:** the first half of the shafts serve G to the middle floor; the rest serve G,
+  then the middle floor + 1 to the top.
+- **Office-balanced split:** the split is at the floor that halves the office floors (7 of 1–14;
+  10 of 1–20). Flats sit above the offices.
+
+
+
+### What the measurements show
+- **With 4 shafts, a balanced split is a clear gain.** At 660 people, 19 in 20 waited under
+  24.6 min instead of 43.1; at 948 people, under 129.5 min instead of 169.1. The peak queues are
+  also lower.
+- **With 2 shafts, zoning does not help the waits that matter (reported plainly, as asked).**
+  The median halves, but the 95th percentile is flat at 660 people (189 → 185–188 min). At 948
+  people it is worse: 310 → 325 min balanced, and 350 min with the middle split. Two cars cannot
+  carry this crowd, so zoning only decides who waits. As with B3.2, the lever there is more shafts.
+- **A badly balanced split hurts.** The middle split puts most offices in the low zone. With 4
+  shafts at 660 people, it raised the 95th percentile (43 → 46 min) and every morning hour.
+- **The longest single wait rose** in both balanced 4-shaft runs (117 → 139 min and 244 → 279
+  min), and in the 2-shaft runs. Inferred, not yet verified: these are people bound for the upper
+  zone, which has fewer cars per floor once the split moves down. A player would see it in the
+  Finances' worst hour.
+- **More boardings** are trips that now change lifts at the zone boundary or at G. Each one is a
+  real ride.
+- **No trip was given up** in any run, and no integrity problem was found.
+
+### Cost
+Zoning makes each tick **cheaper**: 54–74% of the unzoned cost, because there are fewer stops to
+plan around. The unzoned cost is B3.2's live planning (§7), and B3.3 adds none to it: 64 and
+83 µs/tick, against 67 and 80 for the shipped B3.2 build on the same run (within noise). The
+~1,000-person tower costs 230 µs/tick with 4 shafts and no zones. At 10× speed that is about
+69 ms of each real second. All of this was measured in the cloud container. Owner-hardware
+figures are still outstanding, from the beta benchmark reports.
+
+### Not changed
+Car speed, capacity (16), door and transfer timings and the 15 s dwell are unchanged (B3.4 stays
+deferred). Queue drawing is unchanged, the founder follows the same rules, and tools/b3_rush.gd
+gained --top, --zoned and --split. Next: B3.4 (dwell) waits for its own decision. The next
+roadmap step after this review is early plot expansion (8138991701).

@@ -7,6 +7,37 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### B3.3: choose which floors each lift stops at (decision 8145681557)
+- **Shaft inspector, "Stops at":** one button per floor. Click a floor to have the lift pass it
+  without stopping (an express run at normal speed), and click again to stop there again. It is
+  free and undoable (Ctrl+Z / Ctrl+Y). Passed floors are drawn on the shaft with a dim number, no
+  call buttons and a striped band, and the inspector lists them.
+- **Nobody can be stranded:**
+  - the ground floor and both ends of a shaft always stop (their buttons are locked);
+  - a floor cannot be passed if that would cut anyone off from a room they can reach now; the
+    inspector names the rooms;
+  - people already riding to a floor that is now passed get off at the next floor the lift
+    serves, in the direction they were going, and walk or ride on from there;
+  - people queuing at a now-passed floor go another way. Nobody is lost, and no trip is given up
+    in any test or benchmark.
+- **Rush-hour benchmark**, before/after, at 660 and 948 people (docs/B3-TRANSPORT-PROPOSAL.md
+  §8). Whether zoning helps depends on the split the player picks and on how many shafts there are:
+  - with 4 shafts and a split balanced by office floors, 19 in 20 waited under 25 min instead of
+    43 (660 people), and under 130 min instead of 169 (948 people);
+  - with 2 shafts it does not help: the 95th-percentile wait stays flat or gets worse (up to 13%
+    worse at 948 people), because two cars cannot carry the crowd whichever floors they serve;
+  - a badly balanced split (half of the floors, but most of the offices, in one zone) makes waits
+    worse;
+  - the longest single wait rose in both balanced 4-shaft runs (117 → 139 min, 244 → 279 min).
+- **Save format 12**, written from the first time a floor is passed, and kept from then on.
+  Until then saves are written exactly as before. The first format 12 save keeps a verified copy
+  of the older file (`slot_N.pre-12-K`), which the B3.2 beta can open. Older saves load
+  unchanged, with every floor served. This is format 12, not the 11 the proposal named, because
+  format 11 already shipped in the private B3.2 beta, and that build must refuse a zoned save
+  instead of misreading it.
+- **Not changed:** car speed, capacity, the 15 s dwell (B3.4 is still deferred) and queue drawing.
+  A tower with no zones behaves exactly as in B3.2: the benchmark's saved tower is byte-identical.
+
 ### B3.2: people choose the lift with the shorter wait (decision 8141511833)
 - **Route choice uses each lift's live estimated wait** instead of a fixed minute: queued people,
   free space, where the car is and its stops on the way. It applies when a trip is planned, and

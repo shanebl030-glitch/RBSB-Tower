@@ -189,6 +189,25 @@ func _refresh_lobbies() -> void:
 	_lit_tick = -1
 
 
+## B3.3: the world rectangle of every passed-landing mark drawn, by shaft id (only shafts that
+## pass a floor). The same rectangles TransportArt draws.
+func skipped_floor_marks() -> Dictionary:
+	var out := {}
+	for id: int in _visuals:
+		var v := _visuals[id]
+		if v.skip.is_empty():
+			continue
+		var r := state.get_room(id)
+		if r == null:
+			continue
+		var marks: Array[Rect2] = []
+		for f: int in v.skip:
+			var m := TransportArt.skip_mark_rect(v.size, r.top_floor() - f)
+			marks.append(Rect2(v.position + m.position, m.size))
+		out[id] = marks
+	return out
+
+
 func has_visual(room_id: int) -> bool:
 	return _visuals.has(room_id)
 
@@ -201,6 +220,7 @@ func _add_visual(r: RoomInstance, animate: bool) -> void:
 	var v := RoomVisual.new()
 	v.name = "Room%d" % r.id
 	(shafts_root if state.rules.get_type(r.type_id).is_lift() else rooms_root).add_child(v)
+	v.skip = r.skip.duplicate() # B3.3, before the first draw
 	v.setup(r.type_id, r.bay, r.floor_index, r.width, seed_for(r), r.height)
 	v.joins = _joins_for(r)
 	v.layout = _layout_for(r)

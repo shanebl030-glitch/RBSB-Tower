@@ -509,6 +509,11 @@ static func _check_chain(sim: TowerSim, p: Person) -> Variant:
 				if car == null or r == null or leg.to_floor == leg.floor or not car.serves(leg.floor) \
 						or not car.serves(leg.to_floor) or x != TransportNetwork.lift_x(r) or leg.x != x:
 					return "Person %d's route misuses a lift (leg %d)." % [p.id, i]
+				# B3.3: only floors the shaft stops at, except where a rider already got on (their
+				# floor may have been skipped since; they ride on to a floor it serves).
+				var riding_now := i == p.leg_index and p.state == Person.State.RIDING
+				if not r.stops_at(leg.to_floor) or (not riding_now and not r.stops_at(leg.floor)):
+					return "Person %d's route uses a lift at a floor it passes (leg %d)." % [p.id, i]
 		f = leg.to_floor
 		x = leg.x
 	return true
@@ -562,7 +567,8 @@ static func _car(sim: TowerSim, raw: Variant, lift_id: int, seen: Dictionary[int
 		if typeof(entry) != TYPE_ARRAY or (entry as Array).size() != 2 or typeof(entry[1]) != TYPE_ARRAY:
 			return "Lift car %d has an invalid queue." % lift_id
 		var wf := JsonInt.to_int(entry[0])
-		if not wf.ok or not car.serves(wf.value) or wf.value <= last_floor or (entry[1] as Array).is_empty():
+		if not wf.ok or not car.serves(wf.value) or wf.value <= last_floor or (entry[1] as Array).is_empty() \
+				or not sim.state.get_room(lift_id).stops_at(wf.value):
 			return "Lift car %d has a queue on a floor it does not serve." % lift_id
 		last_floor = wf.value
 		var q: Array = []

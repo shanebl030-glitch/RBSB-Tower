@@ -45,6 +45,10 @@ var revision: int = 0
 ## Bumped whenever a structure is added, removed or resized (not for money changes), so the
 ## people simulation knows when to rebuild its routes. Not saved.
 var layout_revision: int = 0
+## B3.3: true once any lift shaft has had a floor skipped in this tower (now or in the game it was
+## loaded from). The tower is then saved as format 12 for good (SaveCodec.version_for), so a slot
+## steps up once. Implied by a format 12 file.
+var zoning_used: bool = false
 
 var _rooms: Dictionary[int, RoomInstance] = {}
 var _cells: Dictionary[Vector2i, int] = {} # base layer: (bay, floor) -> room id (everything but lifts)
@@ -1139,6 +1143,9 @@ func resize(room_id: int, new_bottom: int, new_height: int) -> ActionResult:
 	var refund := rules.shorten_refund_for(room.type_id, _count_removed(room, new_bottom, new_top))
 	var before := room.copy()
 	var after := RoomInstance.new(room.id, room.type_id, room.bay, new_bottom, room.width, new_height)
+	# B3.3: skipped floors still inside the span stay skipped; a floor that becomes an end is
+	# served (and new floors are served).
+	after.skip = skip_within(after, room.skip)
 	_replace(before, after)
 	balance += refund - spend
 	total_spent += spend
@@ -1200,6 +1207,116 @@ func apply_resize(current: RoomInstance, target: RoomInstance, spent_delta: int,
 	_after_mutation(true)
 	var res := ActionResult.success("%s now spans floors %s–%s." % [t.display_name, Floors.label(target.floor_index),
 			Floors.label(target.top_floor())], delta, target.copy())
+	res.previous = current.copy()
+	return res
+
+
+# --- B3.3: shaft zoning (which floors a lift shaft stops at) ------------------------------------
+
+## The floors lift shaft `r` always stops at, ascending: its bottom and top floors, and the ground
+## floor when it spans it (people enter and leave the tower through the lobby there).
+func always_served(r: RoomInstance) -> Array[int]:
+	var out: Array[int] = [r.floor_index, r.top_floor()]
+	if r.spans_floor(0) and not out.has(0):
+		out.append(0)
+	out.sort()
+	if out.size() == 3 and out[1] == out[2]:
+		out.remove_at(2)
+	return out
+
+
+## `skip` reduced to the floors `r` may pass without stopping: inside its span and not always
+## served. Ascending, no repeats.
+func skip_within(r: RoomInstance, skip: PackedInt32Array) -> PackedInt32Array:
+	var keep := always_served(r)
+	var out := PackedInt32Array()
+	for f: int in skip:
+		if r.spans_floor(f) and not keep.has(f) and not out.has(f):
+			out.append(f)
+	out.sort()
+	return out
+
+
+## Whether shaft `room_id` may start (`serve`) or stop serving floor `floor`, without changing
+## anything. Skipping is refused for the floors a shaft always serves, and when it would cut off a
+## room people can reach now (the same check as moving a stair flight). Zoning is free.
+func check_floor_service(room_id: int, floor: int, serve: bool) -> ActionResult:
+	var room := get_room(room_id)
+	if room == null or not rules.get_type(room.type_id).is_lift():
+		return ActionResult.failure(ActionResult.Code.NOT_FOUND, "There is no lift shaft there.")
+	if not room.spans_floor(floor):
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "This shaft does not reach floor %s." % Floors.label(floor))
+	if serve:
+		if not room.skip.has(floor):
+			return ActionResult.failure(ActionResult.Code.INVALID_STATE, "The shaft already stops at floor %s." % Floors.label(floor))
+		return ActionResult.success("The shaft will stop at floor %s." % Floors.label(floor))
+	if room.skip.has(floor):
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "The shaft already passes floor %s." % Floors.label(floor))
+	if floor == 0:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE,
+				"A lift always stops at the ground floor: people enter and leave the tower there.")
+	if floor == room.floor_index:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "A lift always stops at its lowest floor.")
+	if floor == room.top_floor():
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "A lift always stops at its top floor.")
+	var target := _zoned(room, floor, serve)
+	var cut := cut_off_by(room, target)
+	if not cut.is_empty():
+		var res := ActionResult.failure(ActionResult.Code.CUTS_OFF,
+				"Passing floor %s would cut off %s that people can reach now." % [Floors.label(floor), _describe_list(cut)])
+		res.rooms = cut
+		return res
+	return ActionResult.success("The shaft will pass floor %s without stopping." % Floors.label(floor))
+
+
+func _zoned(room: RoomInstance, floor: int, serve: bool) -> RoomInstance:
+	var target := room.copy()
+	var skip := room.skip.duplicate()
+	if serve:
+		skip.remove_at(skip.find(floor))
+	else:
+		skip.append(floor)
+	target.skip = skip_within(target, skip)
+	return target
+
+
+## Makes shaft `room_id` stop at (`serve`) or pass `floor` (see check_floor_service). Costs nothing.
+## The result's `room` is the shaft after, `previous` before (for undo).
+func set_floor_service(room_id: int, floor: int, serve: bool) -> ActionResult:
+	var check := check_floor_service(room_id, floor, serve)
+	if not check.is_ok():
+		return check
+	var room := get_room(room_id)
+	var before := room.copy()
+	var after := _zoned(room, floor, serve)
+	_replace(before, after)
+	zoning_used = true
+	_after_mutation(false)
+	var res := ActionResult.success(check.message, 0, after.copy())
+	res.previous = before
+	return res
+
+
+## Undo/redo of a zone change: puts shaft `current` back to `target` (same shaft, other skipped
+## floors). Re-checked: refused if the tower changed so that it no longer matches, or if it would
+## now cut off rooms people can reach. Nothing changes on failure.
+func apply_floor_service(current: RoomInstance, target: RoomInstance) -> ActionResult:
+	var existing := get_room(current.id)
+	if existing == null or not existing.equals(current):
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot change the lift's floors: the shaft no longer matches.")
+	if target.id != current.id or target.bay != current.bay or target.floor_index != current.floor_index \
+			or target.height != current.height or skip_within(target, target.skip) != target.skip:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot change the lift's floors: the shaft changed.")
+	var cut := cut_off_by(existing, target)
+	if not cut.is_empty():
+		var refused := ActionResult.failure(ActionResult.Code.CUTS_OFF,
+				"Cannot change the lift's floors: it would cut off %s that people can reach now." % _describe_list(cut))
+		refused.rooms = cut
+		return refused
+	_replace(existing, target.copy())
+	zoning_used = true
+	_after_mutation(false)
+	var res := ActionResult.success("The lift's floors are changed back.", 0, target.copy())
 	res.previous = current.copy()
 	return res
 
@@ -1527,6 +1644,8 @@ func verify_integrity() -> PackedStringArray:
 			problems.append("Room id %d is not below next id." % r.id)
 		if r.bay < 0 or r.end_bay() > rules.plot_width or not rules.has_floor(r.floor_index) or not rules.has_floor(r.top_floor()):
 			problems.append("Room %d is out of bounds." % r.id)
+		if not r.skip.is_empty() and (not t.is_lift() or skip_within(r, r.skip) != r.skip):
+			problems.append("Room %d has invalid skipped floors." % r.id)
 	if base_count != _cells.size() or shaft_count != _shaft_cells.size():
 		problems.append("Cell count mismatch (overlap or stale cells).")
 	for c: Vector2i in _shaft_cells:

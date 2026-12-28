@@ -142,16 +142,20 @@ func _build(state: TowerState) -> void:
 			_link(hi, lo, STAIR_TICKS_PER_FLOOR)
 		elif t.is_lift():
 			_lift_speed[r.id] = t.seconds_per_floor
+			# B3.3: landings only where the shaft stops; a skipped floor has none (the car passes it).
 			var first := _stops.size()
+			var floors: Array[int] = []
 			for f in range(r.floor_index, r.top_floor() + 1):
-				_add_stop(Stop.new(f, lift_x(r), r.id, true))
-			for i in r.height:
-				for j in r.height:
+				if r.stops_at(f):
+					floors.append(f)
+					_add_stop(Stop.new(f, lift_x(r), r.id, true))
+			for i in floors.size():
+				for j in floors.size():
 					if i != j:
 						# B3.2: lift edges also carry the shaft and floors, so a live wait can replace
 						# the fixed estimate ([to, cost, link id, from floor, to floor]).
-						_edges[first + i].append([first + j, LIFT_WAIT_ESTIMATE + LIFT_DOOR_ESTIMATE + absi(i - j) * t.seconds_per_floor,
-								r.id, r.floor_index + i, r.floor_index + j])
+						_edges[first + i].append([first + j, LIFT_WAIT_ESTIMATE + LIFT_DOOR_ESTIMATE + absi(floors[i] - floors[j]) * t.seconds_per_floor,
+								r.id, floors[i], floors[j]])
 	# Entrances (U3 §12.15 R2): an uncovered lobby section keeps its centre exactly as before; a
 	# section whose centre a shaft covers uses the middle of its nearest free 2-bay run, and a
 	# fully covered one contributes no point. Room-id order, as always.
