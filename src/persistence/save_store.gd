@@ -43,6 +43,11 @@ class SlotInfo:
 	var saved_at_unix: int = 0
 	var balance: int = 0
 	var room_count: int = 0
+	## The game day and time, people, and how many of them have a name (owner report 8146982663):
+	## enough to tell two saves of similar towers apart.
+	var game_time: String = ""
+	var people: int = 0
+	var named: int = 0
 	var backup_valid: bool = false
 
 
@@ -307,6 +312,10 @@ func info(slot: int) -> SlotInfo:
 			s.balance = result.state.balance
 			s.room_count = result.state.room_count()
 			s.saved_at_unix = result.saved_at_unix
+			s.game_time = result.state.clock.label()
+			if result.sim != null:
+				s.people = result.sim.people.size()
+				s.named = result.sim.names.size()
 	if FileAccess.file_exists(backup_path(slot)):
 		s.backup_valid = load_slot(slot, true).ok
 	return s

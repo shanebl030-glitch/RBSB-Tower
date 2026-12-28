@@ -401,6 +401,14 @@ func _screenshots() -> void:
 	await _shot("07-save-dialog")
 	_layout_check("save-dialog")
 	game.close_all_modals()
+	# Owner report 8146982663: once saved, the top bar names the slot and the dialog marks it
+	# "This tower", with the game day, time and people on every filled slot.
+	_expect(game.save_to_slot(2), "saved to slot 2")
+	game.open_save_dialog()
+	await _frames(10)
+	await _shot("07b-save-dialog-this-tower")
+	_layout_check("save-dialog-this-tower")
+	game.close_all_modals()
 	game.open_pause_menu()
 	await _frames(10)
 	await _shot("08-pause-menu")

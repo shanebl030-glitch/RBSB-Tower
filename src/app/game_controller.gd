@@ -59,6 +59,9 @@ var selected_person_id: int = 0
 var _selected_person_name: String = ""
 ## sim.identity_revision when the game was last saved or loaded: a rename is an unsaved change.
 var saved_identity_revision: int = 0
+## The save slot the open tower was last saved to or loaded from (0 = never): shown in the top bar
+## and marked in the Save and Load dialogs (owner report 8146982663).
+var current_slot: int = 0
 var saved_revision: int = 0
 ## Game clock at the last save or load (time passing is progress that a save would keep).
 var saved_clock: int = 0
@@ -300,6 +303,8 @@ func _begin_play(p_state: TowerState, p_sim: TowerSim = null) -> void:
 	close_all_modals()
 	_main_menu = null
 	history.clear()
+	current_slot = 0 # a loaded tower gets its slot from load_from_slot, right after this
+	hud.set_slot(current_slot)
 	_bind_state(p_state, true, p_sim)
 	saved_revision = state.revision
 	saved_clock = state.clock.seconds
@@ -762,7 +767,7 @@ func _slot_infos() -> Array[SaveStore.SlotInfo]:
 func open_save_dialog() -> void:
 	if mode != Mode.PLAYING:
 		return
-	var d := Dialogs.SaveLoadDialog.new(true, _slot_infos(), store.absolute_dir())
+	var d := Dialogs.SaveLoadDialog.new(true, _slot_infos(), store.absolute_dir(), current_slot)
 	d.slot_chosen.connect(func(slot: int, _backup: bool) -> void:
 		if FileAccess.file_exists(store.slot_path(slot)):
 			var c := Dialogs.ConfirmDialog.new("Overwrite slot %d?" % slot,
@@ -781,6 +786,8 @@ func save_to_slot(slot: int, dialog: ModalDialog = null) -> bool:
 		saved_revision = state.revision
 		saved_clock = state.clock.seconds
 		saved_identity_revision = sim.identity_revision if sim != null else 0
+		current_slot = slot
+		hud.set_slot(current_slot)
 		if dialog != null:
 			dialog.close()
 		hud.toast("Game saved to slot %d." % slot, ToastStack.Kind.SUCCESS)
@@ -792,7 +799,7 @@ func save_to_slot(slot: int, dialog: ModalDialog = null) -> bool:
 
 func open_load_dialog() -> void:
 	_confirm_discard(func() -> void:
-		var d := Dialogs.SaveLoadDialog.new(false, _slot_infos(), store.absolute_dir())
+		var d := Dialogs.SaveLoadDialog.new(false, _slot_infos(), store.absolute_dir(), current_slot)
 		d.slot_chosen.connect(func(slot: int, use_backup: bool) -> void: load_from_slot(slot, use_backup))
 		d.open_in(modal_host))
 
@@ -806,6 +813,8 @@ func load_from_slot(slot: int, use_backup: bool = false) -> bool:
 		Dialogs.MessageDialog.new("Could not load the save", message).open_in(modal_host)
 		return false
 	_begin_play(result.state, result.sim)
+	current_slot = slot
+	hud.set_slot(current_slot)
 	set_speed(SimClock.Speed.PAUSED)
 	hud.toast("Loaded %s of slot %d. Paused: press Space or a speed button to carry on." % ["the backup" if use_backup else "the save", slot], ToastStack.Kind.SUCCESS)
 	return true

@@ -7,6 +7,26 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Owner report: names not found after reload (8146982663, 8147417833)
+- **Cause not yet established.** The report could not be reproduced on the beta build (4f3b2ce).
+  It was tried in the simulation, through the save store and through the full game UI, including
+  a restart. No save or load behaviour was changed. What is new helps find the cause and protects
+  against the likely ones:
+  - **the game shows which slot the open tower belongs to:** "Slot N" or "Not saved yet" in the
+    top bar, and "This tower" on that slot in the Save and Load dialogs. Every filled slot also
+    shows its game day and time, its people and how many are named, so two similar towers can be
+    told apart;
+  - **the build's commit** is shown on the main menu, in About and in the system report.
+    `tools/build.sh` stamps it at export; a run from source says "build not recorded";
+  - `find-my-saves.sh` / `--save-info` report **how many people are named** in each save (never
+    the names themselves).
+- **New regression tests** of the whole workflow, as requested: name a resident and two office
+  workers in the panel, Find, save, load (in game and after a restart), Find again; a named
+  resident who is out of the building (found, and shown as out); a tenant who moved out for good
+  (not found, before or after reloading); both people styles; the founder; and names through
+  formats 10 → 11 → 12 in one slot. With names dropped on load (a deliberate mutation), 6 of the
+  7 fail.
+
 ### B3.3: choose which floors each lift stops at (decision 8145681557)
 - **Shaft inspector, "Stops at":** one button per floor. Click a floor to have the lift pass it
   without stopping (an express run at normal speed), and click again to stop there again. It is

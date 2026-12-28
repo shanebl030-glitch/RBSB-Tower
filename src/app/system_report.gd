@@ -25,6 +25,7 @@ static func build() -> String:
 	lines.append("")
 	lines.append("[Game]")
 	lines.append("Version: %s" % ProjectSettings.get_setting("application/config/version", "unknown"))
+	lines.append("Build: %s" % BuildInfo.label())
 	lines.append("Engine: Godot %s" % Engine.get_version_info().get("string", "unknown"))
 	lines.append("Debug build: %s" % ("yes" if OS.is_debug_build() else "no"))
 	lines.append("")

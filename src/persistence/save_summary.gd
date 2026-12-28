@@ -19,12 +19,14 @@ static func describe(path: String, rules: GameRules) -> String:
 	if not res.ok:
 		return "%s: NOT READABLE - %s" % [name, res.error]
 	var people := res.sim.people.size() if res.sim != null else 0
+	var named := res.sim.names.size() if res.sim != null else 0
 	var when := "unknown time"
 	if res.saved_at_unix > 0:
 		var offset := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
 		when = Time.get_datetime_string_from_unix_time(res.saved_at_unix + offset, true).left(16)
-	return "%s: OK - %s, %s, %d rooms, %d people, format %d, saved %s" % [name, res.state.clock.label(),
-			Money.format(res.state.balance), res.state.room_count(), people, res.schema_version, when]
+	return "%s: OK - %s, %s, %d rooms, %d people%s, format %d, saved %s" % [name, res.state.clock.label(),
+			Money.format(res.state.balance), res.state.room_count(), people, " (%d named)" % named if named > 0 else "",
+			res.schema_version, when]
 
 
 ## SU2b-2 (SAFE-UPDATES-DESIGN §6.3): the updater's machine-readable verdict, from the same loader

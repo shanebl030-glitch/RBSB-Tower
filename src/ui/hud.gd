@@ -68,6 +68,8 @@ var _speed_group := ButtonGroup.new()
 var _balance_label: Label
 var _population_label: Label
 var _dirty_label: Label
+## Which save slot the open tower belongs to (owner report 8146982663): "Slot N" or "Not saved yet".
+var _slot_label: Label
 var _info_title: Label
 var _info_body: Label
 ## Live figures of the selected room (people, the lift's car), straight under the details and
@@ -269,8 +271,18 @@ func _build_top_bar(parent: Control) -> void:
 	var spacer := _ignore(Control.new())
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
+	var save_state := _ignore(VBoxContainer.new())
+	save_state.alignment = BoxContainer.ALIGNMENT_CENTER
+	save_state.add_theme_constant_override("separation", 0)
+	row.add_child(save_state)
+	_slot_label = UiTheme.label("", "DimLabel")
+	_slot_label.name = "SlotLabel"
+	_slot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	HoverTip.set_hint(_slot_label, "The save slot this tower was last saved to or loaded from")
+	save_state.add_child(_slot_label)
 	_dirty_label = UiTheme.label("", "DimLabel")
-	row.add_child(_dirty_label)
+	_dirty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	save_state.add_child(_dirty_label)
 	undo_button = _bar_button(row, "Undo", "Undo last construction or demolition (Ctrl+Z)", undo_pressed)
 	redo_button = _bar_button(row, "Redo", "Redo (Ctrl+Y or Ctrl+Shift+Z)", redo_pressed)
 	find_button = _bar_button(row, "Find", "Find Shano or anyone by name (Ctrl+F)", find_pressed)
@@ -578,6 +590,11 @@ func set_speed(sp: int) -> void:
 	for id: int in speed_buttons:
 		speed_buttons[id].set_pressed_no_signal(id == sp)
 	clock_label.add_theme_color_override("font_color", UiTheme.ACCENT if sp == SimClock.Speed.PAUSED else UiTheme.TEXT)
+
+
+## `slot`: the save slot the open tower belongs to, 0 when it has never been saved or loaded.
+func set_slot(slot: int) -> void:
+	_slot_label.text = "Slot %d" % slot if slot > 0 else "Not saved yet"
 
 
 func set_unsaved(unsaved: bool) -> void:

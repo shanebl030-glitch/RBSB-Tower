@@ -96,3 +96,34 @@ func test_check_save_gives_one_machine_line_from_the_real_loader() -> void:
 	check(SaveSummary.check_line(DIR.path_join("big.rbsbsave"), rules).begins_with("RBSB-CHECK-SAVE refused "), "an oversized file is refused without being read")
 	for l: String in [line, SaveSummary.check_line(bad, rules)]:
 		check(not l.contains("\n") and l.to_ascii_buffer().get_string_from_ascii() == l, "one plain ASCII line: %s" % l)
+
+
+## Owner report 8146982663: the read-only line says how many people in the save have a name, so
+## the owner can see which file holds the named tower without opening the game.
+func test_the_number_of_named_people_is_shown() -> void:
+	var rules := shipped_rules()
+	rules.starting_balance = 50_000_000
+	var state := TowerState.new(rules)
+	for b in [0, 6, 12, 20]:
+		check(state.build("lobby", b, 0).is_ok(), "lobby %d" % b)
+	check(state.build("stairs", 18, 0).is_ok(), "stairs")
+	check(state.build("cafe", 26, 0).is_ok(), "cafe")
+	check(state.build("office", 10, 1).is_ok(), "office")
+	check(state.build("apartment", 20, 1).is_ok(), "flat")
+	var sim := TowerSim.new(state)
+	sim.founder_visits = false
+	sim.stage_full_occupancy()
+	var plain := SaveSummary.describe(_write("slot_1.rbsbsave", SaveCodec.encode(state, 1766600000, sim)), rules)
+	check(plain.contains("%d people," % sim.people.size()) and not plain.contains("named"), "nobody named: nothing extra said: %s" % plain)
+	var ids: Array[int] = []
+	for p: Person in sim.people.values():
+		if p.is_tenant():
+			ids.append(p.id)
+	ids.sort()
+	if not check(ids.size() >= 2, "two tenants to name"):
+		return
+	check_eq(sim.set_person_name(ids[0], "Ross"), "", "named")
+	check_eq(sim.set_person_name(ids[1], "Sam"), "", "named")
+	var named := SaveSummary.describe(_write("slot_2.rbsbsave", SaveCodec.encode(state, 1766600000, sim)), rules)
+	check(named.contains("%d people (2 named)," % sim.people.size()), "says two are named: %s" % named)
+	check(not named.contains("Ross") and not named.contains("Sam"), "the names themselves are not printed: %s" % named)

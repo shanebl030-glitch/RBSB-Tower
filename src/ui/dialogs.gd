@@ -158,6 +158,9 @@ class MainMenu extends ModalDialog:
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var sub := UiTheme.label("Tower construction · v%s" % ProjectSettings.get_setting("application/config/version"), "DimLabel", HORIZONTAL_ALIGNMENT_CENTER)
 		content.add_child(sub)
+		var build := UiTheme.label(BuildInfo.label(), "DimLabel", HORIZONTAL_ALIGNMENT_CENTER)
+		build.name = "BuildLabel"
+		content.add_child(build)
 		content.add_child(HSeparator.new())
 		for spec: Array in [["New Game", new_game, "PrimaryButton"], ["Load Game", load_game, ""], ["Settings", settings, ""],
 				["Controls", controls, ""], ["About & Credits", about, ""], ["Quit", quit, ""]]:
@@ -203,9 +206,13 @@ class SaveLoadDialog extends ModalDialog:
 
 	var saving: bool
 
-	func _init(p_saving: bool, infos: Array[SaveStore.SlotInfo], folder: String) -> void:
+	## `current_slot`: the slot the open tower belongs to (0 = none), marked "This tower".
+	var current_slot: int = 0
+
+	func _init(p_saving: bool, infos: Array[SaveStore.SlotInfo], folder: String, p_current_slot: int = 0) -> void:
 		super()
 		saving = p_saving
+		current_slot = p_current_slot
 		name = "SaveDialog" if saving else "LoadDialog"
 		add_title("Save Game" if saving else "Load Game")
 		for info: SaveStore.SlotInfo in infos:
@@ -230,13 +237,19 @@ class SaveLoadDialog extends ModalDialog:
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		text.custom_minimum_size = Vector2(300, 0)
 		row.add_child(text)
-		text.add_child(UiTheme.label("Slot %d" % info.slot, "HeadingLabel"))
+		var heading := UiTheme.label("Slot %d" % info.slot, "HeadingLabel")
+		if info.slot == current_slot:
+			heading.text += " · This tower"
+			heading.add_theme_color_override("font_color", UiTheme.ACCENT)
+		text.add_child(heading)
 		var detail := ""
 		if not info.exists:
 			detail = "Empty"
 		elif info.valid:
 			var when := Time.get_datetime_string_from_unix_time(info.saved_at_unix + _tz_offset_seconds(), true) if info.saved_at_unix > 0 else "unknown time"
-			detail = "%d rooms · %s · saved %s" % [info.room_count, Money.format(info.balance), when]
+			var named := " (%d named)" % info.named if info.named > 0 else ""
+			detail = "%s · %d people%s · %d rooms · %s\nsaved %s" % [info.game_time, info.people, named,
+					info.room_count, Money.format(info.balance), when]
 		else:
 			detail = "Cannot be loaded: %s" % info.error
 			if info.backup_valid:
@@ -422,7 +435,7 @@ class AboutDialog extends ModalDialog:
 			grid.add_child(pc)
 		_text("Shane BlackbuRn is the human author of RBSB-Tower and decides what it is. Claude and James are AI assistants that helped build and review it under his direction. Naming Anthropic, OpenAI and the Godot Engine project here is an acknowledgement, not an endorsement by them.", "DimLabel")
 		_inner.add_child(HSeparator.new())
-		_text("Version %s (in development; not a release)" % ProjectSettings.get_setting("application/config/version"), "DimLabel")
+		_text("Version %s (in development; not a release), %s" % [ProjectSettings.get_setting("application/config/version"), BuildInfo.label()], "DimLabel")
 		if people_credit.is_empty():
 			_text("An original 2D tower construction game. All artwork is drawn procedurally by the game itself; no third-party art, audio or code from other games is used.", "DimLabel")
 		else:
