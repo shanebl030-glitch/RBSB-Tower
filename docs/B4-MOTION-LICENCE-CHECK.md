@@ -36,6 +36,17 @@ This is not legal advice. It records what was checked, where, and what remains o
 
 Every trial matches the T1 proposal (8113206162) exactly; nothing was substituted.
 
+## CMU's own terms, as indexed (James, 8139284975)
+James retrieved recently indexed content (crawled about a week before 28 December 2026) of:
+- **CMU's homepage** (https://mocap.cs.cmu.edu/): it permits including the motion data in
+  commercial products, but **prohibits direct resale of the data, including converted forms**.
+- **CMU's resources page** (https://mocap.cs.cmu.edu/resources.php): it names Bruce Hahn(e)'s BVH
+  conversions.
+
+This is **indexed content, not verification of the live licence page today**: the live site was
+down when this check ran. The indexed wording matches the stricter reading the project already
+applies. **A live-source check of the licence pages remains required before any public release.**
+
 ## Verdict
 - **Compatible with the 35_01 source and terms:** yes, for all six.
 - **Primary-source confirmation:** open, because CMU's site was down. Under "stop on licensing/access
@@ -45,6 +56,30 @@ Every trial matches the T1 proposal (8113206162) exactly; nothing was substitute
   animation and any stand-alone motion file are never published or sold; only rendered pictures
   inside private packages, with the acknowledgement in the credits.
 
+## Acquisition under B4-A (decision 8139284975, 28 December 2026)
+Approved for private development and evaluation of exactly these six trials. Each was fetched on its
+own from the pinned commit (`raw.githubusercontent.com/meshula/cmu-mocap/09a07f5.../data/...`). Each
+was checked against the Git blob hash in the pinned tree listing, so it is byte-identical to the
+reviewed source. Each was parsed as plain text (no code from a file is run): 31 joints, 96 channels,
+120 fps, no NaN or infinite values. No other file was fetched.
+
+| Trial | Bytes | SHA-256 | Git blob | Source URL |
+|---|---|---|---|---|
+| 16_33 | 216,222 | `e4600cd3ab9bc61ce24d15fd40d07bcd1e8782c0bccc5899a4e8bdc12c97d240` | `8c63417a00cd`, matches the pinned tree | `https://raw.githubusercontent.com/meshula/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/016/16_33.bvh` |
+| 82_08 | 1,276,110 | `5f3e7cbbd18456914f94f1e87d2da8515361e325467f86e06b0011ba201045de` | `4eac8de44c89`, matches the pinned tree | `https://raw.githubusercontent.com/meshula/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/082/82_08.bvh` |
+| 69_20 | 413,852 | `282a6aa34d5653ace7968654e6b62055f8ccd701a593b37aae98a6a29e17c0db` | `b5a7cca49ea8`, matches the pinned tree | `https://raw.githubusercontent.com/meshula/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/069/69_20.bvh` |
+| 69_24 | 323,046 | `2d458760199178370f6f34b949659d7daf458b2801abc7041597aa968ddc1046` | `d30151374043`, matches the pinned tree | `https://raw.githubusercontent.com/meshula/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/069/69_24.bvh` |
+| 69_16 | 845,153 | `a4c6eb92819e35f052ee9180f238e72d4dcc6b58e455d8e7e1e15b70275e3d54` | `c2f67a150a98`, matches the pinned tree | `https://raw.githubusercontent.com/meshula/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/069/69_16.bvh` |
+| 69_01 | 354,890 | `064de16c17a154c88b73eadecd4614e59d04ef3f8460d58785e20ceb9f4b807b` | `144218239043`, matches the pinned tree | `https://raw.githubusercontent.com/meshula/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/069/69_01.bvh` |
+
+- **Storage:** private working storage outside the repository, never committed. Raw skeleton
+  previews are private review material as well.
+- **Terms that apply to each file:** the Hahne conversion statement and CMU's terms quoted above:
+  - use in commercial products is allowed;
+  - no direct resale of the data, even converted;
+  - the CMU/NSF acknowledgement goes in the credits.
+- **Next gate:** Shano's review of the raw previews. No retargeting before that review.
+
 ## Incident: motion files fetched before the check finished (28 December 2026)
 To read file names and sizes without downloading motion, the check used a blobless, no-checkout
 clone (`git clone --filter=blob:none --no-checkout`). The command `git ls-tree -l` then asked for
@@ -53,7 +88,9 @@ named files were fetched automatically: the six approved trials, plus 35_01, whi
 already holds. They were not opened, read, converted or used. Within minutes the clone was deleted.
 A search of the whole machine found no other copy.
 
-The six files are exactly the approved ones, with no bulk or substitute files, but they arrived
+**Corrective action (taken):** the clone and its fetched files were deleted the same minute. The
+files were re-acquired only after decision 8139284975, individually and checked against their
+hashes (above). The six files are exactly the approved ones, with no bulk or substitute files, but they arrived
 before their check had finished, contrary to the rule. **Prevention:** future metadata checks use
 `git ls-tree` without `-l` (names and hashes only), or read sizes from the server without a local
 object store. Acquisition, when cleared, will fetch each file individually and record its SHA-256
