@@ -125,11 +125,14 @@ jobs:
 
       - name: Verify the export is reproducible (second export must be byte-identical)
         run: |
-          mkdir -p /tmp/reexport
-          godot --headless --path . --export-release "Linux x86_64" /tmp/reexport/RBSB-Tower.x86_64
-          cmp build/linux/RBSB-Tower.pck /tmp/reexport/RBSB-Tower.pck
-          cmp build/linux/RBSB-Tower.x86_64 /tmp/reexport/RBSB-Tower.x86_64
-          echo "Export reproducible: pack and executable identical"
+          # A second export made exactly as the first (tools/build.sh, which also stamps the
+          # build's commit into the pack) must be byte-identical to it.
+          rm -rf /tmp/first-export && cp -a build /tmp/first-export
+          tools/build.sh
+          cmp /tmp/first-export/linux/RBSB-Tower.pck build/linux/RBSB-Tower.pck
+          cmp /tmp/first-export/linux/RBSB-Tower.x86_64 build/linux/RBSB-Tower.x86_64
+          test ! -e data/build_info.json
+          echo "Export reproducible: pack and executable identical (commit stamp included)"
 
       - name: SU1 update package end to end (ustar archive, test-key signing, strict staging; reproducible)
         run: tools/tests/test_update_package.sh
