@@ -1,0 +1,11 @@
+{
+	"dispatch": "load-aware",
+	"movie_end": 31500,
+	"people": 660,
+	"queues_at_movie_end": {
+		"bay 24": 32,
+		"bay 40": 32,
+		"bay 56": 32,
+		"bay 8": 35
+	}
+}

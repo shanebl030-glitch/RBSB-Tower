@@ -1,0 +1,11 @@
+{
+	"dispatch": "classic",
+	"movie_end": 31500,
+	"people": 660,
+	"queues_at_movie_end": {
+		"bay 24": 65,
+		"bay 40": 53,
+		"bay 56": 11,
+		"bay 8": 65
+	}
+}
