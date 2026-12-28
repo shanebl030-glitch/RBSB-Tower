@@ -14,6 +14,9 @@
 ##                                   structure, rooms, anim, ui) to measure what each costs
 ##   --qa-vsync=off|on               benchmark: vsync during measurement (default off = uncapped)
 ##   --qa-max-fps=<n>                benchmark: frame-rate cap during measurement (default 0 = none)
+##   --qa=b32-rush | b32-movie        B3.2 load-aware lift choice on the 4-shaft rush tower (stills
+##                                   at 08:20/08:50 and Finances at 10:00, or a 3x clip from 08:00 with
+##                                   --write-movie); --qa-dispatch=classic for the before-B3.2 choice
 ##   --qa=rl1-life | rl1-movie        RL1 room life (docs/ROOM-LIFE-INVESTIGATION.md): flats in the
 ##                                   evening, at bedtime, asleep, waking and by day, offices at work,
 ##                                   at close, normal and far zoom; the movie mode films 10x, 1x and 3x
@@ -45,6 +48,8 @@ static var current_step: String = "startup"
 var scenario: String = ""
 var out_dir: String = ""
 var tag: String = ""
+## B3.2 evidence: "classic" runs the fixed-estimate lift choice (as before B3.2) for comparison.
+var dispatch: String = "load-aware"
 ## zoom-compare: seconds of the day to measure at (-1: 08:00).
 var qa_at: int = -1
 ## --qa-overlay: the diagnostic overlay is shown for the whole run.
@@ -101,6 +106,8 @@ func _ready() -> void:
 			var hm := a.trim_prefix("--qa-at=").split(":")
 			if hm.size() == 2:
 				qa_at = clampi(hm[0].to_int(), 0, 23) * 3600 + clampi(hm[1].to_int(), 0, 59) * 60
+		elif a.begins_with("--qa-dispatch="):
+			dispatch = a.trim_prefix("--qa-dispatch=")
 		elif a.begins_with("--qa-tag="):
 			tag = a.trim_prefix("--qa-tag=")
 		elif a.begins_with("--qa-office-floors="):
@@ -179,6 +186,10 @@ func _run() -> void:
 			await _fs1_founder()
 		"b3-rush":
 			await _b3_rush()
+		"b32-rush":
+			await _b32_rush(false)
+		"b32-movie":
+			await _b32_rush(true)
 		"credits":
 			await _credits()
 		_:
@@ -744,6 +755,62 @@ func _b1_pickup() -> void:
 ## FS1 check for the private package: MakeHuman style, a café tower, run to just after 09:00,
 ## then Find Shano. Reports whether his own sprite set is installed and used. The screenshot is
 ## only written with --qa-out and shows his likeness when the set is installed: PRIVATE (G5).
+## B3.2 evidence: the 4-shaft b3-rush tower (bays 8, 24, 40, 56) with load-aware lift choice, or
+## the classic fixed estimate with --qa-dispatch=classic. Stills of the ground floor at 08:20 and
+## 08:50 (the queues at the four shafts) and Finances at 10:00. b32-movie (run with --write-movie)
+## films the ground floors at 3x from 08:00 for --qa-seconds (default 30). Writes b32-rush.json:
+## each shaft's queue at both stills and the 10:00 figures.
+func _b32_rush(movie: bool) -> void:
+	await _start_new_game()
+	var Rush: GDScript = load("res://tools/b3_rush.gd")
+	var shafts: Array[int] = [8, 24, 40, 56]
+	var state: TowerState = Rush.build(GameRules.load_default(), shafts)
+	game._begin_play(state)
+	game.set_speed(SimClock.Speed.PAUSED)
+	game.sim.founder_visits = false
+	game.sim.load_aware_lifts = dispatch != "classic"
+	game.sim.stage_full_occupancy()
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	game.set_tool(Hud.TOOL_SELECT)
+	var queues := func() -> Dictionary:
+		var q := {}
+		for b: int in shafts:
+			var car: LiftCar = game.sim.cars[state.shaft_at(b, 0).id]
+			q["bay %d" % b] = car.waiting_count()
+		return q
+	var report := {"dispatch": dispatch, "people": game.sim.people.size()}
+	var day := game.sim.day_start(1)
+	_frame_world(32, 3.0, 0.42)
+	_move(Vector2(5, 5)) # no hover tooltip over the view
+	if movie:
+		game.run_ticks(day + 8 * 3600 - game.sim.now())
+		await _frames(10)
+		game.set_speed(SimClock.Speed.FAST)
+		await _frames(int((seconds if seconds > 0.0 else 30.0) * 30))
+		game.set_speed(SimClock.Speed.PAUSED)
+		report["movie_end"] = game.sim.now() - day
+		report["queues_at_movie_end"] = queues.call()
+	else:
+		for hm: Array in [[8, 20], [8, 50]]:
+			game.run_ticks(day + hm[0] * 3600 + hm[1] * 60 - game.sim.now())
+			await _frames(20)
+			report["queues_%02d%02d" % hm] = queues.call()
+			if out_dir != "":
+				await _shot("b32-rush-%s-%02d%02d" % [dispatch, hm[0], hm[1]])
+		game.run_ticks(day + 10 * 3600 - game.sim.now())
+		game.open_finances()
+		await _frames(10)
+		var s := game.transport_stats.summary()
+		report["at_1000"] = {"boardings": s["n"], "p50": s["p50"], "p95": s["p95"], "max": s["max"],
+			"long_share": s["long_share"], "switches": game.sim.lift_switches}
+		if out_dir != "":
+			await _shot("b32-rush-%s-finances-1000" % dispatch)
+		game.close_all_modals()
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
+	_write_json("%s-%s%s.json" % ["b32-movie" if movie else "b32-rush", dispatch, _suffix()], report)
+
+
 ## B3.1 evidence: the b3-rush tower (tools/b3_rush.gd) in the real game. Stills of the shaft
 ## inspector in the 08:20 rush and of Finances' lift waits at 10:00; writes b3-rush.json with the
 ## inspector text and the figures Finances shows.
