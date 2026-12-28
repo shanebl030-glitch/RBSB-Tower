@@ -10,6 +10,8 @@
 ##      reuse, 8 -> 7 -> 8 cycles). An identical newest copy is reused instead of adding one.
 ##      Likewise, when it is format 8 or older and the new save is format 9 (a lift through a
 ##      room, U4), the copy is slot_N.pre-9-K.rbsbsave (a 7 -> 9 step makes only this copy);
+##      and when it is format 9 or older and the new save is format 10 (the founder or a name,
+##      F1/N1), the copy is slot_N.pre-10-K.rbsbsave (any step up to 10 makes only this copy);
 ##   4. rename the temporary file over slot_N.rbsbsave.
 ## A failure at any step leaves the existing save untouched (step 4 is an atomic rename on Linux;
 ## the .bak copy is a second line of defence). Loading reports damaged saves and can fall back
@@ -73,6 +75,8 @@ func backup_path(slot: int) -> String:
 
 const V7_TAG := "v7"
 const PRE9_TAG := "pre-9"
+## F1/N1: the copy kept when a save older than format 10 is first replaced by format 10.
+const PRE10_TAG := "pre-10"
 
 
 ## Kept copies of older-format saves made before this slot was first saved as format 8 (U3),
@@ -109,6 +113,14 @@ func pre9_copies(slot: int) -> PackedStringArray:
 
 func pre9_path(slot: int) -> String:
 	return pre_upgrade_path(slot, PRE9_TAG)
+
+
+func pre10_copies(slot: int) -> PackedStringArray:
+	return pre_upgrade_copies(slot, PRE10_TAG)
+
+
+func pre10_path(slot: int) -> String:
+	return pre_upgrade_path(slot, PRE10_TAG)
 
 
 ## Keeps a verified copy of the existing older-format save before it is replaced by format 8.
@@ -199,6 +211,8 @@ func save_slot(slot: int, state: TowerState, sim: TowerSim = null) -> WriteResul
 		var tag := ""
 		if existing_save != null and existing_save.ok:
 			if existing_save.schema_version < SaveCodec.SCHEMA_VERSION and check.schema_version >= SaveCodec.SCHEMA_VERSION:
+				tag = PRE10_TAG
+			elif existing_save.schema_version < SaveCodec.ROOM_CROSSING_VERSION and check.schema_version >= SaveCodec.ROOM_CROSSING_VERSION:
 				tag = PRE9_TAG
 			elif existing_save.schema_version < SaveCodec.LOBBY_LAYER_VERSION and check.schema_version >= SaveCodec.LOBBY_LAYER_VERSION:
 				tag = V7_TAG

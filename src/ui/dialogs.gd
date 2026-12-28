@@ -43,6 +43,102 @@ class MessageDialog extends ModalDialog:
 		add_button("OK", close, "PrimaryButton")
 
 
+## F2/N2: Find. "Find Shano" first (the camera goes to him, or the dialog says where he is), then
+## a name search: everyone whose name contains the text, Shano first, then by id, each row with
+## role, place and activity so people sharing a name can be told apart. Choosing a row closes
+## the dialog and shows that person. Nothing here changes the simulation.
+class FindDialog extends ModalDialog:
+	const MAX_ROWS := 50
+	var _sim: TowerSim
+	var _state: TowerState
+	var _show_founder: Callable # () -> String: "" when shown, else why he cannot be
+	var _choose: Callable # (person id) -> void
+	var _query: LineEdit
+	var _status: Label
+	var _results: VBoxContainer
+
+	func _init(sim: TowerSim, state: TowerState, show_founder: Callable, choose: Callable) -> void:
+		super()
+		name = "FindDialog"
+		_sim = sim
+		_state = state
+		_show_founder = show_founder
+		_choose = choose
+		add_title("Find")
+		var shano := add_button("Find Shano", _on_shano, "PrimaryButton")
+		shano.name = "FindShanoButton"
+		content.add_child(HSeparator.new())
+		add_text("Or search by name (office workers and residents you have named, and Shano):", "DimLabel", 460)
+		_query = LineEdit.new()
+		_query.name = "FindQuery"
+		_query.placeholder_text = "Name or part of a name"
+		_query.max_length = TowerSim.MAX_NAME_LENGTH + 8
+		_query.custom_minimum_size = Vector2(460, 0)
+		_query.text_changed.connect(_on_query)
+		_query.text_submitted.connect(func(_t: String) -> void:
+			var first := _first_row()
+			if first != null:
+				first.pressed.emit())
+		content.add_child(_query)
+		_status = UiTheme.label("")
+		_status.name = "FindStatus"
+		_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_status.custom_minimum_size = Vector2(460, 0)
+		content.add_child(_status)
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size = Vector2(460, 0)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content.add_child(scroll)
+		_results = VBoxContainer.new()
+		_results.name = "FindResults"
+		_results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(_results)
+		_scroll = scroll
+		add_button("Close", close)
+		add_credit()
+
+	var _scroll: ScrollContainer
+
+	func _on_shano() -> void:
+		var why: String = _show_founder.call()
+		if why == "":
+			close()
+		else:
+			_status.text = why
+
+	func _first_row() -> Button:
+		for c: Node in _results.get_children():
+			if c is Button and not c.is_queued_for_deletion():
+				return c
+		return null
+
+	func _on_query(text: String) -> void:
+		for c: Node in _results.get_children():
+			_results.remove_child(c)
+			c.queue_free()
+		var ids := _sim.find_people(text)
+		if text.strip_edges() == "":
+			_status.text = ""
+		elif ids.is_empty():
+			_status.text = "No one in the tower has a name containing \"%s\"." % text.strip_edges()
+		else:
+			_status.text = "%d found%s." % [ids.size(), " (showing the first %d)" % MAX_ROWS if ids.size() > MAX_ROWS else ""]
+		for pid: int in ids.slice(0, MAX_ROWS):
+			var p: Person = _sim.people[pid]
+			var b := UiTheme.button(PersonStatus.result_line(_sim, _state, p))
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			b.custom_minimum_size = Vector2(440, 0)
+			b.name = "FindResult%d" % pid
+			b.pressed.connect(func() -> void:
+				close()
+				_choose.call(pid))
+			_results.add_child(b)
+		# Up to eight rows show without scrolling; more scroll.
+		_scroll.custom_minimum_size.y = minf(float(_results.get_child_count()), 8.0) * 38.0
+
+
 class MainMenu extends ModalDialog:
 	signal new_game
 	signal load_game
@@ -495,6 +591,8 @@ class HelpDialog extends ModalDialog:
 				["Ctrl+Z / Ctrl+Y", "Undo / redo"],
 				["Ctrl+S / Ctrl+O", "Save / load"],
 				["B", "Finances: accounts, occupancy and traffic"],
+				["Ctrl+F / Find", "Find Shano (the view goes to him) or anyone you have named"],
+				["Click a person", "Select tool: who they are and what they are doing; name office workers and residents"],
 				["G", "Toggle construction grid"],
 				["F11", "Toggle fullscreen"],
 				["F1", "This help"],

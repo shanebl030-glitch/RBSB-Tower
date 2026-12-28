@@ -370,6 +370,7 @@ func test_tampered_accounts_and_occupancy_are_rejected() -> void:
 func test_schema_3_save_with_people_upgrades_with_every_unit_let() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.founder_visits = false # schema 3 builds had no founder (F1)
 	sim.stage_full_occupancy()
 	sim.run(3 * 3600)
 	# Rebuild the file a schema-3 build wrote: the same simulation without occupancy or accounts.
@@ -438,6 +439,7 @@ func _as_schema_4(doc: Dictionary) -> void:
 func test_schema_4_save_upgrades_marking_legacy_and_partial_travel_figures() -> void:
 	_busy_tower()
 	var sim := TowerSim.new(state)
+	sim.founder_visits = false # schema 4 builds had no founder (F1)
 	sim.stage_full_occupancy()
 	sim.run(SimClock.SECONDS_PER_DAY + 2 * 3600) # one closed day, and a morning under way
 	var doc: Dictionary = JSON.parse_string(SaveCodec.encode(state, 1, sim))

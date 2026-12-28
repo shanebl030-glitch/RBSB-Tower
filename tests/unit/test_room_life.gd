@@ -43,11 +43,14 @@ func _snapshot_without_p3(sim: TowerSim) -> String:
 	for e: Array in snap["people"]:
 		ps.append(e.slice(0, P2_PERSON_FIELDS))
 	snap["people"] = ps
+	snap.erase("founder_id") # F1/N1 fields, not part of P2
+	snap.erase("names")
 	return JSON.stringify(snap)
 
 
 func test_p3_1_changes_no_behaviour() -> void:
 	var sim := _mixed()
+	sim.founder_visits = false # the recorded P2 baseline predates the founder (F1)
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
 	var n := [0]
@@ -88,7 +91,7 @@ func test_everyone_in_a_room_holds_a_distinct_legal_spot() -> void:
 			if held.has(key):
 				bad.append("persons %d and %d share spot %s" % [held[key], p.id, key])
 			held[key] = p.id
-			if p.kind != Person.Kind.VISITOR and p.spot != sim.own_spot(p):
+			if p.is_tenant() and p.spot != sim.own_spot(p): # the founder (F1) shares café spots like a guest
 				bad.append("person %d is at spot %d, not their own %d" % [p.id, p.spot, sim.own_spot(p)])
 			if p.kind == Person.Kind.VISITOR:
 				guests[p.room_id] = int(guests.get(p.room_id, 0)) + 1
@@ -176,6 +179,7 @@ func test_a_failed_departure_restarts_room_since() -> void:
 
 func _save_midday() -> String:
 	var sim := _mixed()
+	sim.founder_visits = false # a format 7 save: these tests rewrite it as the older P3.1 formats
 	sim.run(sim.day_start(2) + 11 * 3600 - sim.now())
 	return SaveCodec.encode(state, 1, sim)
 

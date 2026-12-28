@@ -34,6 +34,20 @@ const STAFF_START_FROM := 6 * 3600
 const STAFF_START_UNTIL := 16 * 3600
 ## A let unit that nobody can reach for this long loses its tenants at the next midnight.
 const MOVE_OUT_AFTER := SimClock.SECONDS_PER_DAY
+## F1: the founder's permanent name, and his day: in at 09:00-09:30, out at 17:00-17:30. He spends
+## it in one café that can be reached from a lobby (a different one each day when there are
+## several). He is not population, does no café business and is never counted as a visit.
+const FOUNDER_NAME := "Shano"
+const FOUNDER_ARRIVE_FROM := 9 * 3600
+const FOUNDER_LEAVE_FROM := 17 * 3600
+const FOUNDER_SPREAD := 1800
+## Salt for the founder's daily hashes (his schedule and café choice).
+const _FOUNDER_SALT := 0x5A0
+## N1: names are local plain text: at most this many characters of letters (any alphabet), digits,
+## spaces and ' - . &, with no leading, trailing or repeated spaces.
+const MAX_NAME_LENGTH := 24
+static var _name_chars: RegEx = null
+static var _non_letters: RegEx = null
 
 
 ## Occupancy of one unit (a room type with occupants: offices and apartments).
@@ -53,6 +67,16 @@ var network: TransportNetwork
 var people: Dictionary[int, Person] = {}
 var cars: Dictionary[int, LiftCar] = {}
 var next_person_id: int = 1
+## F1: the founder's person id, issued on his first visit and kept for ever (0 = not met yet).
+## He is in `people` only while in the building; there is never a hidden copy.
+var founder_id: int = 0
+## N1: custom names by person id (workers and residents only; the founder is always Shano).
+var names: Dictionary[int, String] = {}
+## Test hook, never saved: false keeps the founder away, so the recorded P2-baseline checks can
+## still prove that later slices change nothing else. Play always has him (true).
+var founder_visits: bool = true
+## Counts accepted name changes (never saved): lets the game tell that a rename is unsaved.
+var identity_revision: int = 0
 
 ## Occupancy by unit (room id), for every room type with occupants.
 var tenancy: Dictionary[int, Tenancy] = {}
@@ -121,7 +145,7 @@ func _rebuild_after_restore() -> void:
 	ids.sort()
 	for pid: int in ids:
 		var p := people[pid]
-		if p.kind != Person.Kind.VISITOR:
+		if p.is_tenant():
 			_add_member(p)
 		if p.state == Person.State.IN_ROOM and p.spot >= 0:
 			_holders(p.room_id)[p.spot] = p.id
@@ -163,6 +187,7 @@ func tick() -> void:
 	if day() != _visitor_day:
 		_plan_visitors()
 	_spawn_visitors(t)
+	_founder_arrives(t)
 	_wake_people(t)
 	# Walkers and climbers, in id order (joining a queue in the same tick is ordered by id).
 	var ids: Array[int] = []
@@ -244,6 +269,8 @@ func _start_leg(p: Person) -> void:
 
 ## Counts the lift wait the moment someone gets on: the time since they joined the queue.
 func _board(p: Person) -> void:
+	if p.kind == Person.Kind.FOUNDER:
+		return # F1: the day's figures describe tenants and visitors, not the founder
 	var waited := now() - p.wait_since
 	wait_ticks_total += waited
 	waits_counted += 1
@@ -253,7 +280,7 @@ func _board(p: Person) -> void:
 
 func _alight(p: Person, car: LiftCar) -> void:
 	var leg := p.current_leg()
-	if p.boarded_at >= 0:
+	if p.boarded_at >= 0 and p.kind != Person.Kind.FOUNDER:
 		book.record_ride(now() - p.boarded_at)
 	p.boarded_at = -1
 	p.floor = leg.to_floor
@@ -270,17 +297,18 @@ func _finish_trip(p: Person) -> void:
 	_active.erase(p.id)
 	p.legs = []
 	p.leg_index = 0
-	trips_completed += 1
-	book.record_trip()
-	if p.trip_since >= 0:
-		book.record_trip_time(now() - p.trip_since)
+	if p.kind != Person.Kind.FOUNDER:
+		trips_completed += 1
+		book.record_trip()
+		if p.trip_since >= 0:
+			book.record_trip_time(now() - p.trip_since)
 	p.trip_since = -1
 	if p.kind == Person.Kind.VISITOR and not p.leaving:
 		book.record_visit(p.room_id)
 	if p.leaving:
 		p.state = Person.State.AWAY
-		if p.kind == Person.Kind.VISITOR:
-			people.erase(p.id)
+		if p.kind == Person.Kind.VISITOR or p.kind == Person.Kind.FOUNDER:
+			people.erase(p.id) # gone home: visitors for good, the founder until tomorrow
 			return
 		_schedule(p, _next_arrival(p))
 	else:
@@ -363,14 +391,16 @@ func _replan(p: Person) -> void:
 		p.legs = []
 		p.leg_index = 0
 		p.trip_since = -1
-		book.record_abandoned()
-		if p.kind == Person.Kind.VISITOR:
+		if p.kind != Person.Kind.FOUNDER:
+			book.record_abandoned()
+		if p.kind == Person.Kind.VISITOR or p.kind == Person.Kind.FOUNDER:
 			_remove_person(p)
 			return
 		p.state = Person.State.AWAY
 		_schedule(p, now() + RETRY_TICKS)
 		return
-	book.record_replan()
+	if p.kind != Person.Kind.FOUNDER:
+		book.record_replan()
 	p.legs = route.legs.duplicate()
 	p.leg_index = 0
 	_start_leg(p)
@@ -405,6 +435,9 @@ func _next_leave(p: Person) -> int:
 			return t + VISIT_MIN + hash3(p.id, day(), 7) % VISIT_SPREAD
 		Person.Kind.WORKER:
 			var at := _time_in_day(day(), WORKER_LEAVE_FROM, WORK_SPREAD, 2, p.id)
+			return at if at > t else t + 60
+		Person.Kind.FOUNDER:
+			var at := day_start(day()) + FOUNDER_LEAVE_FROM + hash3(_FOUNDER_SALT, day(), 2) % FOUNDER_SPREAD
 			return at if at > t else t + 60
 		Person.Kind.RESIDENT:
 			for d in [day(), day() + 1, day() + 2]:
@@ -473,6 +506,145 @@ func _spawn_visitors(t: int) -> void:
 		_depart(p, false)
 		if p.state == Person.State.AWAY:
 			people.erase(p.id) # could not get in; they don't wait around
+
+
+# --- the founder (F1) --------------------------------------------------------------------------
+
+## The name shown for a person: Shano for the founder, a custom name, or their role and id.
+func person_name(p: Person) -> String:
+	if p.kind == Person.Kind.FOUNDER:
+		return FOUNDER_NAME
+	if names.has(p.id):
+		return names[p.id]
+	return "%s %d" % [["Office worker", "Resident", "Visitor"][p.kind], p.id]
+
+
+## Who can be given a name: workers and residents. The founder is always Shano, and visitors
+## leave after their visit (a name would vanish with them).
+func can_rename(p: Person) -> bool:
+	return p != null and p.is_tenant()
+
+
+## Sets (or, with an empty text, clears) a person's name. Returns "" or why it was refused; a
+## refused name leaves the old one in place.
+func set_person_name(person_id: int, text: String) -> String:
+	var p: Person = people.get(person_id)
+	if p == null:
+		return "There is no such person in the tower."
+	if p.kind == Person.Kind.FOUNDER:
+		return "%s's name is permanent." % FOUNDER_NAME
+	if not can_rename(p):
+		return "Visitors leave after their visit, so they cannot be given a name."
+	var n := normalise_name(text)
+	if n.is_empty():
+		if names.erase(person_id):
+			identity_revision += 1
+		return ""
+	var problem := name_problem(n)
+	if problem != "":
+		return problem
+	if names.get(person_id, "") != n:
+		names[person_id] = n
+		identity_revision += 1
+	return ""
+
+
+## Leading and trailing spaces removed, runs of spaces collapsed. Other characters are kept as
+## typed (a tab or line break is then refused by name_problem, not silently changed).
+static func normalise_name(text: String) -> String:
+	var out := ""
+	var last_space := true
+	for ch: String in text:
+		if ch == " ":
+			if not last_space:
+				out += ch
+			last_space = true
+		else:
+			out += ch
+			last_space = false
+	return out.rstrip(" ")
+
+
+## Why a normalised, non-empty name is not acceptable ("" = fine).
+static func name_problem(n: String) -> String:
+	if _name_chars == null:
+		_name_chars = RegEx.create_from_string("^[\\p{L}\\p{M}\\p{N}' .&-]+$")
+		_non_letters = RegEx.create_from_string("[^\\p{L}]")
+	if n.length() > MAX_NAME_LENGTH:
+		return "A name can be at most %d characters." % MAX_NAME_LENGTH
+	if _name_chars.search(n) == null:
+		return "A name may only use letters, digits, spaces and ' - . &"
+	if _non_letters.sub(n, "", true).to_lower() == FOUNDER_NAME.to_lower():
+		return "%s is the founder's name and is reserved for him." % FOUNDER_NAME
+	return ""
+
+
+## People found by name: the founder (while in the building) when his name matches, then named
+## workers and residents in ascending id. Case-insensitive substring; an empty query finds nobody.
+func find_people(query: String) -> Array[int]:
+	var q := query.strip_edges().to_lower()
+	var out: Array[int] = []
+	if q.is_empty():
+		return out
+	if founder() != null and FOUNDER_NAME.to_lower().contains(q):
+		out.append(founder_id)
+	var ids: Array[int] = []
+	ids.assign(names.keys())
+	ids.sort()
+	for pid: int in ids:
+		if String(names[pid]).to_lower().contains(q):
+			out.append(pid)
+	return out
+
+
+## The founder while he is in the building, else null.
+func founder() -> Person:
+	return people.get(founder_id) if founder_id > 0 else null
+
+
+## When the founder comes in on day `d`.
+func founder_arrival_time(d: int) -> int:
+	return day_start(d) + FOUNDER_ARRIVE_FROM + hash3(_FOUNDER_SALT, d, 1) % FOUNDER_SPREAD
+
+
+## The cafés he could spend the day in: those that take guests and can be reached from a lobby.
+func founder_cafes() -> Array[int]:
+	var out: Array[int] = []
+	for r: RoomInstance in state.rooms():
+		if RoomSpots.shares_spots(rules.get_type(r.type_id)) and _reachable(r.id):
+			out.append(r.id)
+	out.sort()
+	return out
+
+
+## Why the founder is not in the building ("" while he is).
+func founder_absence_reason() -> String:
+	if founder() != null:
+		return ""
+	if founder_cafes().is_empty():
+		return "%s spends his day in a café, and no café can be reached from a lobby." % FOUNDER_NAME
+	var at := founder_arrival_time(day())
+	if now() < at:
+		return "%s has not arrived yet today. He comes in at about 09:00." % FOUNDER_NAME
+	return "%s is not in the building. He spends 09:00 to 17:00 in a café and will be back tomorrow." % FOUNDER_NAME
+
+
+## At his arrival time he sets off from the street for one reachable café, under his own id
+## (issued the first time). Never while he is already in the building.
+func _founder_arrives(t: int) -> void:
+	if not founder_visits or t != founder_arrival_time(day()) or founder() != null:
+		return
+	var cafes := founder_cafes()
+	if cafes.is_empty():
+		return
+	if founder_id == 0:
+		founder_id = next_person_id
+		next_person_id += 1
+	var p := Person.new(founder_id, Person.Kind.FOUNDER, cafes[hash3(_FOUNDER_SALT, day(), 3) % cafes.size()])
+	people[p.id] = p
+	_depart(p, false)
+	if p.state == Person.State.AWAY:
+		people.erase(p.id) # could not get in after all; he tries again tomorrow
 
 
 # --- keeping up with the tower ----------------------------------------------------------------
@@ -631,7 +803,7 @@ func _sync_population() -> void:
 			continue
 		if state.get_room(p.room_id) == null:
 			_remove_person(p)
-		elif p.kind != Person.Kind.VISITOR:
+		elif p.is_tenant():
 			counts[p.room_id] = counts.get(p.room_id, 0) + 1
 	var ids: Array[int] = []
 	ids.assign(tenancy.keys())
@@ -744,7 +916,7 @@ func _add_occupants(r: RoomInstance, n: int, arriving: bool) -> void:
 func _move_out(rid: int) -> void:
 	for pid: int in people.keys():
 		var p: Person = people.get(pid)
-		if p != null and p.room_id == rid and p.kind != Person.Kind.VISITOR:
+		if p != null and p.room_id == rid and p.is_tenant():
 			_remove_person(p)
 	var tn: Tenancy = tenancy[rid]
 	tn.let = false
@@ -868,6 +1040,7 @@ func _remove_person(p: Person) -> void:
 		_members[p.room_id].erase(p.id)
 		if _members[p.room_id].is_empty():
 			_members.erase(p.room_id)
+	names.erase(p.id) # gone for good: their name goes with them
 	people.erase(p.id)
 
 
@@ -894,7 +1067,7 @@ func _verify_spots() -> PackedStringArray:
 		if seen.has(key):
 			out.append("Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, p.room_id])
 		seen[key] = p.id
-		if p.kind != Person.Kind.VISITOR and p.spot != own_spot(p):
+		if p.is_tenant() and p.spot != own_spot(p):
 			out.append("Person %d is not at their own spot." % p.id)
 		if p.room_since > now():
 			out.append("Person %d came into their room in the future." % p.id)
@@ -939,7 +1112,7 @@ func _holders(room_id: int) -> Dictionary:
 ## On coming in: their own spot, or (café guests) the lowest spot nobody present holds.
 func _take_spot(p: Person) -> void:
 	var held := _holders(p.room_id)
-	if p.kind != Person.Kind.VISITOR:
+	if p.is_tenant():
 		p.spot = own_spot(p)
 	else:
 		var s := 0
@@ -996,7 +1169,21 @@ func snapshot() -> Dictionary:
 	for rid: int in tids:
 		var tn: Tenancy = tenancy[rid]
 		ts.append([rid, int(tn.let), tn.move_in_at, tn.cut_off_since])
-	return {"next_person_id": next_person_id, "people": ps, "cars": cs, "tenancy": ts, "book": book.to_dict()}
+	var ns: Array = []
+	var nids: Array[int] = []
+	nids.assign(names.keys())
+	nids.sort()
+	for nid: int in nids:
+		ns.append([nid, names[nid]])
+	# F1/N1: SaveCodec leaves "founder_id" and "names" out of files written in an older format
+	# (only possible while they are 0 and empty) and puts them back when reading such a file.
+	return {"next_person_id": next_person_id, "people": ps, "cars": cs, "tenancy": ts, "book": book.to_dict(),
+		"founder_id": founder_id, "names": ns}
+
+
+## True once the simulation holds something only format 10 can store (the founder or a name).
+func has_identity_records() -> bool:
+	return founder_id > 0 or not names.is_empty()
 
 
 # --- queries ----------------------------------------------------------------------------------
@@ -1013,7 +1200,7 @@ func count_in_state(s: Person.State) -> int:
 func population() -> int:
 	var n := 0
 	for p: Person in people.values():
-		if p.kind != Person.Kind.VISITOR:
+		if p.is_tenant():
 			n += 1
 	return n
 
@@ -1060,7 +1247,7 @@ func verify() -> PackedStringArray:
 					out.append("Person %d queued at car %d floor %d is not waiting there." % [pid, lid, f])
 	var household: Dictionary[int, int] = {}
 	for p: Person in people.values():
-		if p.kind != Person.Kind.VISITOR:
+		if p.is_tenant():
 			household[p.room_id] = household.get(p.room_id, 0) + 1
 	for r: RoomInstance in state.rooms():
 		var t := rules.get_type(r.type_id)

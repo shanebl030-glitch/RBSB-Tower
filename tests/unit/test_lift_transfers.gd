@@ -404,7 +404,9 @@ func test_people_leaving_one_stop_walk_apart_all_day() -> void:
 	var on := events.filter(func(e: Array) -> bool: return e[3]).size()
 	var off := events.size() - on
 	check(on > 100 and off > 100, "a busy day (%d boardings, %d exits)" % [on, off])
-	check_eq(on, waits, "one recorded wait per boarding event")
+	# The founder's rides are not in the day book (F1): one wait per tenant or visitor boarding.
+	var founder_on := events.filter(func(e: Array) -> bool: return e[3] and e[0] == sim.founder_id and sim.founder_id > 0).size()
+	check_eq(on - founder_on, waits, "one recorded wait per boarding event (not counting the founder's)")
 	check(off >= rides, "every recorded ride has an exit event (%d rides, %d exits)" % [rides, off])
 	# Per car and tick at most one event; same-stop events are T apart.
 	var per_tick: Dictionary[String, int] = {}

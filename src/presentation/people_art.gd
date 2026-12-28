@@ -44,6 +44,12 @@ static func look_for(person_id: int, kind: Person.Kind) -> Look:
 			if (h >> 14) % 2 == 0:
 				l.tie = [Color("9b2335"), Color("2f5d8a"), Color("4f6d3a"), Color("6b4b8a")][(h >> 15) % 4]
 			l.bag = (h >> 17) % 3 == 0
+		Person.Kind.FOUNDER:
+			# F1: one fixed, generic outfit (navy top, jeans) so he looks the same every visit.
+			# Not a likeness: his approved appearance stays private under G5.
+			l.top = Color("1f2f4d")
+			l.bottom = Color("3f5f8a")
+			l.shoes = Color("4a3426")
 		_:
 			l.top = CASUAL_TOPS[(h >> 11) % CASUAL_TOPS.size()]
 			l.bottom = CASUAL_BOTTOMS[(h >> 14) % CASUAL_BOTTOMS.size()]

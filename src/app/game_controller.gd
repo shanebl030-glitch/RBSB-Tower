@@ -41,7 +41,18 @@ var modal_host: Control
 var hover_tip: HoverTip
 
 var current_tool: String = Hud.TOOL_SELECT
-var selected_room_id: int = -1
+## The room shown in the inspector. Selecting a room deselects any person (F2/N2).
+var selected_room_id: int = -1:
+	set(v):
+		selected_room_id = v
+		if v != -1:
+			_set_person(0)
+## F2/N2: the person shown in the inspector (0 = none). Never both a room and a person.
+var selected_person_id: int = 0
+## The selected person's name when last shown, for the panel once they have left the tower.
+var _selected_person_name: String = ""
+## sim.identity_revision when the game was last saved or loaded: a rename is an unsaved change.
+var saved_identity_revision: int = 0
 var saved_revision: int = 0
 ## Game clock at the last save or load (time passing is progress that a save would keep).
 var saved_clock: int = 0
@@ -230,6 +241,8 @@ func _connect_hud() -> void:
 	hud.save_pressed.connect(open_save_dialog)
 	hud.menu_pressed.connect(open_pause_menu)
 	hud.finances_pressed.connect(open_finances)
+	hud.find_pressed.connect(open_find_dialog)
+	hud.person_rename_requested.connect(func(pid: int, text: String) -> void: rename_person(pid, text))
 	hud.select_room_pressed.connect(func(room_id: int) -> void:
 		if state != null and state.get_room(room_id) != null:
 			selected_room_id = room_id
@@ -282,12 +295,14 @@ func _begin_play(p_state: TowerState, p_sim: TowerSim = null) -> void:
 	_bind_state(p_state, true, p_sim)
 	saved_revision = state.revision
 	saved_clock = state.clock.seconds
+	saved_identity_revision = sim.identity_revision if sim != null else 0
 	_carry = 0.0
 	mode = Mode.PLAYING
 	hud.visible = true
 	camera.input_enabled = true
 	camera.configure(WorldGrid.plot_rect(rules.plot_width, rules.floor_count, rules.basement_floors))
 	selected_room_id = -1
+	_set_person(0)
 	set_tool(Hud.TOOL_SELECT)
 	_refresh_hud()
 
@@ -346,7 +361,8 @@ func _on_state_changed() -> void:
 func is_unsaved() -> bool:
 	if mode != Mode.PLAYING or state == null:
 		return false
-	return state.revision != saved_revision or (state.clock.seconds != saved_clock and state.room_count() > 0)
+	return state.revision != saved_revision or (state.clock.seconds != saved_clock and state.room_count() > 0) \
+			or (sim != null and sim.identity_revision != saved_identity_revision)
 
 
 func _refresh_hud() -> void:
@@ -355,14 +371,105 @@ func _refresh_hud() -> void:
 	hud.update_money(state)
 	hud.set_history(history.can_undo(), history.can_redo())
 	hud.set_unsaved(is_unsaved())
-	if selected_room_id != -1:
+	if selected_room_id != -1 or selected_person_id != 0:
 		_show_selected_info()
 
 
 func _show_selected_info() -> void:
+	if selected_person_id != 0:
+		_show_person_info()
+		return
 	var room := state.get_room(selected_room_id)
 	if room != null:
 		hud.show_room_info(state, room, RoomStatus.describe(sim, room))
+
+
+# --- people (F2/N2) ---------------------------------------------------------------------------
+
+func _set_person(pid: int) -> void:
+	selected_person_id = pid
+	if view != null and view.sim_layer != null:
+		view.sim_layer.selected_person_id = pid
+
+
+## Shows a person in the inspector (deselecting any room).
+func select_person(pid: int) -> void:
+	if sim == null or not sim.people.has(pid):
+		return
+	selected_room_id = -1
+	_set_person(pid)
+	_show_person_info()
+
+
+func _show_person_info() -> void:
+	var p: Person = sim.people.get(selected_person_id) if sim != null else null
+	if p == null:
+		# Visitors and Shano leave at the end of their day; their record goes with them.
+		hud.show_info(_selected_person_name if _selected_person_name != "" else "Nobody selected",
+				"%s has left the building." % (_selected_person_name if _selected_person_name != "" else "This person"), false)
+		_set_person(0)
+		return
+	_selected_person_name = sim.person_name(p)
+	hud.show_person_info(sim, state, p)
+
+
+## Names (or with "" un-names) a worker or resident. Returns "" or why the name was refused;
+## the simulation enforces the rules (Shano's name is permanent, "Shano" is reserved).
+func rename_person(pid: int, text: String) -> String:
+	if sim == null:
+		return "There is no tower open."
+	var err := sim.set_person_name(pid, text)
+	if pid == selected_person_id and hud.shown_person_id == pid:
+		hud.set_person_name_result(err, sim.names.get(pid, ""))
+		_show_person_info()
+	if err == "":
+		hud.set_unsaved(is_unsaved())
+	return err
+
+
+## Centres the view on a person drawn in the tower, close enough to see them, selects them and
+## highlights them for a few seconds. Returns false if they are not drawn anywhere right now.
+func focus_person(pid: int) -> bool:
+	if sim == null or not sim.people.has(pid):
+		return false
+	var feet: Variant = view.sim_layer.people_layout().get(pid, null)
+	if feet == null:
+		return false
+	if camera.target_zoom() < FOCUS_ZOOM:
+		camera.set_zoom_level(FOCUS_ZOOM)
+		camera.zoom = Vector2(FOCUS_ZOOM, FOCUS_ZOOM) # no easing: the found person is shown at once
+	var p: Person = sim.people[pid]
+	camera.centre_on((feet as Vector2) + Vector2(0, -view.sim_layer.look(p).height * 0.5))
+	select_person(pid)
+	view.sim_layer.highlight(pid)
+	return true
+
+
+## The zoom Find brings the view to at least (people drawn in detail).
+const FOCUS_ZOOM := 1.0
+
+
+## "Find Shano": "" when he is shown, else why he cannot be (never creates him).
+func show_founder() -> String:
+	if sim == null:
+		return "There is no tower open."
+	var f := sim.founder()
+	if f == null:
+		return sim.founder_absence_reason()
+	if not focus_person(f.id):
+		return "Shano is in the building but cannot be shown at this moment. Try again in a second."
+	return ""
+
+
+func open_find_dialog() -> void:
+	if mode != Mode.PLAYING or has_modal() or sim == null:
+		return
+	view.preview.hide_preview()
+	hud.hide_cursor_tip()
+	Dialogs.FindDialog.new(sim, state, show_founder, func(pid: int) -> void:
+		if not focus_person(pid):
+			hud.toast("%s cannot be shown right now." % (sim.person_name(sim.people[pid]) if sim.people.has(pid) else "That person"),
+					ToastStack.Kind.WARNING)).open_in(modal_host)
 
 
 # --- time -------------------------------------------------------------------------------------
@@ -413,6 +520,7 @@ func set_tool(tool_id: String) -> void:
 	current_tool = tool_id
 	if tool_id != Hud.TOOL_SELECT:
 		selected_room_id = -1
+		_set_person(0)
 	hud.set_active_tool(tool_id)
 	if tool_id == Hud.TOOL_SELECT and selected_room_id != -1 and state.get_room(selected_room_id) != null:
 		_show_selected_info()
@@ -653,6 +761,7 @@ func save_to_slot(slot: int, dialog: ModalDialog = null) -> bool:
 	if result.ok:
 		saved_revision = state.revision
 		saved_clock = state.clock.seconds
+		saved_identity_revision = sim.identity_revision if sim != null else 0
 		if dialog != null:
 			dialog.close()
 		hud.toast("Game saved to slot %d." % slot, ToastStack.Kind.SUCCESS)
@@ -1269,6 +1378,10 @@ func click_world(world_pos: Vector2) -> void:
 		else:
 			demolish_room(room.id)
 	else:
+		var pid := view.sim_layer.person_at(world_pos)
+		if pid != 0:
+			select_person(pid)
+			return
 		var room := state.room_at(cell.x, cell.y)
 		selected_room_id = room.id if room != null else -1
 		if room != null:
@@ -1293,8 +1406,9 @@ func _handle_key(event: InputEvent) -> void:
 		elif _lift_anchor_floor != NO_DRAG:
 			_lift_anchor_floor = NO_DRAG
 			hud.toast("Lift shaft placement cancelled.", ToastStack.Kind.INFO)
-		elif current_tool != Hud.TOOL_SELECT or selected_room_id != -1:
+		elif current_tool != Hud.TOOL_SELECT or selected_room_id != -1 or selected_person_id != 0:
 			selected_room_id = -1
+			_set_person(0)
 			set_tool(Hud.TOOL_SELECT)
 		else:
 			open_pause_menu()
@@ -1304,6 +1418,8 @@ func _handle_key(event: InputEvent) -> void:
 		set_tool(Hud.TOOL_DEMOLISH)
 	elif event.is_action_pressed("open_finances"):
 		open_finances()
+	elif event.is_action_pressed("find_people", false, true):
+		open_find_dialog()
 	elif event.is_action_pressed("toggle_diagnostics"):
 		view.sim_layer.diagnostics = not view.sim_layer.diagnostics
 	elif event.is_action_pressed("toggle_grid"):
@@ -1356,6 +1472,8 @@ func _process(delta: float) -> void:
 			hud.set_population(sim.population())
 		if selected_room_id != -1 and state.get_room(selected_room_id) != null:
 			_show_selected_info()
+		elif selected_person_id != 0:
+			_show_person_info()
 	_update_hover(get_viewport().get_mouse_position())
 
 

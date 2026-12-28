@@ -36,7 +36,7 @@ func _rooms(state: TowerState) -> Dictionary:
 func _members(sim: TowerSim) -> Array:
 	var ids: Array = []
 	for p: Person in sim.people.values():
-		if p.kind != Person.Kind.VISITOR:
+		if p.is_tenant(): # residents and staff (not visitors or the founder, F1)
 			ids.append(p.id)
 	ids.sort()
 	return ids
@@ -151,7 +151,7 @@ func test_saving_and_loading_before_or_after_a_retrofit_then_a_day_matches_carry
 	check_eq(SaveCodec.encode(loaded.state, 1, loaded), SaveCodec.encode(direct.state, 1, direct), "saved before: identical six hours later")
 	# Saved after it (format 9), then the rest of the day and the next.
 	var text := SaveCodec.encode(direct.state, 1, direct)
-	check_eq(int(JSON.parse_string(text)["schema_version"]), 9, "a tower with shafts through rooms saves as format 9")
+	check(int(JSON.parse_string(text)["schema_version"]) >= SaveCodec.ROOM_CROSSING_VERSION, "a tower with shafts through rooms saves as format 9 or later (10 once the founder has visited, F1)")
 	var after := SaveCodec.decode(text, rules)
 	if not check(after.ok, "the format 9 save loads: %s" % after.error):
 		return

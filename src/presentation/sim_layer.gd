@@ -65,6 +65,14 @@ var drawn_ids: Array[int] = []
 ## aboard/capacity, getting off and waiting; per person (close zoom) a small id > destination tag.
 var diagnostics: bool = false
 var _tags: Array = [] # [world position, text] gathered while painting, drawn as text after the mesh
+## F2/N2: the person picked in the inspector (a quiet ring) and the one just found with Find
+## (a pulsing ring and their name for HIGHLIGHT_SECONDS of real time). 0 = nobody.
+var selected_person_id: int = 0
+var highlight_id: int = 0
+var highlight_left: float = 0.0
+const HIGHLIGHT_SECONDS := 4.0
+const SELECT_RING := Color(0.98, 0.84, 0.4, 0.95)
+var _marks: Array = [] # [person id, feet] for the selected/highlighted people drawn this frame
 
 ## Vacant units are dimmed so the player can see at a glance what is not yet let (a plain
 ## indicator, not final art).
@@ -80,6 +88,39 @@ func _process(delta: float) -> void:
 				anim_time += delta
 				_anim_key = key
 		queue_redraw()
+	if highlight_left > 0.0:
+		highlight_left = maxf(0.0, highlight_left - delta)
+		if highlight_left == 0.0:
+			highlight_id = 0
+
+
+## Starts the Find highlight on a person (real seconds, so it also shows while paused).
+func highlight(pid: int, seconds: float = HIGHLIGHT_SECONDS) -> void:
+	highlight_id = pid
+	highlight_left = seconds
+
+
+## The person drawn under a world position, or 0. Only people actually drawn at this zoom count;
+## of overlapping figures the one painted last (in front) wins.
+func person_at(world: Vector2) -> int:
+	if sim == null or screen_scale() < FAR_ZOOM:
+		return 0
+	var layout := people_layout()
+	var best := 0
+	var best_d := INF
+	for pid: int in layout:
+		var p: Person = sim.people.get(pid)
+		if p == null:
+			continue
+		var feet: Vector2 = layout[pid]
+		var h := look(p).height
+		var box := Rect2(feet.x - 9.0, feet.y - h - 4.0, 18.0, h + 7.0)
+		if box.has_point(world):
+			var d := absf(world.x - feet.x)
+			if d <= best_d: # later entries are painted in front
+				best_d = d
+				best = pid
+	return best
 
 
 func _draw() -> void:
@@ -95,6 +136,7 @@ func _draw() -> void:
 	drawn_typing = 0
 	drawn_ids.clear()
 	_tags.clear()
+	_marks.clear()
 	if state == null:
 		return
 	drawn_sprites = 0
@@ -129,6 +171,35 @@ func _draw() -> void:
 		draw_mesh(_after_mesh, null)
 	if diagnostics:
 		_draw_diagnostics(zoom)
+
+
+## Rings round the selected and the found person, and the found person's name above them,
+## drawn by PeopleMarks on `canvas` (above walls and lighting) from this frame's people.
+func draw_marks(canvas: CanvasItem) -> void:
+	if sim == null:
+		return
+	var px := 1.0 / maxf(_zoom_now, 0.01) # one window pixel in world units
+	for m: Array in _marks:
+		var p: Person = sim.people.get(m[0])
+		if p == null:
+			continue
+		var feet: Vector2 = m[1]
+		var h := look(p).height
+		var centre := feet + Vector2(0, -h * 0.5)
+		var r := maxf(h * 0.52, 9.0 * px)
+		if p.id == highlight_id and highlight_left > 0.0:
+			var pulse := 0.5 + 0.5 * sin(anim_time * 7.0)
+			canvas.draw_arc(centre, r + (3.0 + 5.0 * pulse) * px, 0.0, TAU, 40, Color(1.0, 0.92, 0.45, 0.55 + 0.4 * pulse), 3.0 * px, true)
+			canvas.draw_arc(centre, r, 0.0, TAU, 40, Color(0.05, 0.06, 0.08, 0.6), 2.0 * px, true)
+			var font := ThemeDB.fallback_font
+			var size := maxi(8, roundi(15.0 * px))
+			var label := sim.person_name(p)
+			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+			var at := Vector2(feet.x - w * 0.5, feet.y - h - r * 0.4 - 6.0 * px)
+			canvas.draw_rect(Rect2(at + Vector2(-4, -size) * Vector2(px, 1.0), Vector2(w + 8.0 * px, size * 1.3)), Color(0.05, 0.07, 0.1, 0.8))
+			canvas.draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(1.0, 0.94, 0.62))
+		if p.id == selected_person_id:
+			canvas.draw_arc(centre, r, 0.0, TAU, 40, SELECT_RING, 2.0 * px, true)
 
 
 ## Window pixels per world pixel (camera zoom times the stretch to the window size).
@@ -738,6 +809,8 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 			drawn_typing += 1
 	drawn_people += 1
 	drawn_ids.append(p.id)
+	if p.id == selected_person_id or p.id == highlight_id:
+		_marks.append([p.id, foot])
 	if diagnostics and detail:
 		_tags.append([foot + Vector2(-8, -30), _tag(p)])
 	return true

@@ -7,6 +7,41 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### F1/N1/F2: the founder Shano, person names and Find (decisions 8133943552, 8133982444)
+- **One founder, Shano.** He is not a random person and never appears as an ordinary one.
+  - Each day he arrives at about 09:00 (a fixed, repeatable time) at a café that can be reached
+    from a lobby, spends the day there and leaves after 17:00.
+  - He keeps the same id across days and saves.
+  - With no reachable café he is not in the building, and the game says why.
+  - He pays nothing and is not population, a café visit, or part of the day report's trips,
+    waits and rides.
+  - His look is a fixed outfit in Classic figures. It is not a likeness: his private likeness
+    stays out of the repository.
+- **Click a person** (Select tool) to see them in the inspector: name, role, where they work or
+  live (or the café he is in today) and what they are doing.
+  - Office workers and residents can be given a name (Enter to accept, empty to clear).
+    Names are tidied of extra spaces.
+  - Names are up to 24 letters, digits, spaces and `' . & -`. Anything else is refused with a reason.
+  - "Shano" is reserved in any letter case.
+  - Visitors cannot be named (they leave after their visit).
+  - The founder's name is read-only. The simulation and save validation enforce this, not only the screen.
+  - The selected person has a gold ring.
+- **Find (Ctrl+F or the Find button).**
+  - *Find Shano* centres the view on him at a readable zoom, selects him and pulses a ring with
+    his name for four seconds. If he is not in the building it says why and when he is due,
+    and never creates him.
+  - A name search lists everyone whose name contains the text (Shano first), each with role,
+    room, floor and activity, so repeated names are told apart. Choosing one goes to them.
+- **Save format 10** records the founder's id and the names.
+  - A tower where he has never been and nobody is named is still written in format 9.
+  - Older saves load with no founder yet and no names, and a pre-10 backup copy is kept before
+    the first format 10 write.
+  - Saves that forge a second founder, give his id to someone else, rename him or name a
+    visitor are refused.
+- Earlier "no behaviour change" checks for P3.1, P3.2 and RL1 now run with the founder kept away
+  (a test-only switch, never saved; play always has him). A separate test covers his effect.
+- Tests: `test_f1_founder` (14), `test_n1_names` (7), `test_people_panel` (6, real scene input).
+
 ### B1: sprite people preview (People style setting; awaiting B1 evidence review)
 - New Settings choice **People style**: *Classic* (the original drawn figures, the default and the
   rollback) or *MakeHuman (preview)*: pre-rendered 3D people drawn from 48/96/192 px walk atlases.

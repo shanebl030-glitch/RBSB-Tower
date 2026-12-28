@@ -34,6 +34,17 @@ func _bays(rooms: Array) -> Array[int]:
 	return out
 
 
+## Residents and staff: the people who must never be lost or duplicated by an edit (visitors and
+## the founder, F1, come and go by their own schedule).
+func _tenant_ids(sim: TowerSim) -> Array[int]:
+	var out: Array[int] = []
+	for p: Person in sim.people.values():
+		if p.is_tenant():
+			out.append(p.id)
+	out.sort()
+	return out
+
+
 func _ids(rooms: Array) -> Array[int]:
 	var out: Array[int] = []
 	for r: RoomInstance in rooms:
@@ -457,8 +468,7 @@ func test_live_trips_follow_an_entrance_through_adding_resizing_and_removing_a_s
 	var sim := TowerSim.new(state)
 	sim.stage_full_occupancy()
 	sim.run(9 * 3600 - sim.now() if sim.now() < 9 * 3600 else 0)
-	var ids: Array = sim.people.keys()
-	ids.sort()
+	var ids := _tenant_ids(sim)
 	# Lobby bays 22-27: a shaft at 24-26 covers its centre (x = 250).
 	var r := state.build("lift", 24, -1, 2)
 	check(r.is_ok(), "a shaft inside the busy lobby: %s" % r.message)
@@ -485,9 +495,7 @@ func test_live_trips_follow_an_entrance_through_adding_resizing_and_removing_a_s
 	for i in 600:
 		sim.tick()
 	check(_check_points(sim, "after removal"), "everyone heads for a real entrance")
-	var after: Array = sim.people.keys()
-	after.sort()
-	check_eq(after, ids, "nobody was lost or duplicated")
+	check_eq(_tenant_ids(sim), ids, "nobody was lost or duplicated")
 
 
 func test_saves_on_every_tick_with_a_shaft_in_a_lobby_carry_on_identically() -> void:

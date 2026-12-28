@@ -33,6 +33,8 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 				if p.state == Person.State.IN_ROOM:
 					visitors += 1
 				continue
+			if not p.is_tenant():
+				continue # the founder (F1): not one of the unit's own people
 			total += 1
 			if p.state == Person.State.IN_ROOM:
 				home += 1

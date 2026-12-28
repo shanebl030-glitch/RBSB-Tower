@@ -208,6 +208,7 @@ func test_residents_asleep_at_night_awake_in_the_evening_and_morning() -> void:
 
 func test_lighting_changes_no_behaviour_or_save() -> void:
 	var sim := _mixed()
+	sim.founder_visits = false # the recorded P2 baseline predates the founder (F1)
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
 	var n := [0]
@@ -230,10 +231,11 @@ func test_lighting_changes_no_behaviour_or_save() -> void:
 	var lit_save := SaveCodec.encode(state, 1, sim)
 	before_each()
 	var plain := _mixed()
+	plain.founder_visits = false
 	plain.run(plain.day_start(3) - plain.now())
 	check_eq(JSON.stringify(plain.snapshot()).sha256_text(), lit_snapshot.sha256_text(), "identical simulation state with or without lighting")
 	check_eq(SaveCodec.encode(state, 1, plain).sha256_text(), lit_save.sha256_text(), "identical save")
-	check_eq(SaveCodec.SCHEMA_VERSION, 9, "no save format change for lighting (format 9 is U4's lift spacing record)")
+	check_eq(SaveCodec.SCHEMA_VERSION, 10, "no save format change for lighting (format 10 is F1's founder and names record)")
 
 
 # --- inspector ------------------------------------------------------------------------------------

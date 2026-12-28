@@ -27,8 +27,14 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	if (raw_people as Array).size() > MAX_PEOPLE:
 		return "The simulation has too many people."
 
+	# F1: the founder's id (0 = not met yet), issued before the counter's current value.
+	var fid := JsonInt.to_int(d.get("founder_id", null))
+	if not fid.ok or fid.value < 0 or fid.value >= next_id.value:
+		return "The simulation has an invalid founder record."
+
 	var sim := TowerSim.new(state, true)
 	sim.next_person_id = next_id.value
+	sim.founder_id = fid.value
 	var now := state.clock.seconds
 
 	# People.
@@ -41,8 +47,14 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 		if sim.people.has(p.id):
 			return "The simulation lists person %d twice." % p.id
 		sim.people[p.id] = p
-		if p.kind != Person.Kind.VISITOR:
+		if p.is_tenant():
 			per_room[p.room_id] = per_room.get(p.room_id, 0) + 1
+	var founder_problem := _check_founder(sim)
+	if founder_problem != "":
+		return founder_problem
+	var names_problem := _names(sim, d.get("names", null))
+	if names_problem != "":
+		return names_problem
 	var spot_problem := _check_spots(sim)
 	if spot_problem != "":
 		return spot_problem
@@ -88,6 +100,39 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	return sim
 
 
+## N1: [[person id, name], ...] in strictly ascending id, each a live worker or resident (never
+## the founder) with a name the game itself would accept, exactly as it would store it.
+static func _names(sim: TowerSim, raw: Variant) -> String:
+	if typeof(raw) != TYPE_ARRAY:
+		return "The simulation has no list of names."
+	var last := 0
+	for e: Variant in raw:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 2 or typeof(e[1]) != TYPE_STRING:
+			return "The simulation has an invalid name entry."
+		var id := JsonInt.to_int(e[0])
+		if not id.ok or id.value <= last:
+			return "The simulation's names are not in order."
+		last = id.value
+		var p: Person = sim.people.get(id.value)
+		if not sim.can_rename(p):
+			return "The simulation names person %d, who cannot have a name." % id.value
+		var n: String = e[1]
+		if n.is_empty() or TowerSim.normalise_name(n) != n or TowerSim.name_problem(n) != "":
+			return "The simulation has an invalid name for person %d." % id.value
+		sim.names[id.value] = n
+	return ""
+
+
+## F1: at most one founder, and only under the recorded founder id (which nobody else may use).
+static func _check_founder(sim: TowerSim) -> String:
+	for p: Person in sim.people.values():
+		if p.kind == Person.Kind.FOUNDER and p.id != sim.founder_id:
+			return "Person %d claims to be the founder." % p.id
+		if p.id == sim.founder_id and p.kind != Person.Kind.FOUNDER:
+			return "Person %d has the founder's id." % p.id
+	return ""
+
+
 ## P3.1 spots: nobody shares one; workers and residents hold their own (their rank in their unit).
 static func _check_spots(sim: TowerSim) -> String:
 	var members: Dictionary[int, Array] = {}
@@ -96,7 +141,7 @@ static func _check_spots(sim: TowerSim) -> String:
 	ids.sort()
 	for pid: int in ids:
 		var p := sim.people[pid]
-		if p.kind != Person.Kind.VISITOR:
+		if p.is_tenant():
 			if not members.has(p.room_id):
 				members[p.room_id] = []
 			members[p.room_id].append(p.id)
@@ -109,7 +154,7 @@ static func _check_spots(sim: TowerSim) -> String:
 		if seen.has(key):
 			return "Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, p.room_id]
 		seen[key] = p.id
-		if p.kind != Person.Kind.VISITOR and members[p.room_id].find(p.id) != p.spot:
+		if p.is_tenant() and members[p.room_id].find(p.id) != p.spot:
 			return "Person %d is not at their own spot." % p.id
 	return ""
 
@@ -329,6 +374,11 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 		return "Person %d belongs to a room that does not exist." % p.id
 	var t := rules.get_type(room.type_id)
 	match p.kind:
+		Person.Kind.FOUNDER:
+			if not RoomSpots.shares_spots(t):
+				return "The founder is in a room he never spends the day in."
+			if p.state == Person.State.AWAY:
+				return "The founder is waiting outside, which never happens."
 		Person.Kind.VISITOR:
 			if t.capacity <= 0:
 				return "Person %d visits a room that takes no visitors." % p.id

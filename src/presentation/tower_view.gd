@@ -17,6 +17,7 @@ var shafts_root: Node2D
 var structure: StructureLayer
 ## People and lift cars from the simulation (drawn above rooms, below the building envelope).
 var sim_layer: SimLayer
+var marks: PeopleMarks
 ## P3.2: dims rooms with their lights off (above the people, below the building frame).
 var lighting: LightingLayer
 var effects: Effects
@@ -56,6 +57,10 @@ func _ready() -> void:
 	add_child(structure)
 	effects = Effects.new()
 	add_child(effects)
+	marks = PeopleMarks.new()
+	marks.name = "PeopleMarks"
+	marks.layer = sim_layer
+	add_child(marks)
 	preview = PlacementPreview.new()
 	add_child(preview)
 	shaft_handles = ShaftHandles.new()

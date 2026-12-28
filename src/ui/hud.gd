@@ -23,6 +23,9 @@ signal lift_resize_pressed(room_id: int, new_bottom: int, new_height: int)
 signal move_flight_pressed(room_id: int)
 ## A time control was pressed (a SimClock.Speed value).
 signal speed_selected(speed: int)
+## F2/N2: a new name typed for the person shown in the inspector ("" clears it).
+signal person_rename_requested(person_id: int, text: String)
+signal find_pressed
 
 const TOOL_SELECT := "select"
 const TOOL_DEMOLISH := "demolish"
@@ -76,6 +79,14 @@ var _live_sized_for: String = ""
 ## The links currently shown ([text, room id] pairs): an unchanged refresh keeps the buttons.
 var _link_specs: Array[Array] = []
 var _info_demolish: Button
+## F2/N2 person inspector: the name field (workers and residents only) and why a name was refused.
+var _person_row: VBoxContainer
+var person_name_edit: LineEdit
+var _person_error: Label
+## The person the inspector shows (0 = a room or nothing), and whose name the field was filled
+## with: a refresh never overwrites what the player is typing.
+var shown_person_id: int = 0
+var find_button: Button
 var _info_move_flight: Button
 var _move_flight_room: int = -1
 var _lift_row: GridContainer
@@ -249,6 +260,8 @@ func _build_top_bar(parent: Control) -> void:
 	row.add_child(_dirty_label)
 	undo_button = _bar_button(row, "Undo", "Undo last construction or demolition (Ctrl+Z)", undo_pressed)
 	redo_button = _bar_button(row, "Redo", "Redo (Ctrl+Y or Ctrl+Shift+Z)", redo_pressed)
+	find_button = _bar_button(row, "Find", "Find Shano or anyone by name (Ctrl+F)", find_pressed)
+	find_button.name = "FindButton"
 	finances_button = _bar_button(row, "Finances", "Accounts, occupancy and traffic (B)", finances_pressed)
 	save_button = _bar_button(row, "Save", "Save the game (Ctrl+S)", save_pressed)
 	menu_button = _bar_button(row, "Menu", "Pause menu (Esc)", menu_pressed)
@@ -409,6 +422,27 @@ func _build_info_panel(parent: Control) -> void:
 	col.add_child(_info_live_box)
 	# U3 links to related structures, straight under the description so they are visible as the
 	# inspector opens (above the lift buttons and their reasons).
+	_person_row = VBoxContainer.new()
+	_person_row.name = "PersonNameRow"
+	_person_row.add_theme_constant_override("separation", 4)
+	_person_row.visible = false
+	person_name_edit = LineEdit.new()
+	person_name_edit.name = "PersonNameEdit"
+	person_name_edit.placeholder_text = "Type a name, then press Enter"
+	person_name_edit.max_length = TowerSim.MAX_NAME_LENGTH + 8 # room to type spaces that get tidied
+	person_name_edit.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
+	person_name_edit.text_submitted.connect(func(text: String) -> void:
+		if shown_person_id != 0:
+			person_rename_requested.emit(shown_person_id, text))
+	_person_row.add_child(person_name_edit)
+	_person_error = UiTheme.label("")
+	_person_error.name = "PersonNameError"
+	_person_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_person_error.custom_minimum_size = Vector2(COLUMN_WIDTH - 40.0, 0)
+	_person_error.add_theme_color_override("font_color", UiTheme.NEGATIVE.lightened(0.2))
+	_person_error.visible = false
+	_person_row.add_child(_person_error)
+	col.add_child(_person_row)
 	_links = VBoxContainer.new()
 	_links.name = "InspectorLinks"
 	_links.add_theme_constant_override("separation", 4)
@@ -523,7 +557,7 @@ func set_active_tool(tool_id: String) -> void:
 	for id: String in tool_buttons:
 		tool_buttons[id].set_pressed_no_signal(id == tool_id)
 	if tool_id == TOOL_SELECT:
-		show_info("Select", "Click a room to inspect it.\n\nDrag to pan the view (also middle/right drag, WASD or arrows; hold Space and drag with any tool) · Mouse wheel: zoom · Home: reset view · F1: all controls.", false)
+		show_info("Select", "Click a room or a person to inspect it. Ctrl+F: find Shano or anyone you have named.\n\nDrag to pan the view (also middle/right drag, WASD or arrows; hold Space and drag with any tool) · Mouse wheel: zoom · Home: reset view · F1: all controls.", false)
 	elif tool_id == TOOL_DEMOLISH:
 		show_info("Demolish", "Click a room to remove it. You receive a %d%% refund of its construction cost.\n\nRooms that support other rooms cannot be removed until those rooms are gone (the rooms above, or for a basement, the levels below it).\n\nLobby sections built side by side form one lobby. Demolishing removes the whole lobby in one step, and only once nothing stands on or below any part of it." % rules.refund_percent, false)
 	else:
@@ -569,6 +603,7 @@ func _size_live_block(t: RoomType) -> void:
 
 
 func show_info(title: String, body: String, demolish_button: bool) -> void:
+	_hide_person()
 	_set_info_text(title, body, demolish_button)
 	_set_links([])
 	_lift_row.visible = false
@@ -591,6 +626,45 @@ func _set_info_text(title: String, body: String, demolish_button: bool) -> void:
 
 
 ## `live`: current figures from the simulation (RoomStatus), shown under the room details.
+## F2/N2: the inspector for one person: their name as the title, role, place and what they are
+## doing, and a name field for workers and residents (the founder's name is permanent). Called a
+## few times a second while time runs; the field is refilled only when another person is shown.
+func show_person_info(sim: TowerSim, state: TowerState, p: Person) -> void:
+	var fresh := shown_person_id != p.id
+	if fresh:
+		show_info("", "", false)
+		shown_person_id = p.id
+		_person_error.visible = false
+	_set_info_text(sim.person_name(p), PersonStatus.describe(sim, state, p), false)
+	var editable := sim.can_rename(p)
+	_person_row.visible = editable
+	person_name_edit.editable = editable
+	if fresh:
+		person_name_edit.text = sim.names.get(p.id, "")
+
+
+## After a rename attempt: "" clears the reason and shows the accepted name in the field.
+func set_person_name_result(error: String, accepted: String) -> void:
+	_person_error.text = error
+	_person_error.visible = error != ""
+	if error == "":
+		person_name_edit.text = accepted
+
+
+func person_error_text() -> String:
+	return _person_error.text if _person_error.visible else ""
+
+
+func _hide_person() -> void:
+	if shown_person_id == 0:
+		return
+	shown_person_id = 0
+	_person_row.visible = false
+	_person_error.visible = false
+	if person_name_edit.has_focus():
+		person_name_edit.release_focus()
+
+
 ## The inspector's links to related structures (U3): a shaft links to every lobby it stands in,
 ## a lobby to every shaft standing in it. Empty when there are none.
 func inspector_link_buttons() -> Array[Button]:
@@ -694,6 +768,7 @@ func _crossing_lines(state: TowerState, room: RoomInstance) -> String:
 
 
 func show_room_info(state: TowerState, room: RoomInstance, live: String = "") -> void:
+	_hide_person()
 	var t := rules.get_type(room.type_id)
 	var place := "%s, bays %d–%d" % [_floor_title(room.floor_index), room.bay, room.end_bay() - 1]
 	if room.height > 1:

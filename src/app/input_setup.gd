@@ -18,6 +18,7 @@ static func ensure_actions() -> void:
 	_add("undo", [_key(KEY_Z, true)])
 	_add("redo", [_key(KEY_Y, true), _key(KEY_Z, true, true)])
 	_add("save_game", [_key(KEY_S, true)])
+	_add("find_people", [_key(KEY_F, true)])
 	_add("load_game", [_key(KEY_O, true)])
 	_add("tool_select", [_key(KEY_Q)])
 	_add("tool_1", [_key(KEY_1), _key(KEY_KP_1)])

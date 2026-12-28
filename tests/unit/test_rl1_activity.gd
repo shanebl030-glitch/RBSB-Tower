@@ -313,6 +313,7 @@ func test_flat_lighting_agrees_with_activity() -> void:
 ## lift transfers as P2, the same final state and save, no save format change.
 func test_rl1_changes_no_behaviour_or_save() -> void:
 	var sim := _mixed()
+	sim.founder_visits = false # the recorded P2 baseline predates the founder (F1)
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
 	var n := [0]
@@ -334,10 +335,11 @@ func test_rl1_changes_no_behaviour_or_save() -> void:
 	var save := SaveCodec.encode(state, 1, sim)
 	before_each()
 	var plain := _mixed()
+	plain.founder_visits = false
 	plain.run(plain.day_start(3) - plain.now())
 	check_eq(JSON.stringify(plain.snapshot()).sha256_text(), snap.sha256_text(), "identical simulation state with or without RL1")
 	check_eq(SaveCodec.encode(state, 1, plain).sha256_text(), save.sha256_text(), "identical save")
-	check_eq(SaveCodec.SCHEMA_VERSION, 9, "no save format change for RL1")
+	check_eq(SaveCodec.SCHEMA_VERSION, 10, "no save format change for RL1 (format 10 is F1's founder and names record)")
 
 
 ## A save made at night reloads to exactly the same activities for everyone.

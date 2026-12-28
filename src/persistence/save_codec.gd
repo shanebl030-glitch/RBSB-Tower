@@ -35,13 +35,18 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 9
+const SCHEMA_VERSION := 10
+## Written while a lift shaft passes through a room other than a lobby (U4).
+const ROOM_CROSSING_VERSION := 9
 ## Written whenever the tower has no shaft inside a lobby (readable by the previous release).
 const PLAIN_SCHEMA_VERSION := 7
 ## Written while a shaft stands in a lobby but crosses no other room (U3).
 const LOBBY_LAYER_VERSION := 8
 ## Format 9 (U4) adds, to the state: "lift_gap_bays" (the spacing in force when written) and
 ## "legacy_close_pairs" (grandfathered close shafts, [a < b, first floor, last floor], sorted).
+## Format 10 (F1/N1, PR #3) adds, to the simulation: "founder_id" (the founder's person id, 0 =
+## not met yet) and "names" ([person id, name], ascending). Written only once the founder has
+## visited or someone has a name; otherwise the older formats are written as before.
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## Upper bound on the stored clock (about 27,000 years of game time); rejects absurd values.
@@ -50,7 +55,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Migrations from older schema versions: version -> Callable(doc: Dictionary, rules: GameRules)
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
-static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9}
+static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10}
 
 
 class DecodeResult:
@@ -66,13 +71,20 @@ class DecodeResult:
 
 
 static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = null) -> String:
-	var state_dict := state_to_dict(state)
 	if sim != null:
 		assert(sim.state == state, "The simulation belongs to a different tower.")
-		state_dict["sim"] = sim.snapshot()
+	var version := version_for(state, sim)
+	var state_dict := state_to_dict(state, version)
+	if sim != null:
+		var snap := sim.snapshot()
+		if version < SCHEMA_VERSION:
+			# No founder and no names (version_for): an older-format file never holds the keys.
+			snap.erase("founder_id")
+			snap.erase("names")
+		state_dict["sim"] = snap
 	var doc := {
 		"format": FORMAT_ID,
-		"schema_version": version_for(state),
+		"schema_version": version,
 		"game_version": ProjectSettings.get_setting("application/config/version", "0.0.0"),
 		"saved_at_unix": saved_at_unix if saved_at_unix >= 0 else int(Time.get_unix_time_from_system()),
 		"state": state_dict,
@@ -81,11 +93,14 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 	return JSON.stringify(doc, "\t", true)
 
 
-## The format a save of this tower is written in: 9 only while a shaft passes through a room
-## other than a lobby (U4), 8 while one stands only in lobbies (U3), otherwise 7.
-static func version_for(state: TowerState) -> int:
-	if state.has_room_crossing():
+## The format a save of this tower is written in: 10 once the simulation holds the founder or a
+## name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
+## one stands only in lobbies (U3), otherwise 7.
+static func version_for(state: TowerState, sim: TowerSim = null) -> int:
+	if sim != null and sim.has_identity_records():
 		return SCHEMA_VERSION
+	if state.has_room_crossing():
+		return ROOM_CROSSING_VERSION
 	return LOBBY_LAYER_VERSION if state.has_overlap() else PLAIN_SCHEMA_VERSION
 
 
@@ -110,7 +125,7 @@ static func state_to_dict(state: TowerState, version: int = -1) -> Dictionary:
 		"plot": {"width_bays": state.rules.plot_width, "floors": state.rules.floor_count,
 			"basement_floors": state.rules.basement_floors},
 		"rooms": room_list,
-	}.merged({"lift_gap_bays": state.rules.lift_min_gap_bays, "legacy_close_pairs": state.close_pairs()} if version >= 9 else {})
+	}.merged({"lift_gap_bays": state.rules.lift_min_gap_bays, "legacy_close_pairs": state.close_pairs()} if version >= ROOM_CROSSING_VERSION else {})
 
 
 ## SHA-256 of the canonical state: keys sorted, rooms ordered by (floor, bay, id), so the value
@@ -197,7 +212,7 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 	# Re-derive the canonical state from validated data and compare checksums. This detects
 	# truncation, manual edits and silent corruption of any stored field.
 	var canonical := state_to_dict(state, version.value)
-	if version.value >= 9:
+	if version.value >= ROOM_CROSSING_VERSION:
 		# Covered by the checksum exactly as stored (validated by _build_state).
 		canonical["lift_gap_bays"] = (doc["state"] as Dictionary)["lift_gap_bays"]
 		canonical["legacy_close_pairs"] = (doc["state"] as Dictionary)["legacy_close_pairs"]
@@ -207,7 +222,14 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 	if checksum(canonical) != String(doc["checksum"]):
 		return _fail(out, "The save file failed its integrity check (it was modified or corrupted).")
 	if raw_sim != null:
-		var restored: Variant = TowerSim.from_snapshot(state, _normalize_numbers(raw_sim))
+		var sim_data: Variant = _normalize_numbers(raw_sim)
+		if version.value < SCHEMA_VERSION and typeof(sim_data) == TYPE_DICTIONARY:
+			# F1/N1: a file older than format 10 has met no founder and named nobody.
+			if (sim_data as Dictionary).has("founder_id") or (sim_data as Dictionary).has("names"):
+				return _fail(out, "The save file has an invalid structure for its format version.")
+			sim_data["founder_id"] = 0
+			sim_data["names"] = []
+		var restored: Variant = TowerSim.from_snapshot(state, sim_data)
 		if restored is String:
 			return _fail(out, "The save file's people and lifts are invalid: %s" % restored)
 		out.sim = restored
@@ -423,6 +445,13 @@ static func _migrate_8_to_9(doc: Dictionary, _rules: GameRules) -> Variant:
 	return doc.duplicate(true)
 
 
+## Schema 9 -> 10 (F1/N1): nothing in the stored document changes. After the checksum check,
+## decode() records that a file older than 10 has met no founder and named nobody (and rejects one
+## that claims either).
+static func _migrate_9_to_10(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
 static func _migrate_6_to_7(doc: Dictionary, rules: GameRules) -> Variant:
 	var old_state: Variant = doc.get("state", null)
 	if typeof(old_state) != TYPE_DICTIONARY or typeof(doc.get("checksum", null)) != TYPE_STRING:
@@ -548,9 +577,9 @@ static func _build_state(data: Dictionary, rules: GameRules, declared: int = SCH
 			return "The save file contains an invalid room layout: %s" % res.message
 	state.restore_counters(balance.value, spent.value, refunded.value, next_id.value,
 			income.value, expenses.value, clock_s.value)
-	if declared < SCHEMA_VERSION and state.has_room_crossing():
+	if declared < ROOM_CROSSING_VERSION and state.has_room_crossing():
 		return "The save file contains an invalid room layout: a lift shaft passes through a room, which this save format cannot hold."
-	if declared >= 9:
+	if declared >= ROOM_CROSSING_VERSION:
 		var gap := JsonInt.to_int(data.get("lift_gap_bays", null))
 		if not gap.ok or gap.value < 0 or gap.value > GameRules.MAX_LIFT_GAP:
 			return "The save file has an invalid lift spacing setting."

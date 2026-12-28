@@ -230,7 +230,11 @@ func test_a_working_day_brings_everyone_in_and_home() -> void:
 		if i % 300 == 0:
 			problems.append_array(sim.verify())
 	check(problems.is_empty(), "consistent through the morning: %s" % [problems.slice(0, 3)])
-	check_eq(sim.count_in_state(Person.State.IN_ROOM), workers, "all workers at their desks by 10:00")
+	var at_desks := 0
+	for p: Person in sim.people.values():
+		if p.kind == Person.Kind.WORKER and p.state == Person.State.IN_ROOM:
+			at_desks += 1
+	check_eq(at_desks, workers, "all workers at their desks by 10:00 (the founder, F1, is in a café)")
 	check(sim.waits_counted >= workers, "they rode the lift (%d rides)" % sim.waits_counted)
 	check(sim.max_wait < 900, "nobody waited 15 minutes (max %d s, average %.0f s)" % [sim.max_wait, sim.average_wait()])
 	# -> 20:00: everyone has left.
@@ -259,6 +263,8 @@ func test_lift_wait_is_queue_time_counted_at_boarding() -> void:
 		var expected := 0
 		var boarded := 0
 		for p: Person in sim.people.values():
+			if p.kind == Person.Kind.FOUNDER:
+				continue # F1: the day book describes tenants and visitors
 			var now_riding := p.state == Person.State.RIDING
 			if now_riding and not riding.has(p.id):
 				expected += t - p.wait_since
@@ -310,6 +316,8 @@ func test_ride_and_trip_times_are_recorded_separately_when_they_end() -> void:
 				finished += 1
 				trip_since.erase(pid)
 		for p: Person in sim.people.values():
+			if p.kind == Person.Kind.FOUNDER:
+				continue # F1: the day book describes tenants and visitors
 			if p.state == Person.State.RIDING:
 				boarded_at[p.id] = p.boarded_at
 			if p.trip_since >= 0:

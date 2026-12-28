@@ -2,7 +2,9 @@
 class_name Person
 extends RefCounted
 
-enum Kind { WORKER, RESIDENT, VISITOR }
+## FOUNDER (F1, PR #3 decision 8133943552): the one persistent founder, Shano. Never created by
+## the occupancy or visitor rules, never more than one, the same id on every visit (TowerSim).
+enum Kind { WORKER, RESIDENT, VISITOR, FOUNDER }
 enum State { AWAY, WALKING, WAITING, RIDING, ON_STAIRS, IN_ROOM }
 
 var id: int
@@ -40,6 +42,11 @@ func _init(p_id: int, p_kind: Kind, p_room: int) -> void:
 	id = p_id
 	kind = p_kind
 	room_id = p_room
+
+
+## Workers and residents: the people who belong to a unit (counted as population, own a spot).
+func is_tenant() -> bool:
+	return kind == Kind.WORKER or kind == Kind.RESIDENT
 
 
 func current_leg() -> TransportNetwork.Leg:
