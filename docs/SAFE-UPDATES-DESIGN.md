@@ -841,6 +841,12 @@ proposal (LARGE-TOWER-REQUIREMENTS.md).
   - only then does he run it.
 - Until that owner bootstrap, every key is a per-run CI or test key, created in a throwaway
   folder and deleted at the end.
+- **Closed by Option A (8196930430), pending James's review of the tool:** `tools/release/rbsb-release`
+  (a Python file driving the system OpenSSL; guide `docs/RELEASE-SIGNING.md`) makes the key as
+  encrypted PKCS#8 (AES-256-CBC, PBKDF2-HMAC-SHA256, 600,000 rounds). The passphrase reaches OpenSSL
+  only through a pipe, never in arguments, environment, output or files; the unencrypted key exists
+  only in the pipe between `genpkey` and `pkcs8`. The "encryption method" finding below is settled
+  by this. `tools/su1/rbsb_sign.gd` stays a test-keys-only tool.
 - **Custody:**
   - The private key is generated on Shano's machine into a folder only he can read (mode 0700,
     key file 0600). It is never typed, pasted, uploaded or put in CI.
@@ -1817,7 +1823,12 @@ tampered, wrong package, downgrade, symlink, swapped file after signing), plus a
 upgrade through it on Mint 21, 22 and Ubuntu 22.04, 24.04, with saves, names and settings intact.
 CI cannot show the polkit password prompt: that and the restart are checked on Shano's machine.
 
-**Open for Shano and James: a real signing key before beta2.** `rbsb_sign` is still test-keys-only
+**Decided: Option A (Shano, via James 8196930430).** The tool is `tools/release/rbsb-release`
+(owner guide and review notes: `docs/RELEASE-SIGNING.md`). It waits for James's independent review
+and rebuild before Shano makes the production key. The original options are kept below for the
+record.
+
+**Was open for Shano and James: a real signing key before beta2.** `rbsb_sign` is still test-keys-only
 (§14.3 (a): the private key file is not passphrase-encrypted, and the owner bootstrap waits for
 James's independent rebuild). Without Shano's public key inside beta2, beta2 can't verify a real
 beta3. Options:

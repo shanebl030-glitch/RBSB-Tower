@@ -256,23 +256,30 @@ jobs:
           godot --headless --path . --script res://tools/make_named_save.gd -- --dir="$GITHUB_WORKSPACE/test-output/deb-save"
           godot --headless --path . -- --save-info="$GITHUB_WORKSPACE/test-output/deb-save/slot_1.rbsbsave" | grep -q "(3 named)"
 
+      - name: Release signing tool, Option A (TEST keys and passphrases only; game-side checks included)
+        run: bash tools/tests/test_release_key.sh
+
       - name: PKG3 install-helper inputs (two packages trusting a throwaway TEST key; never uploaded as candidates)
         run: |
           set -euo pipefail
           test -z "$(dpkg-deb -c dist/deb/rbsb-tower-beta_*~beta2_amd64.deb | grep '/trust/')"
           echo "A package built without --trust-key carries no trusted key"
           K="$RUNNER_TEMP/pkg3-test-keys"; mkdir -p "$K" pkg3-input
-          for k in trusted other; do
-            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$K/$k.key" 2>/dev/null
-            openssl pkey -in "$K/$k.key" -pubout -out "$K/$k.pub.pem"
-          done
+          # The trusted key is made and used exactly as Shano will (rbsb-release: encrypted key,
+          # passphrase through a pipe). TEST passphrase, throwaway folder; "other" is an untrusted key.
+          TP="ci throwaway TEST passphrase $GITHUB_RUN_ID"
+          python3 -I tools/release/rbsb-release keygen "$K/trusted" --passphrase-fd 3 3< <(printf '%s\n' "$TP")
+          cp "$K/trusted/release-key.pub.pem" "$K/trusted.pub.pem"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$K/other.key" 2>/dev/null
           cp -a dist/deb "$RUNNER_TEMP/deb-normal"
           for n in 1 2; do
             tools/deb.sh --beta "$n" --trust-key "$K/trusted.pub.pem" >/dev/null
             d="rbsb-tower-beta_0.2.0~beta${n}_amd64.deb"
             cp "dist/deb/$d" pkg3-input/
             godot --headless --path . --script res://tools/package/deb_manifest.gd -- --deb "$PWD/pkg3-input/$d" --key "$K/trusted.pub.pem" --commit "$(git rev-parse HEAD)"
-            openssl dgst -sha256 -sign "$K/trusted.key" -out "pkg3-input/$d.manifest.json.sig" "pkg3-input/$d.manifest.json"
+            python3 -I tools/release/rbsb-release sign "pkg3-input/$d.manifest.json" --key "$K/trusted/release-key.enc.pem" \
+              --trust "$K/trusted/trust.json" --yes --passphrase-fd 3 3< <(printf '%s\n' "$TP")
+            cmp "$K/trusted/trust.json" <(dpkg-deb --fsys-tarfile "dist/deb/$d" | tar -xO ./opt/rbsb-tower-beta/trust/trust.json)
             godot --headless --path . --script res://tools/su1/rbsb_sign.gd -- --verify "pkg3-input/$d.manifest.json" "pkg3-input/$d.manifest.json.sig" --trust-key "$K/trusted.pub.pem" | grep -q "^VERIFIED"
           done
           d2=pkg3-input/rbsb-tower-beta_0.2.0~beta2_amd64.deb.manifest.json
@@ -371,3 +378,8 @@ jobs:
         env:
           RBSB_DEB_TEST_DISPOSABLE: "1"
         run: bash tools/tests/test_pkg3_helper.sh pkg3-input
+
+      - name: Release signing tool on this system's own Python and OpenSSL (${{ matrix.image }}; TEST keys only)
+        run: |
+          command -v python3 >/dev/null && command -v openssl >/dev/null || { apt-get update -qq && apt-get install -y -qq python3 openssl >/dev/null; }
+          bash tools/tests/test_release_key.sh

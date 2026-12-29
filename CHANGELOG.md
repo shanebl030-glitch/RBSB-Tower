@@ -7,6 +7,17 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Release signing, Option A: Shano's offline, passphrase-encrypted key (awaiting review)
+- `tools/release/rbsb-release`: makes, checks and uses one release key on the owner's own computer
+  (RSA-3072, encrypted PKCS#8 with AES-256 and PBKDF2-SHA256 at 600,000 rounds, by the system OpenSSL);
+  signs a package description only after checking the package beside it and the key's validity
+  for that beta in the trust file; writes rotation and revocation trust files; `self-test`.
+- The passphrase is typed without echo and reaches OpenSSL only through a pipe; never an argument,
+  environment variable, output or file. Nothing is overwritten; failures leave no partial output.
+- `docs/RELEASE-SIGNING.md`: review and rebuild steps, key making, signing, backup, recovery,
+  rotation and revocation. 62 checks (`tools/tests/test_release_key.sh`), run in CI on four systems;
+  CI's PKG3 helper inputs are now signed with this tool. No production key exists: TEST keys only.
+
 ### Security fix: commands never pass through a shell (found during PKG3 testing)
 - On Godot 4.7.2, `OS.execute` runs a command through `/bin/sh` with each argument inside double
   quotes, so `$…`, `$(…)` and backquotes in an argument were interpreted. A folder named, for

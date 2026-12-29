@@ -1,9 +1,8 @@
 ## rbsb-sign: signing and checking update manifests (SAFE-UPDATES-DESIGN §5.5, §5.7, §14.3 (a)).
 ##
-## SU1 status: for TEST KEYS ONLY. It is not yet the reviewed tool for Shano's real key:
-## - its private key file is not passphrase-encrypted (Godot has no encrypted-PEM writer; open
-##   finding, §14.3 (a));
-## - the owner bootstrap needs James's independent reproducible rebuild first.
+## Status: for TEST KEYS ONLY, permanently. Its private key file is not passphrase-encrypted
+## (Godot has no encrypted-PEM writer). Shano's real key is made and used only with
+## tools/release/rbsb-release (Option A, docs/RELEASE-SIGNING.md), after James's review.
 ## Neither CI nor Claude ever signs a real release.
 ##
 ## Usage (godot --headless --path . --script res://tools/su1/rbsb_sign.gd -- MODE ...):
