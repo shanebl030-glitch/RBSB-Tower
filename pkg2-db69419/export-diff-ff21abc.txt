@@ -1,0 +1,30 @@
+CI run 52404982289 (commit ff21abc), tools/pck_diff.py output, first export vs second:
+DIFFERS .godot/global_script_class_cache.cfg: 20dbccee1d52 12747B vs a6cbd3f6f3d1 12747B
+DIFFERS .godot/uid_cache.bin: a98fa7119de8 3341B vs d08f8a5037e1 3341B
+2 entries differ of 159
+
+Exported class list order, tail, in the two packs (unified diff of .godot/global_script_class_cache.cfg):
+--- first-export
++++ second-export
+@@ -578,2 +578,10 @@
+ "base": &"RefCounted",
++"class": &"CanonicalJson",
++"icon": "",
++"is_abstract": false,
++"is_tool": false,
++"language": &"GDScript",
++"path": "res://updater/canonical_json.gd"
++}, {
++"base": &"RefCounted",
+ "class": &"SaveSnapshot",
+@@ -584,10 +592,2 @@
+ "path": "res://updater/save_snapshot.gd"
+-}, {
+-"base": &"RefCounted",
+-"class": &"CanonicalJson",
+-"icon": "",
+-"is_abstract": false,
+-"is_tool": false,
+-"language": &"GDScript",
+-"path": "res://updater/canonical_json.gd"
+ }]
