@@ -2,18 +2,24 @@
 # Builds the rbsb-tower-beta Debian package (PKG1, SAFE-UPDATES-DESIGN section 23.2) from the
 # exported game in build/linux (run tools/build.sh first). Created By Shane BlackbuRn
 #
-# Usage: tools/deb.sh --beta N [--private-atlases]
+# Usage: tools/deb.sh --beta N [--private-atlases] [--trust-key PUBLIC.pem]
 #   --beta N            the beta number, 1-9999: the package version is <game version>~beta<N>,
 #                       so dpkg/apt always order upgrades correctly; N never goes down.
 #   --private-atlases   PRIVATE BETAS ONLY: also install the git-ignored people and founder sprite
 #                       sets (private_assets/people, private_assets/founder) beside the game. The
 #                       file is then named *.PRIVATE.deb and must never be attached to public GitHub,
 #                       evidence branches or CI artefacts (decisions 8131443412, 8135797501).
+#   --trust-key PEM     PKG3: the release public key the installed game and its install helper trust
+#                       for later updates (written to /opt/rbsb-tower-beta/trust/trust.json). Public
+#                       keys only. Without it, the game's Install from file says the build has no
+#                       release key and stays disabled. CI uses a throwaway TEST key.
 # Output: dist/deb/rbsb-tower-beta_<version>_amd64[.PRIVATE].deb, its .sha256, and
 #         dist/deb/PACKAGE-INFO.txt (version, build commit, private atlases yes/no, file list).
 #
 # The package installs only into /opt/rbsb-tower-beta, /usr/games/rbsb-tower-beta,
-# /usr/share/applications, /usr/share/icons/hicolor, /usr/share/man and /usr/share/doc. It has NO maintainer
+# /usr/share/applications, /usr/share/icons/hicolor, /usr/share/man, /usr/share/doc, and (PKG3) the
+# install helper /usr/libexec/rbsb-tower-beta/install-update with its polkit action in
+# /usr/share/polkit-1/actions. It has NO maintainer
 # scripts: menu and icon caches are refreshed by dpkg's own triggers, so installing, upgrading,
 # removing or purging it can never touch anyone's home folder or saves.
 # Reproducible: fixed ownership (root), fixed timestamps (the commit time) and fixed file order.
@@ -22,14 +28,20 @@ cd "$(dirname "$0")/.."
 
 BETA=""
 PRIVATE=false
+TRUST_KEY=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --beta) BETA="${2:-}"; shift 2 ;;
     --private-atlases) PRIVATE=true; shift ;;
-    *) echo "usage: tools/deb.sh --beta N [--private-atlases]" >&2; exit 2 ;;
+    --trust-key) TRUST_KEY="${2:-}"; shift 2 ;;
+    *) echo "usage: tools/deb.sh --beta N [--private-atlases] [--trust-key PUBLIC.pem]" >&2; exit 2 ;;
   esac
 done
 [[ "$BETA" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "error: --beta must be a number from 1 to 9999" >&2; exit 2; }
+if [[ -n "$TRUST_KEY" ]]; then
+  test -s "$TRUST_KEY" || { echo "error: --trust-key $TRUST_KEY not found" >&2; exit 2; }
+  ! grep -q "PRIVATE KEY" "$TRUST_KEY" || { echo "error: --trust-key must be a PUBLIC key" >&2; exit 2; }
+fi
 
 PKG=rbsb-tower-beta
 OPT=/opt/rbsb-tower-beta
@@ -56,11 +68,14 @@ umask 022
 chmod 0755 "$ROOT"
 install -d "$ROOT/DEBIAN" "$ROOT$OPT" "$ROOT/usr/games" "$ROOT/usr/share/applications" \
   "$ROOT/usr/share/icons/hicolor/scalable/apps" "$ROOT/usr/share/doc/$PKG" "$ROOT/usr/share/man/man6" \
-  "$ROOT/usr/share/lintian/overrides"
+  "$ROOT/usr/share/lintian/overrides" "$ROOT/usr/libexec/$PKG" "$ROOT/usr/share/polkit-1/actions"
 install -m 0755 build/linux/RBSB-Tower.x86_64 "$ROOT$OPT/RBSB-Tower.x86_64"
 install -m 0644 build/linux/RBSB-Tower.pck "$ROOT$OPT/RBSB-Tower.pck"
 install -m 0644 packaging/deb/override.cfg "$ROOT$OPT/override.cfg"
 install -m 0755 packaging/deb/rbsb-tower-beta "$ROOT/usr/games/rbsb-tower-beta"
+install -m 0755 packaging/deb/install-update "$ROOT/usr/libexec/$PKG/install-update"
+install -m 0644 packaging/deb/org.rbsb.tower-beta.install-update.policy \
+  "$ROOT/usr/share/polkit-1/actions/org.rbsb.tower-beta.install-update.policy"
 gzip -9n < packaging/deb/rbsb-tower-beta.6 > "$ROOT/usr/share/man/man6/rbsb-tower-beta.6.gz"
 chmod 0644 "$ROOT/usr/share/man/man6/rbsb-tower-beta.6.gz"
 install -m 0644 packaging/deb/lintian-overrides "$ROOT/usr/share/lintian/overrides/$PKG"
@@ -74,6 +89,14 @@ fi
 
 # Notices and the engine's own listing of the pack (made from an empty folder).
 GODOT_BIN="${GODOT:-godot}"
+TRUST_ID="none (Install from file is disabled in this build)"
+if [[ -n "$TRUST_KEY" ]]; then
+  install -d -m 0755 "$ROOT$OPT/trust"
+  "$GODOT_BIN" --headless --path . --script res://tools/package/trust_file.gd -- "$(realpath "$TRUST_KEY")" "$ROOT$OPT/trust/trust.json" >/dev/null 2>&1
+  test -s "$ROOT$OPT/trust/trust.json" || { echo "error: could not write the trusted keys file" >&2; exit 1; }
+  chmod 0644 "$ROOT$OPT/trust/trust.json"
+  TRUST_ID="$(sed -n 's/.*"key_id":"\([0-9a-f]\{64\}\)".*/\1/p' "$ROOT$OPT/trust/trust.json")"
+fi
 DOC="$ROOT/usr/share/doc/$PKG"
 "$GODOT_BIN" --headless --script tools/package/notices.gd -- "$DOC/THIRD-PARTY-NOTICES.txt" >/dev/null 2>&1
 test -s "$DOC/THIRD-PARTY-NOTICES.txt" || { echo "error: could not write THIRD-PARTY-NOTICES.txt" >&2; exit 1; }
@@ -112,7 +135,7 @@ Version: $VERSION
 Architecture: amd64
 Maintainer: Shane BlackbuRn <shanebl030-glitch@users.noreply.github.com>
 Installed-Size: $SIZE
-Depends: libc6 (>= 2.28), libgl1, libx11-6, libxcursor1, libxext6, libxi6, libxinerama1, libxrandr2, libxrender1, libfontconfig1
+Depends: libc6 (>= 2.28), libgl1, libx11-6, libxcursor1, libxext6, libxi6, libxinerama1, libxrandr2, libxrender1, libfontconfig1, pkexec | policykit-1, openssl, python3
 Recommends: libasound2 | libasound2t64, libpulse0, libxkbcommon0, libdbus-1-3, libudev1
 Section: games
 Priority: optional
@@ -144,6 +167,7 @@ dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$DEB" >/dev/null
   echo "Version: $VERSION (beta $BETA)"
   echo "Game build: $COMMIT"
   echo "Private people sprites: $ATLASES"
+  echo "Trusted release key: $TRUST_ID"
   echo "SHA-256: $(cut -d' ' -f1 "$OUT/$NAME.deb.sha256")"
   echo
   dpkg-deb --contents "$DEB" | awk '{print $1, $6}'

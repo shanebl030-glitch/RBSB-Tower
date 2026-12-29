@@ -1828,6 +1828,29 @@ beta3. Options:
 - **B:** beta2 ships PKG3 with no real key. Install from file then stays visibly disabled
   ("Not set up yet: this build has no release key"), and beta3 is installed with `apt` as now.
 
+#### 23.7f.1 Status (PKG3a and PKG3b built; PKG3c next)
+
+- **PKG3a** (`eed33b7`): `DebManifest` (version 2, kind `deb`), `ManifestVerifier.verify_deb`,
+  `DebFileCheck` (newer by dpkg order, regular file, signed name/size/SHA-256, `dpkg-deb -f`
+  identity). 9 tests, 122 checks; six mutations each caught.
+- **PKG3b**: `/usr/libexec/rbsb-tower-beta/install-update` (Python standard library, `-I`),
+  polkit action `org.rbsb.tower-beta.install-update` (`auth_admin` for any, inactive and active
+  sessions; nothing remembered), `Depends: pkexec | policykit-1, openssl, python3`.
+  `tools/deb.sh --trust-key PUBLIC.pem` writes `/opt/rbsb-tower-beta/trust/trust.json` (public
+  keys only; private keys refused). Without it the package carries no key and the game will say
+  Install from file is not set up. `tools/package/deb_manifest.gd` writes the description;
+  `rbsb_sign --sign` now signs `deb` descriptions as well as archives.
+- **Helper test** (`tools/tests/test_pkg3_helper.sh`, CI job `pkg3-helper` on Ubuntu 22.04/24.04
+  and Mint 21/22, TEST keys made per run): 26 checks: dependencies and ownership; refuses the
+  installed version again, a changed byte, a truncated file, an edited description, an untrusted
+  signature, a link, a file owned by someone else, a renamed file, the older package under the
+  newer description, no arguments, and running without root; saves unchanged and no work folder
+  left after each; the signed update installs; replay and downgrade are then refused; purge
+  keeps saves. Local run (Ubuntu 24.04 container): all 26 passed; four helper mutations (hash,
+  owner, newer, signature) each caught.
+- **Not testable in CI:** the polkit password dialog itself (no desktop session). It is checked
+  on Shano's Mint machine with beta2.
+
 ### 23.8 Decisions for Shano
 | # | Decision | Recommendation |
 |---|---|---|

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- RBSB-Tower private beta: install a verified update (PKG3, decision D10).
+     The administrator's password is asked every time; nothing is remembered.
+     Created By Shane BlackbuRn -->
+<policyconfig>
+  <vendor>RBSB-Tower</vendor>
+  <action id="org.rbsb.tower-beta.install-update">
+    <description>Install an update of RBSB-Tower (Beta)</description>
+    <message>RBSB-Tower (Beta) wants to install a verified update. Authentication is required.</message>
+    <icon_name>rbsb-tower-beta</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/rbsb-tower-beta/install-update</annotate>
+  </action>
+</policyconfig>

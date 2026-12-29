@@ -256,6 +256,39 @@ jobs:
           godot --headless --path . --script res://tools/make_named_save.gd -- --dir="$GITHUB_WORKSPACE/test-output/deb-save"
           godot --headless --path . -- --save-info="$GITHUB_WORKSPACE/test-output/deb-save/slot_1.rbsbsave" | grep -q "(3 named)"
 
+      - name: PKG3 install-helper inputs (two packages trusting a throwaway TEST key; never uploaded as candidates)
+        run: |
+          set -euo pipefail
+          test -z "$(dpkg-deb -c dist/deb/rbsb-tower-beta_*~beta2_amd64.deb | grep '/trust/')"
+          echo "A package built without --trust-key carries no trusted key"
+          K="$RUNNER_TEMP/pkg3-test-keys"; mkdir -p "$K" pkg3-input
+          for k in trusted other; do
+            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$K/$k.key" 2>/dev/null
+            openssl pkey -in "$K/$k.key" -pubout -out "$K/$k.pub.pem"
+          done
+          cp -a dist/deb "$RUNNER_TEMP/deb-normal"
+          for n in 1 2; do
+            tools/deb.sh --beta "$n" --trust-key "$K/trusted.pub.pem" >/dev/null
+            d="rbsb-tower-beta_0.2.0~beta${n}_amd64.deb"
+            cp "dist/deb/$d" pkg3-input/
+            godot --headless --path . --script res://tools/package/deb_manifest.gd -- --deb "$PWD/pkg3-input/$d" --key "$K/trusted.pub.pem" --commit "$(git rev-parse HEAD)"
+            openssl dgst -sha256 -sign "$K/trusted.key" -out "pkg3-input/$d.manifest.json.sig" "pkg3-input/$d.manifest.json"
+            godot --headless --path . --script res://tools/su1/rbsb_sign.gd -- --verify "pkg3-input/$d.manifest.json" "pkg3-input/$d.manifest.json.sig" --trust-key "$K/trusted.pub.pem" | grep -q "^VERIFIED"
+          done
+          d2=pkg3-input/rbsb-tower-beta_0.2.0~beta2_amd64.deb.manifest.json
+          openssl dgst -sha256 -sign "$K/other.key" -out "$d2.other.sig" "$d2"
+          ! godot --headless --path . --script res://tools/su1/rbsb_sign.gd -- --verify "$d2" "$d2.other.sig" --trust-key "$K/trusted.pub.pem"
+          echo "The game's verifier and openssl agree on both signatures"
+          lintian --fail-on error,warning pkg3-input/*.deb
+          rm -rf "$K" dist/deb && mv "$RUNNER_TEMP/deb-normal" dist/deb
+
+      - name: Upload the PKG3 install-helper inputs (TEST key packages; not candidates)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg3-helper-input
+          path: pkg3-input/
+          retention-days: 7
+
       - name: Upload the Debian packages for the lifecycle tests (Classic people only, synthetic save)
         uses: actions/upload-artifact@v4
         with:
@@ -313,3 +346,28 @@ jobs:
         run: |
           grep PRETTY_NAME /etc/os-release
           bash tools/tests/test_deb_lifecycle.sh input/dist/deb/*~beta1_amd64.deb input/dist/deb/*~beta2_amd64.deb input/test-output/deb-save/slot_1.rbsbsave
+
+  # PKG3 (SAFE-UPDATES-DESIGN section 23.7f): the root install helper on clean Ubuntu and Linux Mint.
+  pkg3-helper:
+    needs: test-and-build-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "linuxmintd/mint21-amd64", "linuxmintd/mint22-amd64"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg3-helper-input
+          path: pkg3-input
+
+      - name: Signed update via the install helper; tampered, swapped, linked, foreign, replayed and older inputs refused (${{ matrix.image }})
+        env:
+          RBSB_DEB_TEST_DISPOSABLE: "1"
+        run: bash tools/tests/test_pkg3_helper.sh pkg3-input

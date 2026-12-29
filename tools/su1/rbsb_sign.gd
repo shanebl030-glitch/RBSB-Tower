@@ -70,7 +70,9 @@ func _sign(manifest_path: String, key_path: String, yes: bool) -> int:
 	if not parsed.ok:
 		printerr("refused: %s" % parsed.error)
 		return 1
-	var valid := UpdateManifest.validate(parsed.value)
+	# PKG3: a package description (manifest version 2, kind "deb") or an archive one (version 1).
+	var is_deb: bool = typeof(parsed.value) == TYPE_DICTIONARY and (parsed.value as Dictionary).get("manifest_version") == DebManifest.VERSION
+	var valid := DebManifest.validate(parsed.value) if is_deb else UpdateManifest.validate(parsed.value)
 	if not valid.ok:
 		printerr("refused: %s" % valid.error)
 		return 1
@@ -88,7 +90,10 @@ func _sign(manifest_path: String, key_path: String, yes: bool) -> int:
 		printerr("refused: the manifest names key %s, this key is %s" % [m.key_id, key.key_id])
 		return 1
 	print("About to sign RBSB-Tower %s, sequence %d" % [m.version, m.sequence])
-	print("  archive %s (%d bytes), SHA-256 %s" % [m.archive.name, m.archive.bytes, m.archive.sha256])
+	if is_deb:
+		print("  package %s (%d bytes), SHA-256 %s" % [m.deb.name, m.deb.size, m.deb.sha256])
+	else:
+		print("  archive %s (%d bytes), SHA-256 %s" % [m.archive.name, m.archive.bytes, m.archive.sha256])
 	print("  key %s" % key.key_id)
 	if not yes:
 		print("Type yes to sign: ")
@@ -97,7 +102,7 @@ func _sign(manifest_path: String, key_path: String, yes: bool) -> int:
 			return 1
 	var sig := Crypto.new().sign(HashingContext.HASH_SHA256, RsaKey.sha256_raw(bytes), priv)
 	var trust: TrustState = TrustState.bootstrap(RsaKey.pem_of(key.der)).value
-	var check := ManifestVerifier.verify(bytes, sig, trust)
+	var check := ManifestVerifier.verify_deb(bytes, sig, trust) if is_deb else ManifestVerifier.verify(bytes, sig, trust)
 	if not check.ok:
 		printerr("refused: the signature did not verify (%s)" % check.error)
 		return 1
@@ -116,7 +121,11 @@ func _verify(manifest_path: String, sig_path: String, pub: String) -> int:
 	if not t.ok:
 		printerr("refused: %s" % t.error)
 		return 1
-	var r := ManifestVerifier.verify(FileAccess.get_file_as_bytes(manifest_path), FileAccess.get_file_as_bytes(sig_path), t.value)
+	var mbytes := FileAccess.get_file_as_bytes(manifest_path)
+	var sbytes := FileAccess.get_file_as_bytes(sig_path)
+	var r := ManifestVerifier.verify(mbytes, sbytes, t.value)
+	if not r.ok and r.code == "newer_updater_needed":
+		r = ManifestVerifier.verify_deb(mbytes, sbytes, t.value) # PKG3: a package description
 	if not r.ok:
 		print("REFUSED (%s): %s" % [r.code, r.error])
 		return 1
