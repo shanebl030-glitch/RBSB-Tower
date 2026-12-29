@@ -309,12 +309,16 @@ func _pkg_import() -> void:
 			var shown := _text_of(game.modal_host)
 			report.result = "complete" if shown.contains("Import complete") else ("not done: " + shown.substr(shown.find("Import not done")).left(400).c_escape())
 			_expect(shown.contains("Import complete"), "the import completes")
-			_expect(game.load_from_slot(into), "the imported tower loads through the game's Load path")
-			await _frames(5)
-			for n: String in qa_find:
-				var exact := game.sim.find_people(n).filter(func(pid: int) -> bool: return game.sim.names.get(pid, "") == n)
-				found[n] = exact.size()
-				_expect(exact.size() == 1, "%s found exactly once after the import (found %d)" % [n, exact.size()])
+			# A refused import (for example no backup possible) leaves nothing to load: report the
+			# refusal and stop here, rather than search a tower that was never loaded.
+			if shown.contains("Import complete"):
+				_expect(game.load_from_slot(into), "the imported tower loads through the game's Load path")
+				await _frames(5)
+				if game.sim != null:
+					for n: String in qa_find:
+						var exact := game.sim.find_people(n).filter(func(pid: int) -> bool: return game.sim.names.get(pid, "") == n)
+						found[n] = exact.size()
+						_expect(exact.size() == 1, "%s found exactly once after the import (found %d)" % [n, exact.size()])
 	_expect(UpdaterIO.sha256_file(src_save) == before, "the source save is unchanged")
 	_write_json("qa-pkg-import%s.json" % _suffix(), report)
 
