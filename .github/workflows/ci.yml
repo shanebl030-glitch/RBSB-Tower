@@ -140,7 +140,7 @@ jobs:
       - name: SU1 update package end to end (ustar archive, test-key signing, strict staging; reproducible)
         run: tools/tests/test_update_package.sh
 
-      - name: SU2b rename never copies across bind mounts (same device number, EXDEV)
+      - name: SU2b/PKG2.2 rename never copies across bind mounts (same device number, EXDEV), also with Ubuntu 22.04 coreutils 8.32
         run: tools/tests/test_rename_bind_mount.sh
 
       - name: SU2b snapshot on a nearly full disk (real tmpfs ENOSPC)

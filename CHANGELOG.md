@@ -7,6 +7,18 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### PKG2.2: the tower import works on Mint 21 / Ubuntu 22.04 (owner condition 8169883813)
+- The import's backup used a rename option only in coreutils 9.4, so on Mint 21 / Ubuntu 22.04
+  (coreutils 8.32) the import refused. It now works there with the same safety:
+  - the updater layer checks which options `mv` and `cp` support;
+  - on 8.32 a no-replace rename is allowed only within one mount (findmnt mount ID), where it
+    can't turn into a copy; anything else is refused before any change;
+  - exclusive copies use `cp -n` where `--update=none` doesn't exist;
+  - nothing about backup durability or never overwriting changed.
+- Tests: `test_pkg22_old_coreutils` (9), the updater suites run with Ubuntu 22.04's real 8.32
+  tools, the bind-mount test repeated with 8.32, and the package lifecycle test now expects the
+  import to succeed on Ubuntu 22.04 and Mint 21. Not yet tested on a real Mint 21 machine.
+
 ### Fix: save scripts now handle the installed beta's own folder
 - `find-my-saves.sh`, `backup-my-saves.sh` and `copy-saves-to-test-profile.sh` now also look in
   `~/.local/share/RBSB-Tower-Beta`, where the installed beta package (PKG1) keeps its tower, and
@@ -68,8 +80,8 @@ released, and these entries describe work in progress.
 - The scripts the backup needs moved from `updater/` to `src/updater_core/`, so the game carries
   no `updater/` code (test enforced). A partly excluded folder had made exports differ.
   `tools/pck_diff.py` names the differing entries of two packs.
-- The import needs coreutils 9.4 (Mint 22 / Ubuntu 24.04). On older systems it refuses before
-  copying anything.
+- The import needed coreutils 9.4 (Mint 22 / Ubuntu 24.04); on older systems it refused before
+  copying anything. Lifted by PKG2.2.
 - Tests: `test_profile_import`, `test_pkg2_import_flow`, plus an import step in the package
   lifecycle test.
 

@@ -5,7 +5,12 @@
 ## - links are never followed (each path is checked for a file, folder or link before it is
 ##   created or opened, because Godot has no O_NOFOLLOW);
 ## - no-replace renames use coreutils `mv -n -T` (renameat2 RENAME_NOREPLACE), and the source
-##   is then checked to be gone, since older coreutils exited 0 on a refused rename;
+##   is then checked to be gone, since older coreutils exited 0 on a refused rename. With
+##   `mv --no-copy` (coreutils >= 9.4) a rename never becomes a copy; without it (coreutils 8.32 on
+##   Mint 21 / Ubuntu 22.04, PKG2.2) the source and the destination folder must be on one mount
+##   (findmnt's mount ID), where rename(2) cannot meet EXDEV, so mv has no copy to fall back to;
+## - exclusive copies use `cp --update=none`, or `cp -n` where that option does not exist (8.32);
+##   both create the file with O_EXCL and never replace one;
 ## - replacing renames use rename(2), via DirAccess.rename;
 ## - fsync uses coreutils `sync FILE... DIR...`;
 ## - private folders are made 0700 and read back, with owner and mode, via `stat`.
@@ -38,6 +43,38 @@ var before_op: Callable
 var killed := false
 var _names := PackedStringArray()
 var _uid := -2
+## The coreutils and util-linux programs used, by name on PATH. The tests point them at stand-ins
+## for older versions (PKG2.2).
+var mv_tool := "mv"
+var cp_tool := "cp"
+var findmnt_tool := "findmnt"
+var _mv_no_copy := -1 # -1 not asked yet, 0 no, 1 yes
+var _cp_update_none := -1
+
+
+## True when mv has --no-copy (coreutils >= 9.4). Asked once: an option it doesn't know makes it
+## exit non-zero before it reads --version.
+func mv_has_no_copy() -> bool:
+	if _mv_no_copy < 0:
+		_mv_no_copy = 1 if OS.execute(mv_tool, ["--no-copy", "--version"], [], false) == 0 else 0
+	return _mv_no_copy == 1
+
+
+## True when cp has --update=none (coreutils >= 9.3). Asked once, as above.
+func cp_has_update_none() -> bool:
+	if _cp_update_none < 0:
+		_cp_update_none = 1 if OS.execute(cp_tool, ["--update=none", "--version"], [], false) == 0 else 0
+	return _cp_update_none == 1
+
+
+## The mount a path is on (findmnt's mount ID, util-linux >= 2.25: Mint 21 has 2.37), resolving
+## the path's folders as the kernel does for a rename. "" if it can't be read.
+func mount_id_of(path: String) -> String:
+	var out: Array = []
+	if OS.execute(findmnt_tool, ["-n", "-o", "ID", "-T", path], out, false) != 0 or out.is_empty():
+		return ""
+	var id := (out[0] as String).strip_edges()
+	return id if id.is_valid_int() else ""
 
 
 func op_names() -> PackedStringArray:
@@ -101,7 +138,8 @@ func copy_file(src: String, dst: String) -> Error:
 			f.close()
 		return g.err
 	var out: Array = []
-	if OS.execute("cp", ["--update=none", "--preserve=mode,timestamps", "--no-dereference", "--", src, dst], out, true) != 0:
+	var exclusive := "--update=none" if cp_has_update_none() else "-n" # both: O_EXCL, never replaces
+	if OS.execute(cp_tool, [exclusive, "--preserve=mode,timestamps", "--no-dereference", "--", src, dst], out, true) != 0:
 		return ERR_FILE_CANT_WRITE
 	return OK if kind_of(dst) == "file" and FileAccess.get_size(dst) == FileAccess.get_size(src) else ERR_FILE_CANT_WRITE
 
@@ -315,7 +353,9 @@ func chmod(path: String, mode: int) -> Error:
 ## Rename that never replaces or nests (renameat2 RENAME_NOREPLACE through `mv -n -T`).
 ## Only within one filesystem: `mv` would fall back to copy-and-delete across filesystems, which is
 ## neither atomic nor a rename, so a different device is refused before anything happens
-## (ERR_UNAVAILABLE). A non-zero exit is an error even if the names look moved.
+## (ERR_UNAVAILABLE). Without `mv --no-copy` (coreutils < 9.4) a different mount is refused the
+## same way, even on one device (two bind mounts). A non-zero exit is an error even if the names
+## look moved.
 func rename_noreplace(src: String, dst: String) -> Error:
 	if exists_any(dst):
 		_gate("rename_noreplace")
@@ -326,21 +366,39 @@ func rename_noreplace(src: String, dst: String) -> Error:
 	var dev := device_of(src)
 	if dev == "" or dev != device_of(dst.get_base_dir()):
 		return ERR_UNAVAILABLE
+	var args := ["-n", "-T", "--no-copy", "--", src, dst]
+	if not mv_has_no_copy():
+		# coreutils < 9.4 (PKG2.2): no --no-copy. Device numbers alone do not catch two bind mounts
+		# of one filesystem, between which rename(2) fails with EXDEV and mv then copies and deletes
+		# (measured with Ubuntu 22.04's 8.32). Within one mount rename(2) cannot fail with EXDEV, so
+		# mv never reaches its copy. A mount that can't be read is refused.
+		var m := mount_id_of(src)
+		if m == "" or m != mount_id_of(dst.get_base_dir()):
+			return ERR_UNAVAILABLE
+		args = ["-n", "-T", "--", src, dst]
 	var before := inode_of(src)
 	var out: Array = []
 	# --no-copy: never fall back to copy-and-delete when rename(2) refuses (EXDEV). Device numbers
 	# alone do not catch two bind mounts of one filesystem: measured, plain `mv -n` silently copied
-	# across them and exited 0 (James 8077934920 point 3). Needs coreutils >= 9.4 (Mint 22 / Ubuntu
-	# 24.04 have 9.4); an mv without the option fails here, closed.
-	var code := OS.execute("mv", ["-n", "-T", "--no-copy", "--", src, dst], out, true)
-	if code != 0 and not exists_any(src) and exists_any(dst):
-		return ERR_FILE_CANT_WRITE # moved, but mv reported a failure: not trusted as a clean rename
-	if code == 0 and exists_any(dst) and (before == "" or inode_of(dst) != before):
-		return ERR_FILE_CANT_WRITE # not the same inode: a copy, never accepted as a rename
+	# across them and exited 0 (James 8077934920 point 3).
+	var code := OS.execute(mv_tool, args, out, true)
+	return _noreplace_result(code, src, dst, before)
+
+
+## What a `mv -n -T` run means, from its exit code and the names afterwards. A refusal is
+## "already exists" only when the destination is really there; an exit 0 with the source still
+## present is a refusal too (coreutils before 9.2 exited 0 on a refused -n rename); a moved name
+## whose inode changed was a copy, never accepted as a rename.
+func _noreplace_result(code: int, src: String, dst: String, before: String) -> Error:
 	if exists_any(src) or not exists_any(dst):
-		# A refused rename is "already exists" only if the destination is really there; otherwise
-		# it was refused for another reason (permissions, for example).
+		# Not moved. A refused rename is "already exists" only if the destination is really there;
+		# otherwise it was refused for another reason (permissions, for example). Checked first, so
+		# a refusal that exited 0 is never read as anything else.
 		return ERR_ALREADY_EXISTS if exists_any(dst) else (ERR_FILE_NO_PERMISSION if code != 0 else ERR_FILE_CANT_WRITE)
+	if code != 0:
+		return ERR_FILE_CANT_WRITE # moved, but mv reported a failure: not trusted as a clean rename
+	if before == "" or inode_of(dst) != before:
+		return ERR_FILE_CANT_WRITE # not the same inode: a copy, never accepted as a rename
 	return OK
 
 

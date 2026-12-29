@@ -94,20 +94,13 @@ tag="i$RANDOM"
 as_user timeout 180 /usr/games/rbsb-tower-beta --headless -- --qa=pkg-import --qa-find=Ross,Sam,Michele \
   --qa-out="$OUT" --qa-tag="$tag" > "$OUT/$tag.log" 2>&1
 j="$OUT/qa-pkg-import-$tag.json"
-if mv --help 2>/dev/null | grep -q -- '--no-copy'; then
-  if grep -q "QA pkg-import: PASS" "$OUT/$tag.log" && grep -q '"source": "~/.local/share/RBSB-Tower"' "$j"; then
-    pass "the installed game imports the standalone tower through its menu and finds Ross, Sam and Michele"
-  else
-    fail "pkg-import"; sed 's/^/      /' "$OUT/$tag.log" | tail -15; test -f "$j" && sed 's/^/      /' "$j"
-  fi
+# PKG2.2: the same on every system, coreutils 8.32 (Ubuntu 22.04 / Mint 21) included: with no
+# mv --no-copy the backup's no-replace rename confirms one mount with findmnt instead.
+cu="$(mv --version | head -1)"
+if grep -q "QA pkg-import: PASS" "$OUT/$tag.log" && grep -q '"source": "~/.local/share/RBSB-Tower"' "$j"; then
+  pass "the installed game imports the standalone tower through its menu and finds Ross, Sam and Michele ($cu)"
 else
-  # coreutils < 9.4 (Ubuntu 22.04 / Mint 21): the backup's no-replace rename is unavailable, so
-  # the import must refuse before copying anything (fail closed).
-  if grep -q "No backup of this game" "$j" && ! grep -q '"result": "complete"' "$j"; then
-    pass "old coreutils (no mv --no-copy): the import refuses before copying, with the reason shown"
-  else
-    fail "pkg-import on old coreutils did not refuse cleanly"; sed 's/^/      /' "$OUT/$tag.log" | tail -15; test -f "$j" && sed 's/^/      /' "$j"
-  fi
+  fail "pkg-import ($cu)"; sed 's/^/      /' "$OUT/$tag.log" | tail -15; test -f "$j" && sed 's/^/      /' "$j"
 fi
 check "the standalone profile is unchanged (contents, modes and times)" test "$(src_state)" = "$SRC_BEFORE"
 data_same "after the import (it went into the QA run's own folder)"

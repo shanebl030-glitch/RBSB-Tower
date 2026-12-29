@@ -1122,7 +1122,8 @@ installs or migrates.
 - Recovery re-syncs every folder a step touched, and their parents, before it discards the
   journal. A persistent sync failure keeps the journal (`recovery_incomplete`).
 - **Same filesystem:** `rename_noreplace` uses `mv -n -T --no-copy` (coreutils ≥ 9.4, on Mint 22
-  and Ubuntu 24.04).
+  and Ubuntu 24.04). Without `--no-copy` (8.32 on Mint 21 / Ubuntu 22.04) it requires the source
+  and the destination folder to share a findmnt mount ID first (PKG2.2, §23.7e).
   - Measured: two bind mounts of one filesystem share a device number, and plain `mv -n` silently
     copied across them and exited 0. `--no-copy` refuses (EXDEV).
   - CI tests this with a real bind mount (`test_rename_bind_mount.sh`).
@@ -1683,10 +1684,10 @@ differ (CI run 52404982289, found with `tools/pck_diff.py`): Godot lists exporte
 folder, and in the partly excluded folder the order varied. In a folder exported whole they come
 out sorted, like every other folder.
 
-**Limitation: coreutils ≥ 9.4.** The snapshot's no-replace rename needs `mv --no-copy`, which is
-coreutils 9.4: in Mint 22 and Ubuntu 24.04, but not in Mint 21 or Ubuntu 22.04 (8.32). There the
-import **refuses before copying anything** and says no backup could be made. The lifecycle test
-checks both behaviours.
+**Former limitation: coreutils ≥ 9.4 (lifted by PKG2.2, §23.7e).** The snapshot's no-replace rename
+used to need `mv --no-copy` (coreutils 9.4: Mint 22, Ubuntu 24.04); on Mint 21 / Ubuntu 22.04
+(8.32) the import refused before copying anything. PKG2.2 makes it work there with the same
+guarantees; the lifecycle test now expects the import to succeed on all four systems.
 
 **Tests:**
 - `test_profile_import` (11 tests): scan, unreadable or newer saves, backup fallback, an exact copy
@@ -1720,6 +1721,56 @@ import)."
   combination with nothing written; each post-snapshot I/O step failed in turn;
 - integration: the dialog row, Skip by default, the clash disabling Import, the result message,
   and both towers loading with their names.
+
+### 23.7e PKG2.2: the import on Mint 21 / Ubuntu 22.04 (coreutils 8.32)
+Required by 8169883813: "the safe refusal stays until a no-replace rename that works on Mint 21
+and Ubuntu 22.04 is built and verified; backup durability and overwrite safeguards must not be
+weakened."
+
+**Measured with Ubuntu 22.04's own binaries** (coreutils 8.32-4.1ubuntu1.4, util-linux
+2.37.2-4ubuntu3.6, SHA-256 checked against the jammy-updates index), with strace:
+- `mv -n -T` already renames with `renameat2(RENAME_NOREPLACE)`, files and folders, and refuses an
+  existing name, an empty folder included (EEXIST). But it **exits 0** on that refusal.
+- It has no `--no-copy`. Across two bind mounts of one filesystem (same device number) renameat2
+  fails with EXDEV and mv **copies, then deletes the source** (exit 0).
+- `findmnt -n -o ID -T` reports different mount IDs for the two bind mounts.
+- `cp --update=none` does not exist; `cp -n` creates with `O_CREAT|O_EXCL`, never replaces, exits 0.
+- Every other tool the layer calls (`stat` formats, `df --output`, `sync FILE DIR`, `touch -h -d`,
+  `rmdir`, `realpath -m`, `id -u`) behaves the same on 8.32.
+
+**What changed** (`src/updater_core/updater_io.gd` only):
+- The layer asks once per instance whether `mv --no-copy` and `cp --update=none` exist (an
+  unknown option fails before `--version` is read).
+- With both (≥ 9.4): unchanged.
+- Without `--no-copy`: before the rename, the source and the destination's folder must report the
+  **same findmnt mount ID**; otherwise, or if the ID can't be read, `ERR_UNAVAILABLE` before any
+  change. Within one mount rename(2) cannot return EXDEV, so mv never reaches its copy fallback.
+  The inode post-check stays: a moved name with a different inode is never accepted.
+- The result is read with "source still there" first, so an exit-0 refusal is "already exists",
+  never OK (it was already handled; now in one place, `_noreplace_result`, unit tested).
+- Without `--update=none`: `cp -n` (same O_EXCL creation); the existing pre-check and the caller's
+  digest check are unchanged.
+- No sync, durability or overwrite check was removed or relaxed.
+
+**Residual (inferred, not tested):** a mount appearing at the destination between the mount-ID
+check and the rename would need another program acting as the same user mid-import, which §3 puts
+out of scope; even then the inode post-check refuses a copied result, though the source would
+already be deleted by mv (the snapshot source is the game's own temporary folder, not a save).
+
+**Tests:**
+- `test_pkg22_old_coreutils` (9 tests): 8.32-like stand-ins (no `--no-copy`, exit 0 on refusal,
+  no `--update=`): capability probes; file and folder renames keep the inode; no replace or nest;
+  an exit-0 refusal is a refusal; two mount IDs and an unreadable mount are refused before mv
+  runs; ≥ 9.4 still uses `--no-copy` without findmnt; exclusive copy keeps mode and ns time; the
+  whole import with its snapshot.
+- The real 8.32 binaries first in PATH: `test_su2*` (87), `test_profile_import` (15),
+  `test_pkg2*` (14) all pass.
+- `test_rename_bind_mount.sh` repeats its real bind-mount checks with 8.32
+  (`tools/tests/old_coreutils.sh` fetches the pinned packages): the 8.32 control copies; the game
+  refuses across the bind mount with nothing copied; renames within one mount keep the inode; an
+  existing name is never replaced.
+- `test_deb_lifecycle.sh` now expects the import to pass on Ubuntu 22.04, Mint 21, Ubuntu 24.04
+  and Mint 22 containers.
 
 ### 23.8 Decisions for Shano
 | # | Decision | Recommendation |
