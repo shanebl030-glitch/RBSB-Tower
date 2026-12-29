@@ -17,6 +17,10 @@
 ##   Any failure removes the file this import placed for that slot (and only that one), stops,
 ##   and reports exactly which slots were imported before it.
 ## - Settings are imported only when the beta has none.
+## - PKG2.1 (8169883813): when a slot's save loads and its .bak also loads and is different (the
+##   save before the last), the backup is offered as its own optional choice, labelled with its own
+##   save time and format. It is never chosen by default, goes into its own free slot as an ordinary
+##   save, and is checked, placed and verified exactly like a save.
 ## The disk is changed only through UpdaterIO, so the tests can fail every step in turn.
 ## Created By Shane BlackbuRn
 class_name ProfileImport
@@ -31,6 +35,8 @@ const BACKUP := "backup"
 const EMPTY := "empty"
 const UNREADABLE := "unreadable"
 const NEWER := "newer"
+## A healthy backup of a healthy save, offered on its own (Candidate.previous).
+const PREVIOUS := "previous"
 
 
 class Candidate:
@@ -42,9 +48,11 @@ class Candidate:
 	var format: int = 0
 	## The file an import would copy: the save, or its backup when only that one loads.
 	var path: String = ""
+	## PKG2.1: the slot's own healthy, different backup, offered separately; null when there is none.
+	var previous: Candidate = null
 
 	func importable() -> bool:
-		return status == READY or status == BACKUP
+		return status == READY or status == BACKUP or status == PREVIOUS
 
 
 class Outcome:
@@ -53,6 +61,8 @@ class Outcome:
 	var snapshot: String = ""
 	## [from slot, to slot] for each save imported and verified.
 	var imported: Array[Vector2i] = []
+	## [from slot, to slot] for each slot's backup imported and verified (PKG2.1).
+	var imported_backups: Array[Vector2i] = []
 	var settings_imported: bool = false
 
 
@@ -124,6 +134,7 @@ func scan(source_root: String) -> Array[Candidate]:
 		var why: String = d[1]
 		if d[0] == READY:
 			_fill(c, main, d[2], READY, "")
+			c.previous = _previous_of(slot, main)
 			continue
 		var bak := main + ".bak"
 		if d[0] == UNREADABLE and UpdaterIO.exists_any(bak):
@@ -134,6 +145,20 @@ func scan(source_root: String) -> Array[Candidate]:
 		c.status = d[0]
 		c.summary = ("Can't be imported: %s" if d[0] == NEWER else "Can't be read, so it won't be imported: %s") % why
 	return out
+
+
+## The slot's backup as its own candidate, when it loads and is not the same file as the save.
+func _previous_of(slot: int, main: String) -> Candidate:
+	var bak := main + ".bak"
+	if not UpdaterIO.exists_any(bak):
+		return null
+	var b := _describe(bak)
+	if b[0] != READY or UpdaterIO.sha256_file(bak) == UpdaterIO.sha256_file(main):
+		return null
+	var p := Candidate.new()
+	p.slot = slot
+	_fill(p, bak, b[2], PREVIOUS, "Its backup, the save before the last: ")
+	return p
 
 
 static func _lower_first(s: String) -> String:
@@ -182,54 +207,67 @@ static func _real(path: String) -> String:
 
 
 ## Checks everything before anything happens. Returns "" or the reason it can't be done.
-func _check(source_root: String, dest_root: String, cands: Array[Candidate], choices: Dictionary, import_settings: bool) -> String:
+func _check(source_root: String, dest_root: String, cands: Array[Candidate], choices: Dictionary, import_settings: bool,
+		backups: Dictionary = {}) -> String:
 	var io := UpdaterIO.new()
 	if io.kind_of(source_root) != "dir":
 		return "The folder to import from is missing or is not a real folder."
 	if _real(source_root) == _real(dest_root):
 		return "That is this game's own data folder; there is nothing to import from it."
-	if choices.is_empty() and not import_settings:
+	if choices.is_empty() and backups.is_empty() and not import_settings:
 		return "Nothing was chosen to import."
 	var used := {}
-	for from: Variant in choices:
-		var to: Variant = choices[from]
-		if typeof(from) != TYPE_INT or typeof(to) != TYPE_INT or not SLOTS.has(from):
-			return "Unknown slot to import from: %s." % str(from)
-		if not SLOTS.has(to):
-			return "Slot %s to import into doesn't exist." % str(to)
-		var c: Candidate = cands[SLOTS.find(from)]
-		if not c.importable():
-			return "Slot %d of the earlier beta can't be imported: %s" % [from, c.summary]
-		if used.has(to):
-			return "Two towers can't both go into slot %d." % to
-		used[to] = true
-		if not slot_is_free(dest_root, to):
-			return "Slot %d of this game is already in use; an import never replaces anything. Choose a free slot or skip it." % to
+	for pair: Array in [[choices, false], [backups, true]]:
+		var chosen: Dictionary = pair[0]
+		var is_backup: bool = pair[1]
+		for from: Variant in chosen:
+			var to: Variant = chosen[from]
+			if typeof(from) != TYPE_INT or typeof(to) != TYPE_INT or not SLOTS.has(from):
+				return "Unknown slot to import from: %s." % str(from)
+			if not SLOTS.has(to):
+				return "Slot %s to import into doesn't exist." % str(to)
+			var c: Candidate = cands[SLOTS.find(from)]
+			if is_backup:
+				if c.previous == null:
+					return "Slot %d of the earlier beta has no separate backup to import." % from
+				c = c.previous
+			if not c.importable():
+				return "Slot %d of the earlier beta can't be imported: %s" % [from, c.summary]
+			if used.has(to):
+				return "Two towers can't both go into slot %d." % to
+			used[to] = true
+			if not slot_is_free(dest_root, to):
+				return "Slot %d of this game is already in use; an import never replaces anything. Choose a free slot or skip it." % to
 	if import_settings and not settings_importable(source_root, dest_root):
 		return "Settings are imported only when this game has none of its own yet."
 	return ""
 
 
-## Imports `choices` ({from slot: to slot}) and, if asked, the settings. See the rules above.
-func run(source_root: String, dest_root: String, choices: Dictionary, import_settings: bool, io: UpdaterIO = null) -> Outcome:
+## Imports `choices` ({from slot: to slot}), `backups` ({from slot: to slot}, each slot's separate
+## backup, PKG2.1) and, if asked, the settings. See the rules above.
+func run(source_root: String, dest_root: String, choices: Dictionary, import_settings: bool, io: UpdaterIO = null,
+		backups: Dictionary = {}) -> Outcome:
 	var out := Outcome.new()
 	if io == null:
 		io = UpdaterIO.new()
 	var cands := scan(source_root)
-	var why := _check(source_root, dest_root, cands, choices, import_settings)
+	var why := _check(source_root, dest_root, cands, choices, import_settings, backups)
 	if why != "":
 		out.error = why
 		return out
-	# Read every source file now, so the copies are exactly what was checked.
-	var data := {}
-	var order: Array = choices.keys()
-	order.sort()
-	for from: int in order:
-		var read := _read(cands[from - 1].path, SaveCodec.MAX_FILE_BYTES)
-		if not read.has("bytes"):
-			out.error = "Slot %d of the earlier beta could not be read again; nothing was imported." % from
-			return out
-		data[from] = read.bytes
+	# Saves first, then backups, each in slot order. Read every source file now, so the copies
+	# are exactly what was checked.
+	var jobs: Array = [] # [from, to, candidate, is backup, bytes]
+	for pair: Array in [[choices, false], [backups, true]]:
+		var order: Array = (pair[0] as Dictionary).keys()
+		order.sort()
+		for from: int in order:
+			var c: Candidate = cands[from - 1].previous if pair[1] else cands[from - 1]
+			var read := _read(c.path, SaveCodec.MAX_FILE_BYTES)
+			if not read.has("bytes"):
+				out.error = "%s could not be read again; nothing was imported." % _what(from, pair[1])
+				return out
+			jobs.append([from, (pair[0] as Dictionary)[from], c, pair[1], read.bytes])
 	var settings_bytes := PackedByteArray()
 	if import_settings:
 		var s := _read(source_root.path_join("settings.cfg"), 1024 * 1024)
@@ -241,32 +279,36 @@ func run(source_root: String, dest_root: String, choices: Dictionary, import_set
 	if not DirAccess.dir_exists_absolute(_saves(dest_root)) and DirAccess.make_dir_recursive_absolute(_saves(dest_root)) != OK:
 		out.error = "This game's saves folder could not be made; nothing was imported."
 		return out
-	var backups := dest_root.path_join("backups")
-	if not UpdaterIO.exists_any(backups):
-		var e := io.mkdir_private(backups)
+	var backups_dir := dest_root.path_join("backups")
+	if not UpdaterIO.exists_any(backups_dir):
+		var e := io.mkdir_private(backups_dir)
 		if e != OK:
 			out.error = "The backups folder could not be made (error %d); nothing was imported." % e
 			return out
 	var version := str(ProjectSettings.get_setting("application/config/version", "unknown"))
-	var snap := SaveSnapshot.take(io, dest_root, backups, "import", 0, version, "import")
+	var snap := SaveSnapshot.take(io, dest_root, backups_dir, "import", 0, version, "import")
 	last_snapshot_ops = io.ops
 	if not snap.ok:
 		out.error = "No backup of this game's saves could be made, so nothing was imported: %s" % snap.error
 		return out
 	out.snapshot = snap.value
-	for from: int in order:
-		var to: int = choices[from]
-		var bytes: PackedByteArray = data[from]
+	for job: Array in jobs:
+		var from: int = job[0]
+		var to: int = job[1]
+		var bytes: PackedByteArray = job[4]
 		var err := _place(io, _slot_file(dest_root, to), bytes)
 		if err == "":
-			err = _verify(dest_root, to, bytes, cands[from - 1])
+			err = _verify(dest_root, to, bytes, job[2])
 			if err != "":
 				io.remove_file(_slot_file(dest_root, to))
 		if err != "":
-			out.error = "Slot %d of the earlier beta could not be imported into slot %d: %s%s The backup taken first is in %s." % [
-					from, to, err, _so_far(out), InstallInfo.shown(out.snapshot, OS.get_environment("HOME"))]
+			out.error = "%s could not be imported into slot %d: %s%s The backup taken first is in %s." % [
+					_what(from, job[3]), to, err, _so_far(out), InstallInfo.shown(out.snapshot, OS.get_environment("HOME"))]
 			return out
-		out.imported.append(Vector2i(from, to))
+		if job[3]:
+			out.imported_backups.append(Vector2i(from, to))
+		else:
+			out.imported.append(Vector2i(from, to))
 	if import_settings:
 		var err := _place(io, dest_root.path_join("settings.cfg"), settings_bytes)
 		if err != "":
@@ -277,12 +319,18 @@ func run(source_root: String, dest_root: String, choices: Dictionary, import_set
 	return out
 
 
+static func _what(from: int, is_backup: bool) -> String:
+	return ("The backup of slot %d of the earlier beta" if is_backup else "Slot %d of the earlier beta") % from
+
+
 func _so_far(out: Outcome) -> String:
-	if out.imported.is_empty():
+	if out.imported.is_empty() and out.imported_backups.is_empty():
 		return " No tower was imported."
 	var parts: PackedStringArray = []
 	for v: Vector2i in out.imported:
 		parts.append("slot %d into slot %d" % [v.x, v.y])
+	for v: Vector2i in out.imported_backups:
+		parts.append("slot %d's backup into slot %d" % [v.x, v.y])
 	return " Imported before this: %s." % ", ".join(parts)
 
 

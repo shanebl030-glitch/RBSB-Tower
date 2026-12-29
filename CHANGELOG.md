@@ -7,6 +7,17 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### PKG2.1: optionally import a slot's backup too (owner approval 8169883813; SAFE-UPDATES-DESIGN §23.7d)
+- When a slot of the earlier beta has a healthy save **and** a healthy, different backup (the save
+  before its last), the import dialog shows the backup on its own row ("Slot N: its backup
+  (optional)"), labelled with its own save time and format.
+- It is always Skip until the player chooses. It can go only into its own free slot, where it
+  becomes an ordinary save. It can't share a slot with anything chosen.
+- It is checked, placed and verified exactly like a save, after the same single snapshot. The
+  source stays untouched. A backup identical to its save, or one that doesn't load, isn't offered.
+- Tests: 4 new unit tests and 1 integration test. Mutation checks: removing the duplicate rule or
+  the shared-slot rule each makes the tests fail.
+
 ### PKG2: import towers from an earlier standalone beta (owner approval 8164558269; SAFE-UPDATES-DESIGN §23.7c)
 - **Main menu → Import from an Earlier Beta** (only in the beta package, whose data lives in its own
   folder):

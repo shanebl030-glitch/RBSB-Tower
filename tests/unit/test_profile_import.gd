@@ -240,6 +240,115 @@ func test_a_failure_while_copying_leaves_no_partial_import() -> void:
 			check(r.imported.size() == files.size(), "op %d: reports exactly what was imported (%d)" % [n, files.size()])
 
 
+## PKG2.1 (8169883813): a slot whose save is healthy may also hold a healthy, different backup
+## (the save before the last one). It is offered as its own explicit, optional choice, labelled
+## with its own save time and format; never chosen by default, never a duplicate of the save.
+func test_a_healthy_saves_different_backup_is_offered_separately() -> void:
+	_named_save(SRC, 1, ["Ross", "Sam"])
+	_named_save(SRC, 1, ["Michele"]) # the second save keeps the first as slot_1's .bak
+	_named_save(SRC, 2, ["Ross"])
+	var store := SaveStore.new(rules, SRC.path_join("saves"))
+	DirAccess.copy_absolute(store.slot_path(2), store.backup_path(2)) # a backup identical to its save
+	_named_save(SRC, 3, ["Sam"])
+	_put(store.backup_path(3), "garbage") # a damaged backup beside a good save
+	var src_before := _tree(SRC)
+	var c := ProfileImport.new(rules).scan(SRC)
+	check_eq(c[0].status, ProfileImport.READY, "slot 1's save is offered as before")
+	check_eq(c[0].named, 1, "the save is the latest (Michele)")
+	check(c[0].previous != null, "slot 1's different backup is offered")
+	if c[0].previous != null:
+		var b: ProfileImport.Candidate = c[0].previous
+		check_eq(b.status, ProfileImport.PREVIOUS, "marked as the earlier save")
+		check_eq(b.slot, 1, "of slot 1")
+		check_eq(b.named, 2, "the backup is the earlier save (Ross and Sam)")
+		check_eq(b.path, store.backup_path(1), "copied from the .bak")
+		check(b.importable(), "importable")
+		check(b.summary.contains("saved ") and b.summary.contains("format %d" % b.format), "labelled with its save time and format: %s" % b.summary)
+		check(b.summary.to_lower().contains("backup"), "says it is the backup: %s" % b.summary)
+	check(c[1].previous == null, "a backup identical to its save is not offered (it would be a duplicate)")
+	check(c[2].previous == null, "a damaged backup is not offered")
+	check_eq(_tree(SRC), src_before, "scanning changed nothing")
+
+
+func test_a_backup_import_goes_into_its_own_free_slot_and_is_verified() -> void:
+	_named_save(SRC, 1, ["Ross", "Sam"])
+	_named_save(SRC, 1, ["Michele"])
+	var store := SaveStore.new(rules, SRC.path_join("saves"))
+	var src_before := _tree(SRC)
+	var imp := ProfileImport.new(rules)
+	var r := imp.run(SRC, DST, {1: 1}, false, null, {1: 3})
+	check(r.ok, "the save and its backup import: %s" % r.error)
+	check_eq(_snapshots().size(), 1, "one snapshot, taken first")
+	var dst := SaveStore.new(rules, DST.path_join("saves"))
+	check_eq(UpdaterIO.sha256_file(dst.slot_path(1)), UpdaterIO.sha256_file(store.slot_path(1)), "the save, byte for byte")
+	check_eq(UpdaterIO.sha256_file(dst.slot_path(3)), UpdaterIO.sha256_file(store.backup_path(1)), "the backup, byte for byte, as an ordinary save")
+	check(not UpdaterIO.exists_any(dst.backup_path(3)), "it becomes a save, not a .bak")
+	check_eq(dst.load_slot(1).sim.find_people("Michele").size(), 1, "Michele in slot 1")
+	var three := dst.load_slot(3)
+	check(three.ok, "slot 3 loads")
+	for n: String in ["Ross", "Sam"]:
+		check_eq(three.sim.find_people(n).size(), 1, "%s found once in slot 3" % n)
+	check_eq(r.imported, [Vector2i(1, 1)] as Array[Vector2i], "the save reported")
+	check_eq(r.imported_backups, [Vector2i(1, 3)] as Array[Vector2i], "the backup reported separately")
+	check_eq(_tree(SRC), src_before, "the source profile is unchanged, byte for byte, mode and time")
+	# The backup alone, without its save, is allowed too.
+	OS.execute("chmod", ["-R", "u+w", DST])
+	TestCase.remove_tree(DST)
+	DirAccess.make_dir_recursive_absolute(DST)
+	r = imp.run(SRC, DST, {}, false, null, {1: 2})
+	check(r.ok, "the backup alone imports: %s" % r.error)
+	check(not UpdaterIO.exists_any(dst.slot_path(1)), "the save was not imported: nothing is added automatically")
+	check_eq(dst.load_slot(2).sim.find_people("Ross").size(), 1, "Ross in slot 2")
+
+
+func test_backup_choices_are_checked_like_saves_before_anything_happens() -> void:
+	_named_save(SRC, 1, ["Ross"])
+	_named_save(SRC, 1, ["Sam"])
+	_named_save(SRC, 2, ["Michele"]) # no backup
+	_named_save(DST, 2, ["Shared"])
+	var imp := ProfileImport.new(rules)
+	var before := _tree(DST)
+	for case: Array in [[{1: 1}, {1: 1}, "the save and its backup into the same slot"],
+			[{}, {1: 2}, "a backup into an occupied slot"],
+			[{}, {2: 1}, "a slot with no different backup"],
+			[{}, {4: 1}, "an unknown slot"],
+			[{}, {1: 5}, "a slot that doesn't exist"],
+			[{3: 1}, {1: 1}, "a clash between another slot's save and a backup"]]:
+		var r := imp.run(SRC, DST, case[0], false, null, case[1])
+		check(not r.ok, "refused: %s" % case[2])
+		check(r.error != "", "with a reason: %s (%s)" % [case[2], r.error])
+	check_eq(_tree(DST), before, "nothing changed in the beta folder")
+	check_eq(_snapshots().size(), 0, "refused before the snapshot")
+
+
+func test_a_failure_while_copying_a_backup_leaves_no_partial_import() -> void:
+	_named_save(SRC, 1, ["Ross"])
+	_named_save(SRC, 1, ["Sam"])
+	var probe := UpdaterIO.new()
+	var probe_import := ProfileImport.new(rules)
+	check(probe_import.run(SRC, DST, {1: 1}, false, probe, {1: 2}).ok, "probe run")
+	var total := probe.ops
+	var snapshot_ops := probe_import.last_snapshot_ops
+	check(total > snapshot_ops and snapshot_ops > 0, "the copies happen after the snapshot (%d of %d)" % [snapshot_ops, total])
+	for n in range(snapshot_ops + 1, total + 1):
+		OS.execute("chmod", ["-R", "u+w", DST])
+		TestCase.remove_tree(DST)
+		DirAccess.make_dir_recursive_absolute(DST)
+		var io := UpdaterIO.new()
+		io.fail_op = n
+		var r := ProfileImport.new(rules).run(SRC, DST, {1: 1}, false, io, {1: 2})
+		var saves := DST.path_join("saves")
+		var files := DirAccess.get_files_at(saves) if DirAccess.dir_exists_absolute(saves) else PackedStringArray()
+		for f: String in files:
+			check(not f.ends_with(".tmp"), "op %d: no temp file left (%s)" % [n, f])
+			check(SaveStore.new(rules, saves).load_slot(int(f.trim_prefix("slot_").to_int())).ok, "op %d: whatever is there is a complete save (%s)" % [n, f])
+		if r.ok:
+			check_eq(files.size(), 2, "op %d: success means both imported" % n)
+		else:
+			check(r.error != "", "op %d: says what failed" % n)
+			check_eq(r.imported.size() + r.imported_backups.size(), files.size(), "op %d: reports exactly what was imported" % n)
+
+
 func test_the_standalone_profile_is_found_beside_the_beta_folder() -> void:
 	check_eq(ProfileImport.default_source("/home/s/.local/share/RBSB-Tower-Beta"), "/home/s/.local/share/RBSB-Tower",
 			"the standalone betas' folder")

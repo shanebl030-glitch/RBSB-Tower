@@ -827,8 +827,8 @@ func open_import_dialog(source: String = "") -> void:
 	var imp := ProfileImport.new(rules)
 	var d := Dialogs.ImportDialog.new(InstallInfo.shown(source, OS.get_environment("HOME")), imp.scan(source),
 			imp.free_slots(_import_dest()), _import_settings_possible(imp, source))
-	d.import_requested.connect(func(choices: Dictionary, with_settings: bool) -> void:
-		var r := imp.run(source, _import_dest(), choices, with_settings)
+	d.import_requested.connect(func(choices: Dictionary, backups: Dictionary, with_settings: bool) -> void:
+		var r := imp.run(source, _import_dest(), choices, with_settings, null, backups)
 		if r.settings_imported:
 			settings.load_settings()
 			_apply_settings()
@@ -839,6 +839,8 @@ func open_import_dialog(source: String = "") -> void:
 			var lines: PackedStringArray = []
 			for v: Vector2i in r.imported:
 				lines.append("Slot %d of the earlier beta is now slot %d." % [v.x, v.y])
+			for v: Vector2i in r.imported_backups:
+				lines.append("The backup of slot %d of the earlier beta (the save before its last) is now slot %d." % [v.x, v.y])
 			if r.settings_imported:
 				lines.append("Its settings were imported too.")
 			lines.append("\nA backup of this game's saves from just before the import is in %s." % InstallInfo.shown(r.snapshot, home))

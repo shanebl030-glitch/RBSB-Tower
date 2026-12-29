@@ -192,10 +192,11 @@ class MainMenu extends ModalDialog:
 ## Nothing is chosen until the player chooses; occupied slots are never offered; the import itself
 ## (ProfileImport.run) checks everything again.
 class ImportDialog extends ModalDialog:
-	signal import_requested(choices: Dictionary, settings: bool)
+	signal import_requested(choices: Dictionary, backups: Dictionary, settings: bool)
 	signal choose_folder
 
 	var _targets: Dictionary = {} # source slot -> OptionButton
+	var _backup_targets: Dictionary = {} # source slot -> OptionButton for its separate backup (PKG2.1)
 	var _settings_box: CheckBox
 	var _import_b: Button
 	var _note: Label
@@ -207,36 +208,10 @@ class ImportDialog extends ModalDialog:
 		add_text("Towers in %s:" % source_shown, "DimLabel", 560)
 		var any := false
 		for c: ProfileImport.Candidate in cands:
-			var p := PanelContainer.new()
-			p.name = "Source%d" % c.slot
-			content.add_child(p)
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 12)
-			p.add_child(row)
-			var text := VBoxContainer.new()
-			text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			text.custom_minimum_size = Vector2(360, 0)
-			row.add_child(text)
-			text.add_child(UiTheme.label("Slot %d" % c.slot, "HeadingLabel"))
-			var dl := UiTheme.label(c.summary, "DimLabel")
-			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			dl.custom_minimum_size = Vector2(360, 0)
-			if c.status == ProfileImport.UNREADABLE or c.status == ProfileImport.NEWER:
-				dl.add_theme_color_override("font_color", UiTheme.NEGATIVE)
-			text.add_child(dl)
-			var o := OptionButton.new()
-			o.name = "Target%d" % c.slot
-			o.add_item("Skip")
-			for slot: int in free:
-				o.add_item("Into slot %d" % slot)
-				o.set_item_metadata(o.item_count - 1, slot)
-			o.disabled = not c.importable() or free.is_empty()
-			o.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			o.custom_minimum_size = Vector2(150, 0)
-			o.item_selected.connect(func(_i: int) -> void: _refresh())
-			row.add_child(o)
-			_targets[c.slot] = o
+			_targets[c.slot] = _add_row(c, "Slot %d" % c.slot, "", free)
 			any = any or c.importable()
+			if c.previous != null:
+				_backup_targets[c.slot] = _add_row(c.previous, "Slot %d: its backup (optional)" % c.slot, "Backup", free)
 		if not any:
 			add_text("There is no tower here that this game can import.", "", 560)
 		elif free.is_empty():
@@ -271,28 +246,68 @@ class ImportDialog extends ModalDialog:
 		row.add_child(close_b)
 		_refresh()
 
-	func choices() -> Dictionary:
+	## One source row: what the tower is, and where it should go (Skip until the player chooses).
+	func _add_row(c: ProfileImport.Candidate, heading: String, suffix: String, free: Array[int]) -> OptionButton:
+		var p := PanelContainer.new()
+		p.name = "Source%d%s" % [c.slot, suffix]
+		content.add_child(p)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		p.add_child(row)
+		var text := VBoxContainer.new()
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.custom_minimum_size = Vector2(360, 0)
+		row.add_child(text)
+		text.add_child(UiTheme.label(heading, "HeadingLabel"))
+		var dl := UiTheme.label(c.summary, "DimLabel")
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.custom_minimum_size = Vector2(360, 0)
+		if c.status == ProfileImport.UNREADABLE or c.status == ProfileImport.NEWER:
+			dl.add_theme_color_override("font_color", UiTheme.NEGATIVE)
+		text.add_child(dl)
+		var o := OptionButton.new()
+		o.name = "Target%d%s" % [c.slot, suffix]
+		o.add_item("Skip")
+		for slot: int in free:
+			o.add_item("Into slot %d" % slot)
+			o.set_item_metadata(o.item_count - 1, slot)
+		o.disabled = not c.importable() or free.is_empty()
+		o.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		o.custom_minimum_size = Vector2(150, 0)
+		o.item_selected.connect(func(_i: int) -> void: _refresh())
+		row.add_child(o)
+		return o
+
+	static func _chosen(targets: Dictionary) -> Dictionary:
 		var out := {}
-		for from: int in _targets:
-			var o: OptionButton = _targets[from]
+		for from: int in targets:
+			var o: OptionButton = targets[from]
 			if o.selected > 0:
 				out[from] = int(o.get_item_metadata(o.selected))
 		return out
 
+	func choices() -> Dictionary:
+		return _chosen(_targets)
+
+	## PKG2.1: {source slot: destination} for each slot's separate backup the player chose.
+	func backup_choices() -> Dictionary:
+		return _chosen(_backup_targets)
+
 	func _refresh() -> void:
 		var ch := choices()
+		var bk := backup_choices()
 		var seen := {}
 		var clash := false
-		for from: int in ch:
-			clash = clash or seen.has(ch[from])
-			seen[ch[from]] = true
+		for to: int in ch.values() + bk.values():
+			clash = clash or seen.has(to)
+			seen[to] = true
 		_note.text = "Two towers can't go into the same slot." if clash else ""
 		var settings := _settings_box != null and _settings_box.button_pressed
-		_import_b.disabled = clash or (ch.is_empty() and not settings)
+		_import_b.disabled = clash or (ch.is_empty() and bk.is_empty() and not settings)
 
 	func _on_import() -> void:
 		if not _import_b.disabled:
-			import_requested.emit(choices(), _settings_box != null and _settings_box.button_pressed)
+			import_requested.emit(choices(), backup_choices(), _settings_box != null and _settings_box.button_pressed)
 
 
 class PauseMenu extends ModalDialog:

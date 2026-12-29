@@ -141,6 +141,53 @@ func test_importing_two_towers_through_the_dialog_keeps_their_names_and_the_sour
 	check_eq(game.sim.find_people("Michele").size(), 1, "Michele found in slot 1")
 
 
+## PKG2.1: a slot's healthy, different backup has its own row and its own target, Skip by default,
+## labelled with its save time and format; it can't share a slot with anything; it imports as an
+## ordinary save and the result says which tower came from a backup.
+func test_a_slots_backup_can_be_imported_into_its_own_slot() -> void:
+	_named_save(SRC, 1, ["Lena"]) # slot 1's save is now Lena's tower; Ross and Sam's is its .bak
+	var src_before := _tree(SRC)
+	_press(game.modal_host.find_child("ImportButton", true, false))
+	await wait_frames(4)
+	var d := _dialog()
+	var row: Node = d.find_child("Source1Backup", true, false)
+	check(row != null, "slot 1's backup has its own row")
+	check(d.find_child("Source2Backup", true, false) == null, "slot 2 has no separate backup, so no row")
+	if row == null:
+		return
+	var row_text := _all_text(row)
+	check(row_text.contains("backup") and row_text.contains("saved ") and row_text.contains("format "),
+			"labelled as the backup, with its save time and format: %s" % row_text)
+	check(row_text.contains("2 named"), "it is the earlier tower, Ross and Sam: %s" % row_text)
+	var tb: OptionButton = d.find_child("Target1Backup", true, false)
+	var t1: OptionButton = d.find_child("Target1", true, false)
+	check_eq(tb.get_item_text(tb.selected), "Skip", "never chosen by default")
+	var imp: Button = d.find_child("ImportNowButton", true, false)
+	t1.select(_item(t1, "Into slot 1"))
+	t1.item_selected.emit(t1.selected)
+	tb.select(_item(tb, "Into slot 1"))
+	tb.item_selected.emit(tb.selected)
+	await wait_frames(2)
+	check(imp.disabled, "the save and its backup into one slot: Import stays disabled")
+	check(_all_text(d).contains("same slot"), "and the dialog says why")
+	tb.select(_item(tb, "Into slot 3"))
+	tb.item_selected.emit(tb.selected)
+	await wait_frames(2)
+	check(not imp.disabled, "distinct slots: Import enabled")
+	_press(imp)
+	await wait_frames(6)
+	var msg := _all_text(game.modal_host)
+	check(msg.contains("Import complete"), "the result is shown: %s" % msg)
+	check(msg.contains("backup of slot 1") and msg.contains("slot 3"), "the result names the backup's new slot: %s" % msg)
+	check_eq(_tree(SRC), src_before, "the earlier beta's folder is unchanged")
+	check(not FileAccess.file_exists(DST.path_join("saves/slot_2.rbsbsave")), "nothing else was imported")
+	check(game.load_from_slot(1), "slot 1 loads")
+	check_eq(game.sim.find_people("Lena").size(), 1, "Lena found in slot 1")
+	check(game.load_from_slot(3), "slot 3 loads")
+	for n: String in ["Ross", "Sam"]:
+		check_eq(game.sim.find_people(n).size(), 1, "%s found in slot 3" % n)
+
+
 func test_an_occupied_slot_is_not_offered() -> void:
 	_named_save(DST, 2, [])
 	game.show_main_menu()

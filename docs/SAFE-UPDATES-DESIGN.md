@@ -1695,6 +1695,32 @@ checks both behaviours.
 - `test_pkg2_import_flow` (4 tests): the real menu and dialog.
 - The lifecycle test's import step on the installed package (46 checks in total).
 
+### 23.7d PKG2.1: a slot's separate backup (for review)
+Approved in 8169883813: "For healthy primary plus `.bak`, permit explicit optional backup import
+into a different free slot (label its timestamp/format, never overwrite, no automatic duplicate
+import)."
+
+**Behaviour:**
+- `ProfileImport.scan` sets `Candidate.previous` only when the save loads, the `.bak` loads, and
+  the two differ by SHA-256.
+- When only the `.bak` loads, PKG2's existing rule applies: the backup is offered *instead of* the
+  save.
+- `run(..., backups = {from: to})` treats each chosen backup as a job after the saves:
+  - the same checks (a known slot, an importable candidate, a free destination, and no destination
+    shared with any other choice);
+  - the same single snapshot first;
+  - the same `.tmp` → sync → rename → directory-sync placement;
+  - the same read-back verification (SHA, loader, people and named counts).
+- The backup becomes an ordinary `slot_M.rbsbsave` and is never written as a `.bak`.
+- `Outcome.imported_backups` lists them separately. The completion message says "The backup of
+  slot N of the earlier beta (the save before its last) is now slot M."
+
+**Tests:**
+- unit: the offer rules; a save and its backup into two slots; the backup alone; every refused
+  combination with nothing written; each post-snapshot I/O step failed in turn;
+- integration: the dialog row, Skip by default, the clash disabling Import, the result message,
+  and both towers loading with their names.
+
 ### 23.8 Decisions for Shano
 | # | Decision | Recommendation |
 |---|---|---|
