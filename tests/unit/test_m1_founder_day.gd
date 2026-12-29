@@ -117,10 +117,13 @@ func test_an_ordinary_day_desk_first_rounds_bounded_breaks_and_home() -> void:
 	check(lunch.size() == 1, "one break around lunch, 12:00-13:30")
 	check(on_break[0] <= 45, "at most 45 minutes of breaks in all (%d)" % on_break[0])
 	check(float(in_cafe[0]) / maxf(present[0], 1) <= 0.20, "at most 20%% of his day in cafés (%d of %d minutes)" % [in_cafe[0], present[0]])
+	# M1-T (James 8176057676) replaced "back to the office between every task" with circuits: a run
+	# away from the desk is at most one circuit (MAX_STOPS stops) and a break that ends it.
+	var away := 0
 	for i in range(1, log.size()):
 		check(log[i][2] != log[i - 1][2], "no destination twice in a row (%s then %s)" % [log[i - 1], log[i]])
-		check(log[i][1] == Outing.Task.OFFICE or log[i - 1][1] == Outing.Task.OFFICE,
-				"back to the office between other tasks (%s then %s)" % [log[i - 1], log[i]])
+		away = 0 if log[i][1] == Outing.Task.OFFICE else away + 1
+		check(away <= FounderDay.MAX_STOPS + 1, "back to the office after at most one circuit and a break (%s)" % [log[i]])
 	var rounds := log.filter(func(e: Array) -> bool: return e[1] == Outing.Task.ROUND)
 	for i in range(1, rounds.size()):
 		check(rounds[i][2] != rounds[i - 1][2], "never the same room on two rounds in a row")
@@ -417,7 +420,8 @@ func test_format_13_holds_his_day_and_rejects_forged_task_state() -> void:
 	var text := SaveCodec.encode(state, 1, sim)
 	var doc: Dictionary = JSON.parse_string(text)
 	check_eq(int(doc["schema_version"]), SaveCodec.SCHEMA_VERSION, "format 13 once he has had a task")
-	check_eq(SaveCodec.SCHEMA_VERSION, 13, "format 13 is the newest")
+	check_eq(SaveCodec.OUTING_VERSION, 13, "his day arrived in format 13 (M1)")
+	check_eq(SaveCodec.CIRCUIT_VERSION, SaveCodec.SCHEMA_VERSION, "and the newest, 14, adds his circuit (M1-T)")
 	var simd: Dictionary = doc["state"]["sim"]
 	check(simd.has("outings") and simd.has("founder_day"), "the outing record and his day are saved")
 	check(SaveCodec.decode(text, rules).ok, "the untouched file loads")

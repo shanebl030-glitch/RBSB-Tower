@@ -7,6 +7,28 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### M1-T: Shano roams the tower instead of sitting at one desk (James 8176057676; review gate)
+- Measured first with `tools/m1_day_audit.gd` (3 days, synthetic towers): about 70% of his day at
+  the desk and 5-8% inspecting in a modest tower, because every outing was one stop and then a
+  30-60 minute desk stint.
+- Now his day has office blocks (a 30-45 minute morning block, a 15-25 minute midday block after
+  lunch, 10-20 minute desk checks, the final stint from 16:15) and **circuits of 3-5 stops** from
+  room to room. Real issues come first; then rooms not seen today, nearest floor first mid-circuit.
+  With his own landing over the queue alert level he stays on his floor (unless that queue is the
+  reason). No field work starts from 16:15. Breaks, cooldowns and one founder are unchanged.
+- Modest tower, after: desk 34-38%, inspecting 28-31%, 16-19 rooms and 4-5 of 5 floors a day.
+  Stress tower (660 people, two lifts): 8-11 rooms a day (was 2-3), but travel is 67-69% and he
+  reaches the street about 21:10, queuing in the evening lift rush like the staff. Not yet solved.
+- **Save format 14** adds his circuit counter. The first format 14 save of a format 13 (M1) slot
+  keeps a verified `slot_N.pre-14-K` copy, which the M1 builds can still open.
+- **Fix (latent since M1):** a founder cooldown that had run out was trimmed only at his next
+  decision, so after he went home an evening save could hold one that the loader refuses. The
+  save's read-back check then refused the save ("could not be verified"; the previous save was
+  kept, so nothing was lost). Run-out cooldowns are no longer written. This can affect the M1
+  private builds; saving in daytime avoids it there.
+- Tests: `test_m1t_circuits` (9); the M1 day test's "back to the office between every task" rule
+  is replaced by "at most one circuit and a break".
+
 ### PKG2.2: the tower import works on Mint 21 / Ubuntu 22.04 (owner condition 8169883813)
 - The import's backup used a rename option only in coreutils 9.4, so on Mint 21 / Ubuntu 22.04
   (coreutils 8.32) the import refused. It now works there with the same safety:

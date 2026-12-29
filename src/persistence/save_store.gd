@@ -90,6 +90,8 @@ const PRE11_TAG := "pre-11"
 const PRE12_TAG := "pre-12"
 ## M1: the copy kept before a slot is first saved as format 13 (the founder's manager day).
 const PRE13_TAG := "pre-13"
+## M1-T: kept before a slot was first saved as format 14 (the M1 build reads format 13 only).
+const PRE14_TAG := "pre-14"
 
 
 ## Kept copies of older-format saves made before this slot was first saved as format 8 (U3),
@@ -252,6 +254,8 @@ func save_slot(slot: int, state: TowerState, sim: TowerSim = null) -> WriteResul
 		if existing_save != null and existing_save.ok:
 			if existing_save.schema_version < SaveCodec.OUTING_VERSION and check.schema_version >= SaveCodec.OUTING_VERSION:
 				tag = PRE13_TAG
+			elif existing_save.schema_version < SaveCodec.CIRCUIT_VERSION and check.schema_version >= SaveCodec.CIRCUIT_VERSION:
+				tag = PRE14_TAG
 			elif existing_save.schema_version < SaveCodec.ZONING_VERSION and check.schema_version >= SaveCodec.ZONING_VERSION:
 				tag = PRE12_TAG
 			elif existing_save.schema_version < SaveCodec.LIFT_CHOICE_VERSION and check.schema_version >= SaveCodec.LIFT_CHOICE_VERSION:

@@ -36,7 +36,9 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 13
+const SCHEMA_VERSION := 14
+## M1-T: the founder's circuit counter ("stops" in "founder_day").
+const CIRCUIT_VERSION := 14
 ## Written once the founder has had a task in his manager day (M1), kept for good.
 const OUTING_VERSION := 13
 ## Written once a lift shaft has been zoned (B3.3), kept for good, before the founder's day.
@@ -68,6 +70,8 @@ const LOBBY_LAYER_VERSION := 8
 ## dwell end, reason, dwell, [detail]], ascending; only the founder has one) and "founder_day"
 ## (his desk, the day's breaks, his last target, remembered visits and cooldowns). Written from
 ## his first task on, for good; before it, the older formats as before.
+## Format 14 (M1-T, PR #3) adds, to "founder_day": "stops" (the stops left on the circuit under
+## way, 0 to 4). Written whenever format 13 would have been.
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## More than any shaft's span can hold (format 12 "skip").
@@ -79,7 +83,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
 static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10, 10: _migrate_10_to_11,
-		11: _migrate_11_to_12, 12: _migrate_12_to_13}
+		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14}
 
 
 class DecodeResult:
@@ -129,7 +133,7 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
 	if sim != null and sim.has_founder_day():
-		return OUTING_VERSION
+		return CIRCUIT_VERSION
 	if state.zoning_used:
 		return ZONING_VERSION
 	if sim != null and sim.has_lift_rechoices():
@@ -281,6 +285,16 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 				return _fail(out, "The save file has an invalid structure for its format version.")
 			if version.value >= OUTING_VERSION and not ((sim_data as Dictionary).has("outings") and (sim_data as Dictionary).has("founder_day")):
 				return _fail(out, "The save file has no record of the founder's day.")
+			var fday: Variant = (sim_data as Dictionary).get("founder_day", null)
+			if typeof(fday) == TYPE_DICTIONARY:
+				# M1-T: the circuit counter is in format 14 files only; an M1 (format 13) file
+				# had no circuits, so its day carries on with none under way.
+				if version.value < CIRCUIT_VERSION:
+					if (fday as Dictionary).has("stops"):
+						return _fail(out, "The save file has an invalid structure for its format version.")
+					(fday as Dictionary)["stops"] = 0
+				elif not (fday as Dictionary).has("stops"):
+					return _fail(out, "The save file has no record of the founder's circuit.")
 		var restored: Variant = TowerSim.from_snapshot(state, sim_data)
 		if restored is String:
 			return _fail(out, "The save file's people and lifts are invalid: %s" % restored)
@@ -694,4 +708,10 @@ static func _migrate_11_to_12(doc: Dictionary, _rules: GameRules) -> Variant:
 ## ("outings", "founder_day"), which an older file may not hold (decode refuses it by the file's
 ## own version); his day starts afresh on loading one.
 static func _migrate_12_to_13(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
+## Schema 13 -> 14 (M1-T): nothing stored changes. Format 14 adds the founder's circuit counter
+## ("stops" in "founder_day"); decode supplies 0 (no circuit under way) for a format 13 file.
+static func _migrate_13_to_14(doc: Dictionary, _rules: GameRules) -> Variant:
 	return doc.duplicate(true)

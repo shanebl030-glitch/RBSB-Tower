@@ -15,6 +15,17 @@ const QUEUE_ALERT := TowerSim.FOUNDER_QUEUE_ALERT
 const DESK_CHECK := 300
 const OFFICE_MIN := 1800
 const OFFICE_SPREAD := 1800
+## M1-T office blocks (docs/M1T-M3-PROPOSAL.md §2): the morning block on arrival, the midday
+## block after lunch, and the desk check between circuits.
+const MORNING_MIN := 1800
+const MORNING_SPREAD := 900
+const MIDDAY_MIN := 900
+const MIDDAY_SPREAD := 600
+const CHECK_MIN := 600
+const CHECK_SPREAD := 600
+## A circuit's stops, from stop to stop without going back to the desk.
+const MIN_STOPS := 3
+const MAX_STOPS := 5
 const ROUND_MIN := 360
 const ROUND_SPREAD := 240
 const INVESTIGATE_MIN := 600
@@ -66,6 +77,8 @@ var visits: Dictionary[int, int] = {}
 var cooldowns: Dictionary[Vector3i, int] = {}
 ## True from his first task on: the tower is then saved as format 13 for good.
 var used: bool = false
+## M1-T: the stops left on the circuit under way (0: none). Saved from format 14.
+var stops: int = 0
 
 
 func _init(p_sim: TowerSim) -> void:
@@ -83,9 +96,12 @@ func to_dict() -> Dictionary:
 	var keys: Array = cooldowns.keys()
 	keys.sort()
 	for k: Vector3i in keys:
-		c.append([k.x, k.y, k.z, cooldowns[k]])
+		# One that has run out is trimmed only at his next decision; it is never written (the
+		# loader refuses one that has ended, so an evening save would not read back).
+		if cooldowns[k] > sim.now():
+			c.append([k.x, k.y, k.z, cooldowns[k]])
 	return {"desk": desk, "day": day, "breaks": breaks, "break_secs": break_secs, "last": last, "seen": seen,
-		"visits": v, "cooldowns": c}
+		"visits": v, "cooldowns": c, "stops": stops}
 
 
 # --- queries -------------------------------------------------------------------------------------
@@ -202,7 +218,7 @@ func arrive(p: Person) -> bool:
 	if desk == 0:
 		return false
 	var reason := Outing.Reason.DESK if is_office(_type(desk)) else Outing.Reason.LOBBY_DESK
-	var o := Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _office_dwell(), [] as Array[int])
+	var o := Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(MORNING_MIN, MORNING_SPREAD, 15), [] as Array[int])
 	return _go(p, o, sim.network.lobby_points)
 
 
@@ -246,15 +262,21 @@ func decide(p: Person) -> void:
 		return
 	desk = pick_desk()
 	var prev: Outing = sim.outings.get(p.id)
-	var at_desk := prev != null and prev.task == Outing.Task.OFFICE and prev.room_id == desk and p.state == Person.State.IN_ROOM
+	var in_place := prev != null and p.state == Person.State.IN_ROOM
+	var at_desk := in_place and prev.task == Outing.Task.OFFICE and prev.room_id == desk
+	# M1-T: mid-circuit, the next stop is chosen from where he stands; the desk only when the
+	# circuit is done (or nothing on it can be reached).
+	var on_circuit := in_place and stops > 0 and _is_field(prev.task) and _sod(now) < FINAL_FROM
 	var tries: Array[Outing] = []
-	if not at_desk:
-		if desk > 0:
-			var final := _sod(now) >= FINAL_FROM
-			var reason := Outing.Reason.FINAL_STINT if final else (Outing.Reason.DESK if is_office(_type(desk)) else Outing.Reason.LOBBY_DESK)
-			tries.append(Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _office_dwell()))
-	elif _sod(now) < FINAL_FROM:
-		tries.append_array(_candidates(p))
+	if on_circuit:
+		tries.append_array(_candidates(p, true))
+	elif at_desk:
+		if _sod(now) < FINAL_FROM:
+			tries.append_array(_candidates(p, false))
+	else:
+		stops = 0
+	if not at_desk and desk > 0:
+		tries.append(_desk_outing(p, prev))
 	for o: Outing in tries:
 		if o.room_id == p.room_id and p.state == Person.State.IN_ROOM and o.goal_x < 0:
 			continue
@@ -262,10 +284,11 @@ func decide(p: Person) -> void:
 			return
 		_cool(Cool.FAILED, o.room_id, -1, COOL_FAILED)
 	if at_desk:
-		# Nothing else to do (or reach): carry on at the desk.
-		prev.until = mini(now + _office_dwell(), maxi(leave_time(sim.day()), now + 60))
+		# Nothing else to do (or reach): carry on at the desk, and look again after a desk check.
+		prev.until = mini(now + _dwell(CHECK_MIN, CHECK_SPREAD, 17), maxi(leave_time(sim.day()), now + 60))
 		sim._schedule(p, _next_wake(prev))
 		return
+	stops = 0
 	if p.state == Person.State.IN_ROOM and prev != null:
 		# Can't get back to the desk from here: stay a while and try again.
 		prev.until = now + TowerSim.RETRY_TICKS
@@ -297,6 +320,13 @@ func _commit(p: Person, o: Outing) -> void:
 	if o.task == Outing.Task.BREAK:
 		breaks += 1
 		break_secs += o.dwell
+	if not _is_field(o.task):
+		stops = 0
+	elif stops > 0:
+		stops -= 1
+	else:
+		# A new circuit: this stop and MIN_STOPS-1 to MAX_STOPS-1 more.
+		stops = MIN_STOPS - 1 + _h(13, sim.now() / 60) % (MAX_STOPS - MIN_STOPS + 1)
 	match o.reason:
 		Outing.Reason.QUEUE:
 			_cool(Cool.QUEUE, o.detail[0], o.detail[1], COOL_QUEUE)
@@ -336,9 +366,36 @@ func _office_dwell() -> int:
 	return OFFICE_MIN + _h(1, sim.now() / 60) % OFFICE_SPREAD
 
 
-## Everything he might do next from his desk, most urgent first (each is route-checked in turn,
-## at most MAX_TRIES of them).
-func _candidates(p: Person) -> Array[Outing]:
+func _dwell(lo: int, spread: int, salt: int) -> int:
+	return lo + _h(salt, sim.now() / 60) % spread
+
+
+static func _is_field(task: int) -> bool:
+	return task == Outing.Task.ROUND or task == Outing.Task.INVESTIGATE
+
+
+## Back to the desk (M1-T office blocks): the final stint from 16:15 (to the end of his day), a
+## midday block after lunch, otherwise a desk check between circuits.
+func _desk_outing(p: Person, prev: Outing) -> Outing:
+	if _sod(sim.now()) >= FINAL_FROM:
+		return Outing.new(p.id, Outing.Task.OFFICE, desk, Outing.Reason.FINAL_STINT, _office_dwell())
+	var reason := Outing.Reason.DESK if is_office(_type(desk)) else Outing.Reason.LOBBY_DESK
+	if prev != null and prev.task == Outing.Task.BREAK and prev.reason == Outing.Reason.LUNCH:
+		return Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(MIDDAY_MIN, MIDDAY_SPREAD, 16))
+	return Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(CHECK_MIN, CHECK_SPREAD, 17))
+
+
+## The longest queue waiting at his own floor's landings.
+func _queue_here(p: Person) -> int:
+	var worst := 0
+	for car: LiftCar in sim.cars.values():
+		worst = maxi(worst, (car.waiting.get(p.floor, []) as Array).size())
+	return worst
+
+
+## Everything he might do next, most urgent first (each is route-checked in turn, at most
+## MAX_TRIES of them): from his desk, or mid-circuit from where he stands (`local`).
+func _candidates(p: Person, local: bool = false) -> Array[Outing]:
 	var out: Array[Outing] = []
 	var sod := _sod(sim.now())
 	var q := _queue_target(p)
@@ -353,7 +410,13 @@ func _candidates(p: Person) -> Array[Outing]:
 		var c := _cafe_for(p, Outing.Task.BREAK, Outing.Reason.BREAK, AFTERNOON_BREAK_LENGTH, [2] as Array[int])
 		if c != null:
 			out.append(c)
-	out.append_array(_rounds(p))
+	out.append_array(_rounds(p, local))
+	if _queue_here(p) >= QUEUE_ALERT:
+		# M1-T transport sense: with his own landing over the alert level, a stop on another floor
+		# waits, unless that queue is the reason for it. Breaks are not field work and still go.
+		out = out.filter(func(o: Outing) -> bool:
+			return o.task == Outing.Task.BREAK or o.reason == Outing.Reason.QUEUE \
+					or sim.state.get_room(o.room_id).floor_index == p.floor)
 	return out.slice(0, MAX_TRIES)
 
 
@@ -463,11 +526,16 @@ func _cafe_for(p: Person, task: Outing.Task, reason: Outing.Reason, secs: int, d
 	return Outing.new(p.id, task, best, reason, secs, detail)
 
 
-## Rounds: rooms he visited longest ago first (never visited = oldest), not his desk, not the
-## previous target; among those, the floor he has been to least today (so his rounds spread over
-## the tower), then the day's hash.
-func _rounds(p: Person) -> Array[Outing]:
+## Rounds: rooms not yet seen today first, not his desk, not the previous target.
+## - From the desk (a circuit's first stop): then the floor he has been to least today, so his
+##   circuits spread over the tower.
+## - Mid-circuit (`local`): then the nearest floor, so a circuit stays on a few neighbouring
+##   floors; a room seen in the last two hours is skipped (never twice in one circuit).
+## With a queue at or above the alert level on his own landing: only rooms on his own floor.
+## Then the visit longest ago (never = oldest), then the day's hash.
+func _rounds(p: Person, local: bool = false) -> Array[Outing]:
 	var today := sim.day_start(sim.day())
+	var busy := _queue_here(p) >= QUEUE_ALERT
 	var floor_visits := {}
 	for rid: int in visits:
 		var vr := sim.state.get_room(rid)
@@ -477,11 +545,17 @@ func _rounds(p: Person) -> Array[Outing]:
 	for r: RoomInstance in sim.state.rooms():
 		if r.id == desk or r.id == last or not is_round_room(sim.rules.get_type(r.type_id)) or _cooling(Cool.FAILED, r.id):
 			continue
-		cands.append([visits.get(r.id, -1), int(floor_visits.get(r.floor_index, 0)), _h(7, r.id), r.id])
+		var seen_at: int = visits.get(r.id, -1)
+		if local and seen_at > sim.now() - 7200:
+			continue
+		if busy and r.floor_index != p.floor:
+			continue
+		var spread := absi(r.floor_index - p.floor) if local else int(floor_visits.get(r.floor_index, 0))
+		cands.append([1 if seen_at >= today else 0, spread, seen_at, _h(7, r.id), r.id])
 	cands.sort()
 	var out: Array[Outing] = []
 	for c: Array in cands.slice(0, MAX_TRIES):
-		out.append(Outing.new(p.id, Outing.Task.ROUND, c[3], Outing.Reason.ROUND, ROUND_MIN + _h(9, c[3]) % ROUND_SPREAD))
+		out.append(Outing.new(p.id, Outing.Task.ROUND, c[4], Outing.Reason.ROUND, ROUND_MIN + _h(9, c[4]) % ROUND_SPREAD))
 	return out
 
 

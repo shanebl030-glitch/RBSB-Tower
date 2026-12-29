@@ -265,6 +265,11 @@ static func _founder_day_record(sim: TowerSim, raw: Variant, now: int) -> String
 	fd.break_secs = secs.value
 	fd.last = last.value
 	fd.seen = seen.value
+	# M1-T (format 14; SaveCodec puts 0 into an older file's record before this).
+	var stops := JsonInt.to_int(d.get("stops", null))
+	if not stops.ok or stops.value < 0 or stops.value > FounderDay.MAX_STOPS - 1:
+		return "The founder's circuit is invalid."
+	fd.stops = stops.value
 	var visits: Variant = d.get("visits", null)
 	if typeof(visits) != TYPE_ARRAY or (visits as Array).size() > FounderDay.MAX_VISITS:
 		return "The founder's remembered visits are invalid."

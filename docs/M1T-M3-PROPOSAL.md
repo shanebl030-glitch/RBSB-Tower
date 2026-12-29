@@ -5,6 +5,14 @@ Requests: James 8176057676 (too much time at one office), 8176090097 (dedicated 
 here changes prices, art, the B4 animation gate or the release rules. The decisions marked
 **for Shano** need his approval before they are final.
 
+**Owner decision (Shano, 2026-12-29, "Approve as proposed"):**
+- the Manager's Office footprint (6 bays, floors 1–29) and economy ($60,000 to build, $200 a day
+  upkeep, no rent) are approved;
+- beta1 is a manually installed private `.deb`, with PKG3 moving to beta2.
+
+Still open: the look (preview to come; the gold logo shown both ways for Shano to choose), and
+James's review of M1-T.
+
 Created By Shane BlackbuRn
 
 ## 1. Measured: where his day goes today (M1 as accepted, commit `028e157`)
@@ -88,6 +96,61 @@ desk, and there is to be no aimless movement.
 
 **Save format:** the circuit adds two small fields (stops left, circuit start). It shares
 **format 14** with M3, with the usual migration from 13, round-trip and tamper tests.
+
+### 2.1 M1-T as built (for James's review)
+Implemented as proposed in `src/core/sim/founder_day.gd`, with one addition found while testing:
+the busy-landing rule covers **every** stop on another floor (vacancies, cafés, new rooms), not
+only routine rounds, unless that queue is the reason for the stop. In the one-shaft 660-person
+tower he had chosen a crowded café on floor 16 from a landing with 74 waiting, and was still
+travelling at 16:00. Breaks are exempt. The rule applies at the desk too.
+
+**Measured after** (same tool, same towers, 3 days):
+
+| Tower | Desk | Field | Café | Travel | Rooms reached | Floors | On site |
+|---|---|---|---|---|---|---|---|
+| Modest, before | 68.8–73.2% | 5.0–7.9% | 5.1–9.4% | 15.2–16.8% | 3–5 | 3–4 of 5 | to ~17:20 |
+| **Modest, after** | **33.9–37.7%** | **27.7–30.9%** | 5.1–9.4% | 26.3–29.0% | **16–19** | **4–5 of 5** | to ~17:20 |
+| Stress, before | 25.5–43.4% | 3.4–4.4% | 3.5–6.4% | 47.0–64.8% | 2–3 | 2–3 of 20 | to ~21:08 (2 days), 17:05 |
+| Stress, after | 11.8–16.9% | 10.4–13.1% | 3.5–6.3% | 66.6–68.9% | 8–11 | 3–4 of 20 | to ~21:15 (3 days) |
+
+Speed: 36.1 µs per tick (modest; 36.6 before) and 146.6 (stress; 140.8 before, +4%).
+
+**Targets:**
+- **Modest tower: all met.** Desk 30–45%, field 25–40%, at least 12 rooms, at least 3 floors.
+- **Stress tower: travel and departure not met.**
+  - Every day he is back at his Floor 1 desk by 16:27 for the final stint. Going down one floor
+    to the street then takes until about 21:10, because 660 people leave through two shafts and
+    the tower has no stairs. B3 measured staff waits of up to 14,284 s (about 4 h) in this tower;
+    he queues like everyone else.
+  - The circuits also add travel there. Each circuit's first stop goes to the floor he has seen
+    least today, which is far up the tower and a lift trip each way.
+  - Possible remedies, for review rather than taken now:
+    - weight the first stop by distance as well, which costs coverage;
+    - have him leave before the evening rush, which changes his hours;
+    - rely on the player: more lifts, stairs, or a Manager's Office placed mid-tower (M3).
+  - Narrowing the field of stops to hit the target would be tuning to the test, so I haven't.
+
+**Tests:** `tests/unit/test_m1t_circuits.gd` (9; the ninth covers the fix below):
+- circuits of 3–5 stops, with no room twice in a circuit;
+- the office blocks and their lengths, and no field work from 16:15;
+- the modest-tower targets over 3 days, with the old break limits;
+- the busy-landing rule, as a direct probe. A mutation turning it off is caught;
+- a reload mid-circuit gives the same next decisions;
+- the circuit counter is checked on load (range, type, missing in 14, forged in 13), and M1
+  format 13 files still load;
+- the first format 14 save keeps a byte-identical `pre-14` copy of an M1 save.
+
+**A latent M1 defect, found and fixed:**
+- A cooldown that had run out was trimmed only at his next decision. After he went home, an
+  evening save could therefore hold one that the loader refuses, and SaveStore's read-back check
+  then refused the save. The previous save was kept, so nothing was lost.
+- Expired cooldowns are no longer written (`FounderDay.to_dict`). A test written first covers it.
+- The room-life save test exposed it once circuits set more cooldowns. It can affect the M1
+  private builds.
+
+Also changed in `test_m1_founder_day`: the M1 rule "back to the office between every task" is
+replaced by "at most one circuit and a break". The check that format 13 is the newest now reads
+14.
 
 ## 3. M3: the Manager's Office (approved in principle, 8176131536; details for Shano)
 
