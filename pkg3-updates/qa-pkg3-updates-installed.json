@@ -1,0 +1,9 @@
+{
+	"build": "build de2f2b807e18",
+	"confirm_shown": true,
+	"confirm_text": "RBSB-Tower\\nTower construction · v0.2.0-dev\\nbuild de2f2b807e18 · beta package\\nCreated By Shane BlackbuRn\\nInstall RBSB-Tower 0.2.0~beta2?\\nInstalled now: 0.2.0~beta1\\nNew version: 0.2.0~beta2 (signed; key 88b1599f5229003e…)\\nWhat\\'s new:\\nRBSB-Tower private beta 0.2.0~beta2.\\nBefore anything is installed:\\n• a backup of all your saves is made and kept;\\n• the new version must open each save, or nothing is installed:\\n   (no saved games yet)\\n• the system asks for the administrator password.\\nCreated By Shane BlackbuRn\\n",
+	"install_from_file_enabled": true,
+	"install_mode": "package",
+	"simulated_handoff": false,
+	"updates_text": "Updates\\nInstalled version: 0.2.0~beta1\\nBuild: build de2f2b807e18\\nInstalled as: beta package (/opt/rbsb-tower-beta)\\nChoose the update\\'s .deb file. Its signed description (.manifest.json) and signature (.sig) must be in the same folder. Your saves are backed up and checked with the new version first, and the system asks for the administrator password; the game never runs as administrator.\\nCreated By Shane BlackbuRn\\n"
+}
