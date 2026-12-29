@@ -1,0 +1,30 @@
+{
+	"people_style": "classic",
+	"shots": [
+		{
+			"file": "m3-office-1-at-his-desk",
+			"inspector": "Shano is in his office.",
+			"tick": 33920
+		},
+		{
+			"file": "m3-office-2-room-inspector",
+			"inspector": "Shano is in his office.",
+			"tick": 33920
+		},
+		{
+			"file": "m3-office-3-his-panel",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Office work\nAt: Manager's Office, Floor 1\nWhy: Working in his office.\nUntil about 09:57",
+			"tick": 33920
+		},
+		{
+			"file": "m3-office-4-out-on-his-rounds",
+			"inspector": "Shano is out of his office, somewhere in the tower.",
+			"tick": 35858
+		},
+		{
+			"file": "m3-office-5-night",
+			"inspector": "Shano is out: he works here from about 09:00 to 17:00.",
+			"tick": 79200
+		}
+	]
+}
