@@ -1772,6 +1772,62 @@ already be deleted by mv (the snapshot source is the game's own temporary folder
 - `test_deb_lifecycle.sh` now expects the import to pass on Ubuntu 22.04, Mint 21, Ubuntu 24.04
   and Mint 22 containers.
 
+### 23.7f PKG3 plan: Install from file, save gate, polkit hand-off (for review)
+Approved to start (8181541594). Built and tested with **test keys only**; nothing is signed with a
+real key, and no key, repository or credential is created.
+
+**What the player sees.** Main menu (and pause menu) → **Updates…**: installed version, build and
+mode; **Install from file…**. A file picker takes the `.deb` and its signed description
+(`<deb>.manifest.json` + `.sig`, delivered with it). The dialog then shows the new version, its
+notes, what happens to each save, and **Install**. "Check for updates" appears only with PKG4.
+
+**Steps, each refusing with a plain reason and changing nothing:**
+1. **Verify the description** with the existing `ManifestVerifier` and `TrustState` (RSA-3072,
+   canonical JSON, key validity, anti-replay by sequence). A new manifest **kind `deb`** (schema
+   version 2) names the package, version, architecture, channel `beta`, build commit, size and
+   SHA-256 of the `.deb`, notes, and sequence. Version 1 (archives) is unchanged.
+2. **Verify the file** as the user: regular file, not a link, size and SHA-256 as signed; then
+   `dpkg-deb -f` must report `Package: rbsb-tower-beta`, `Architecture: amd64` and the signed
+   version, and that version must be newer than the installed one (`dpkg --compare-versions`).
+   Downgrades are refused here (manual route only).
+3. **Save gate:** refused while the open tower has unsaved changes ("Save first"). A verified
+   snapshot of the beta data folder is taken (SU2b), then the new build's own reader, unpacked as
+   the user with `dpkg-deb -x` into a private temporary folder and never installed, classifies
+   every slot (`--check-save`). Any slot the new build can't read stops the install.
+4. **Hand-off (D10):** the game never runs as root. The package installs a small reviewed helper,
+   `/usr/libexec/rbsb-tower-beta/install-update`, with its own polkit action
+   (`org.rbsb.tower-beta.install-update`, admin password every time). The game runs
+   `pkexec <helper> <deb> <manifest> <sig>`. The helper, as root:
+   - copies the three files into a fresh root-owned folder (no time-of-check gap);
+   - **checks the signature itself** with `openssl` against the trusted public keys installed
+     root-owned in `/opt/rbsb-tower-beta/trust/`, and the copy's size and SHA-256 against the
+     signed manifest (parsed with `python3 -I`; both are part of stock Mint);
+   - accepts only package `rbsb-tower-beta`, architecture amd64, a newer version;
+   - runs exactly `apt-get install --no-install-recommends -y <copy>` and nothing else.
+   The package gains `Depends: pkexec | policykit-1, openssl, python3` (all on stock Mint 21/22),
+   so the hand-off never relies on PackageKit.
+5. **Confirm and restart:** `dpkg-query` must show the new version; then "Restart now" relaunches
+   `/usr/games/rbsb-tower-beta`. Cancelled, refused or failed: the installed version and saves are
+   untouched, and the dialog says which step stopped.
+
+**Tests (written first):** manifest v2 schema and tamper refusals (wrong key, signature, channel,
+package, architecture, older or replayed sequence, size, hash, truncated, link); the save gate;
+the new build's reader check with an unreadable slot; the helper on its own as root in CI (good,
+tampered, wrong package, downgrade, symlink, swapped file after signing), plus a real beta N → N+1
+upgrade through it on Mint 21, 22 and Ubuntu 22.04, 24.04, with saves, names and settings intact.
+CI cannot show the polkit password prompt: that and the restart are checked on Shano's machine.
+
+**Open for Shano and James: a real signing key before beta2.** `rbsb_sign` is still test-keys-only
+(§14.3 (a): the private key file is not passphrase-encrypted, and the owner bootstrap waits for
+James's independent rebuild). Without Shano's public key inside beta2, beta2 can't verify a real
+beta3. Options:
+- **A (recommended):** close §14.3 (a) by having `rbsb_sign` generate and use a
+  passphrase-encrypted key through the system `openssl` on Shano's machine (the private key never
+  leaves it). James rebuilds and reviews the tool, then Shano runs one command to make his key, and
+  its public half goes into beta2.
+- **B:** beta2 ships PKG3 with no real key. Install from file then stays visibly disabled
+  ("Not set up yet: this build has no release key"), and beta3 is installed with `apt` as now.
+
 ### 23.8 Decisions for Shano
 | # | Decision | Recommendation |
 |---|---|---|
