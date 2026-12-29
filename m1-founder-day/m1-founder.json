@@ -1,0 +1,121 @@
+{
+	"decisions": [
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 33669
+		},
+		{
+			"detail": [],
+			"floor": 3,
+			"reason": "ROUND",
+			"room": 13,
+			"room_type": "apartment",
+			"task": "ROUND",
+			"tick": 35806
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 36489
+		},
+		{
+			"detail": [],
+			"floor": 5,
+			"reason": "ROUND",
+			"room": 17,
+			"room_type": "apartment",
+			"task": "ROUND",
+			"tick": 39623
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 40302
+		},
+		{
+			"detail": [
+				1
+			],
+			"floor": 0,
+			"reason": "LUNCH",
+			"room": 1,
+			"room_type": "cafe",
+			"task": "BREAK",
+			"tick": 44095
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 45869
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "ROUND",
+			"room": 9,
+			"room_type": "apartment",
+			"task": "ROUND",
+			"tick": 49457
+		}
+	],
+	"people_style": "classic",
+	"shots": [
+		{
+			"file": "m1-founder-1-office",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Office work\nAt: Office Suite, Floor 1\nWhy: Working at his desk.\nUntil about 09:56",
+			"tick": 33900
+		},
+		{
+			"file": "m1-founder-2-round",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Inspection round\nAt: Apartment, Floor 3\nWhy: Checking on the tower's rooms.\nUntil about 10:08",
+			"tick": 36060
+		},
+		{
+			"file": "m1-founder-3-office",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Office work\nAt: Office Suite, Floor 1\nWhy: Working at his desk.\nUntil about 11:00",
+			"tick": 36750
+		},
+		{
+			"file": "m1-founder-4-round",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Inspection round\nAt: Apartment, Floor 5\nWhy: Checking on the tower's rooms.\nUntil about 11:11",
+			"tick": 39900
+		},
+		{
+			"file": "m1-founder-5-office",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Office work\nAt: Office Suite, Floor 1\nWhy: Working at his desk.\nUntil about 12:14",
+			"tick": 40590
+		},
+		{
+			"file": "m1-founder-6-break",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Café break\nAt: Café, Ground floor\nWhy: Lunch break.\nUntil about 12:44",
+			"tick": 44430
+		},
+		{
+			"file": "m1-founder-7-office",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Office work\nAt: Office Suite, Floor 1\nWhy: Working at his desk.\nUntil about 13:44",
+			"tick": 46230
+		},
+		{
+			"file": "m1-founder-8-round",
+			"inspector": "Founder of the tower. His name is permanent.\nTask: Inspection round\nAt: Apartment, Floor 1\nWhy: Checking on the tower's rooms.\nUntil about 13:54",
+			"tick": 49650
+		}
+	]
+}

@@ -1,0 +1,97 @@
+{
+	"decisions": [
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 33669
+		},
+		{
+			"detail": [],
+			"floor": 3,
+			"reason": "ROUND",
+			"room": 13,
+			"room_type": "apartment",
+			"task": "ROUND",
+			"tick": 35806
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 36489
+		},
+		{
+			"detail": [],
+			"floor": 5,
+			"reason": "ROUND",
+			"room": 17,
+			"room_type": "apartment",
+			"task": "ROUND",
+			"tick": 39623
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 40302
+		},
+		{
+			"detail": [
+				1
+			],
+			"floor": 0,
+			"reason": "LUNCH",
+			"room": 1,
+			"room_type": "cafe",
+			"task": "BREAK",
+			"tick": 44095
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 45869
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "ROUND",
+			"room": 9,
+			"room_type": "apartment",
+			"task": "ROUND",
+			"tick": 49457
+		},
+		{
+			"detail": [],
+			"floor": 1,
+			"reason": "DESK",
+			"room": 8,
+			"room_type": "office",
+			"task": "OFFICE",
+			"tick": 50049
+		}
+	],
+	"people_style": "classic",
+	"shots": [
+		{
+			"end_frame": 1814,
+			"end_tick": 50280,
+			"start_frame": 14,
+			"start_tick": 32280,
+			"what": "following Shano at 10x"
+		}
+	]
+}

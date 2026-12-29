@@ -1,0 +1,6 @@
+Godot Engine v4.7.2.stable.nixpkgs.ed1daf0bf - https://godotengine.org
+
+top 20 founder false: people 660, 35.0 us/tick, waits 1829 avg 3611.4 s max 14284 s, trips 1752, income 397200, decisions 0 {  }, verify true
+top 20 founder true: people 660, 35.0 us/tick, waits 1817 avg 3748.9 s max 14492 s, trips 1752, income 397200, decisions 9 { "DESK": 4, "QUEUE": 1, "LUNCH": 1, "ROUND": 1, "BREAK": 1, "FINAL_STINT": 1 }, verify true
+top 29 founder false: people 948, 82.8 us/tick, waits 2674 avg 8382.9 s max 21765 s, trips 2544, income 574800, decisions 0 {  }, verify true
+top 29 founder true: people 948, 85.8 us/tick, waits 2696 avg 8479.8 s max 22301 s, trips 2544, income 574800, decisions 5 { "DESK": 2, "QUEUE": 2, "FINAL_STINT": 1 }, verify true
