@@ -144,6 +144,14 @@ static func room_state(sim: TowerSim, state: TowerState, room: RoomInstance) -> 
 				if holders.has(desk):
 					s.screens |= 1 << desk
 			s.animated = s.lit
+		"manager_office":
+			# M3: his light while he is in; his screen while he works at his desk.
+			var f := sim.founder()
+			s.lit = f != null and f.state == Person.State.IN_ROOM and f.room_id == room.id
+			var o := sim.founder_outing()
+			if s.lit and o != null and o.task == Outing.Task.OFFICE and o.room_id == room.id:
+				s.screens = 1
+			s.animated = s.lit
 		"apartment":
 			# RL1: each part of the flat is lit while someone awake is there, or while anyone is
 			# up and nobody sleeps there; the TV while someone watches it (RoomActivity).

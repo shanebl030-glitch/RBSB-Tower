@@ -198,7 +198,7 @@ func test_a_save_with_him_inside_restores_exactly_and_carries_on() -> void:
 	var made := _saved_with_founder_inside()
 	var sim: TowerSim = made[0]
 	var text: String = made[1]
-	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.SCHEMA_VERSION, "format %d once he has had a task (M1)" % SaveCodec.SCHEMA_VERSION)
+	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.CIRCUIT_VERSION, "format %d once he has had a task (M1-T; 15 only with his office, M3)" % SaveCodec.CIRCUIT_VERSION)
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok and res.sim != null, "loads: %s" % res.error)
 	if not res.ok or res.sim == null:

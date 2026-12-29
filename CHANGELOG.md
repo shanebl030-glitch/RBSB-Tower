@@ -7,6 +7,34 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### M3: Shano's own Manager's Office (James 8176090097; owner approvals 8176910414, 8178713835)
+- New room, **Manager's Office** (build menu, key 7; the strip button reads "Manager" so every
+  tool still fits the 1024 px minimum window): 6 bays, floors 1-29, $60,000, $200 a day
+  upkeep, no rent, no staff, no visitors. **One per tower**: a second is refused with where the
+  first one is. A lift shaft may not pass through it.
+- While it stands and a lobby can reach it, it is **his desk**: his office blocks, desk checks and
+  final stint are spent there, at his chair; his circuits are unchanged and never inspect it. Not
+  built, cut off or demolished: the M1 rule (the lowest-id reachable Office Suite, else a lobby).
+  Built mid-day, he moves his desk there at his next desk spell; reconnected, he returns.
+- Demolished while he is inside it, on his way to it, on a circuit or overnight: one founder all
+  along and no outing to a room that is gone; inside it with no floor left under him he goes home
+  for the day (the recorded M1 rule) and is back the next morning at an ordinary desk.
+- Look approved as preview B, with an original **"RBSB-TOWER" plaque** (drawn in code; not any
+  workplace logo). Lit while he is in; his screen while he works at his desk. In the Classic style
+  he sits and types at his chair; with his own (private MakeHuman) sprite set he stands at the
+  desk, because a seated MakeHuman pose is not finished (B4 gate): no new Classic fallback.
+- The room inspector says whether he is in; his own panel says "Working in his office."
+- **Save format 15** is written only while his office stands (an M1-T build, format 14, would not
+  know the room and now says the save is from a newer version). The first format 15 save of a
+  format 14 slot keeps a verified `slot_N.pre-15-K` copy. Two offices in a file are refused.
+- **Fix:** the simulation's own consistency check now uses the founder's stand point (as the rest
+  of the code does), so a founder standing at a chosen point in a room is not reported as
+  misplaced. Found by the M3 tests.
+- Tests: `test_m3_manager_office` (21), `test_m3_presentation` (6); the pending M1 current-room
+  demolition check (8174395992) is one of them. QA scenario `m3-office` (in-game stills). Updated
+  guards: the catalogue order, and "newest format" checks now name 15 (the founder's day itself
+  is still format 14 without his office).
+
 ### M1-T: Shano roams the tower instead of sitting at one desk (James 8176057676; review gate)
 - Measured first with `tools/m1_day_audit.gd` (3 days, synthetic towers): about 70% of his day at
   the desk and 5-8% inspecting in a modest tower, because every outing was one stop and then a

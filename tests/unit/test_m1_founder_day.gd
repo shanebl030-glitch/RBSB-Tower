@@ -366,7 +366,7 @@ func test_the_room_he_stands_in_demolished_sends_him_home_until_tomorrow() -> vo
 
 func _same_after_reload(sim: TowerSim, what: String) -> void:
 	var text := SaveCodec.encode(state, 1, sim)
-	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.SCHEMA_VERSION, "%s: format %d" % [what, SaveCodec.SCHEMA_VERSION])
+	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.CIRCUIT_VERSION, "%s: format %d (no Manager's Office)" % [what, SaveCodec.CIRCUIT_VERSION])
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok and res.sim != null, "%s: loads (%s)" % [what, res.error])
 	if not res.ok or res.sim == null:
@@ -419,9 +419,10 @@ func test_format_13_holds_his_day_and_rejects_forged_task_state() -> void:
 	_run_to(sim, 1, 11)
 	var text := SaveCodec.encode(state, 1, sim)
 	var doc: Dictionary = JSON.parse_string(text)
-	check_eq(int(doc["schema_version"]), SaveCodec.SCHEMA_VERSION, "format 13 once he has had a task")
+	check_eq(int(doc["schema_version"]), SaveCodec.CIRCUIT_VERSION, "format 13 once he has had a task (now 14, M1-T)")
 	check_eq(SaveCodec.OUTING_VERSION, 13, "his day arrived in format 13 (M1)")
-	check_eq(SaveCodec.CIRCUIT_VERSION, SaveCodec.SCHEMA_VERSION, "and the newest, 14, adds his circuit (M1-T)")
+	check_eq(SaveCodec.CIRCUIT_VERSION, 14, "and 14 adds his circuit (M1-T)")
+	check_eq(SaveCodec.MANAGER_OFFICE_VERSION, SaveCodec.SCHEMA_VERSION, "the newest, 15, is only for his office (M3)")
 	var simd: Dictionary = doc["state"]["sim"]
 	check(simd.has("outings") and simd.has("founder_day"), "the outing record and his day are saved")
 	check(SaveCodec.decode(text, rules).ok, "the untouched file loads")

@@ -1584,7 +1584,7 @@ func verify() -> PackedStringArray:
 		elif not p.state in [Person.State.WAITING, Person.State.RIDING] and in_car != 0:
 			out.append("Person %d appears in a lift while %s." % [p.id, Person.State.keys()[p.state]])
 		if p.state == Person.State.IN_ROOM and state.get_room(p.room_id) != null \
-				and _room_point(p.room_id) != Vector2i(p.floor, p.x):
+				and stand_point(p) != Vector2i(p.floor, p.x):
 			out.append("Person %d is counted in their room but stands at (%d, %d)." % [p.id, p.floor, p.x])
 		if p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS] and not network.is_walkable(p.floor, p.x):
 			out.append("Person %d stands on an unbuilt cell (%d, %d)." % [p.id, p.floor, p.x])

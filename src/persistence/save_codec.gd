@@ -36,7 +36,9 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 14
+const SCHEMA_VERSION := 15
+## M3: a tower with the founder's Manager's Office (a room type older builds do not know).
+const MANAGER_OFFICE_VERSION := 15
 ## M1-T: the founder's circuit counter ("stops" in "founder_day").
 const CIRCUIT_VERSION := 14
 ## Written once the founder has had a task in his manager day (M1), kept for good.
@@ -72,6 +74,9 @@ const LOBBY_LAYER_VERSION := 8
 ## his first task on, for good; before it, the older formats as before.
 ## Format 14 (M1-T, PR #3) adds, to "founder_day": "stops" (the stops left on the circuit under
 ## way, 0 to 4). Written whenever format 13 would have been.
+## Format 15 (M3, PR #3) adds no field: it may hold the founder's Manager's Office, a room type an
+## M1-T build does not know (it then says the save is from a newer version). Written only while one
+## stands; otherwise the older formats as before.
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## More than any shaft's span can hold (format 12 "skip").
@@ -83,7 +88,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
 static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10, 10: _migrate_10_to_11,
-		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14}
+		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14, 14: _migrate_14_to_15}
 
 
 class DecodeResult:
@@ -132,6 +137,8 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 ## (B3.2, kept for good), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
+	if has_manager_office(state):
+		return MANAGER_OFFICE_VERSION
 	if sim != null and sim.has_founder_day():
 		return CIRCUIT_VERSION
 	if state.zoning_used:
@@ -143,6 +150,15 @@ static func version_for(state: TowerState, sim: TowerSim = null) -> int:
 	if state.has_room_crossing():
 		return ROOM_CROSSING_VERSION
 	return LOBBY_LAYER_VERSION if state.has_overlap() else PLAIN_SCHEMA_VERSION
+
+
+## M3: whether the tower has a room that is the founder's base (written as format 15).
+static func has_manager_office(state: TowerState) -> bool:
+	for r: RoomInstance in state.rooms():
+		var t := state.rules.get_type(r.type_id)
+		if t != null and t.founder_base:
+			return true
+	return false
 
 
 ## `version`: the format to describe the state in (-1 = the one it would be written in).
@@ -632,6 +648,8 @@ static func _build_state(data: Dictionary, rules: GameRules, declared: int = SCH
 			return "The save file has a room id beyond its counter."
 		if not ht.ok or not t.allows_height(ht.value):
 			return "The save file has a room with an invalid height."
+		if t.founder_base and declared < MANAGER_OFFICE_VERSION:
+			return "The save file has an invalid structure for its format version."
 		var room := RoomInstance.new(rid.value, type_v, bay.value, fl.value, t.width_bays, ht.value)
 		if (raw as Dictionary).has("skip"):
 			# B3.3: format 12 only; a non-empty list of whole floors (TowerState.verify_integrity
@@ -714,4 +732,10 @@ static func _migrate_12_to_13(doc: Dictionary, _rules: GameRules) -> Variant:
 ## Schema 13 -> 14 (M1-T): nothing stored changes. Format 14 adds the founder's circuit counter
 ## ("stops" in "founder_day"); decode supplies 0 (no circuit under way) for a format 13 file.
 static func _migrate_13_to_14(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
+## Schema 14 -> 15 (M3): nothing stored changes. Format 15 may hold the founder's Manager's Office,
+## which an older file may not (_build_state refuses it by the file's own version).
+static func _migrate_14_to_15(doc: Dictionary, _rules: GameRules) -> Variant:
 	return doc.duplicate(true)

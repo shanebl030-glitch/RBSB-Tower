@@ -17,6 +17,8 @@ enum Code {
 	NOTHING_TO_UNDO,
 	NOTHING_TO_REDO,
 	INVALID_STATE,
+	## M3: a room type limited to N per tower (the Manager's Office: one).
+	LIMIT_REACHED,
 	## The action is valid but would push a money value past GameRules.MAX_MONEY, making the
 	## game unsaveable. Rejected without changing anything.
 	ACCOUNT_LIMIT,

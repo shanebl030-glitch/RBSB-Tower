@@ -788,14 +788,32 @@ func room_view(p: Person) -> Variant:
 
 ## M1: the founder in an office, flat or lobby (no spot): standing at his point (where his trip
 ## ended), facing into the room, in the same frame he walks in with.
+## M3: at his desk in his Manager's Office (his trip ends at the chair) he sits down and types in
+## the Classic style; with his own sprite set he stands at the desk (no seated pose yet, B4).
 func _founder_standing(p: Person) -> Variant:
 	var room := state.get_room(p.room_id)
 	if room == null:
 		return null
 	var foot := Vector2(x_to_world(p.x), floor_surface_y(p.floor))
+	var o := sim.founder_outing()
+	if o != null and o.task == Outing.Task.OFFICE and o.room_id == room.id and room.type_id == "manager_office" \
+			and p.x == FounderDay.manager_desk_x(room):
+		var seat: Array = RoomArt.manager_seat(Vector2(room.width * WorldGrid.BAY_W, WorldGrid.FLOOR_H))
+		if founder_uses_sprites():
+			return [foot, seat[1], false, 1.0, 0.0, 0.0, null, false]
+		var since := float(p.room_since) if p.room_since >= 0 else -INF
+		var rest := float(sim.now()) + alpha - since
+		var until_out := INF if p.next_tick < 0 else float(p.next_tick) - (float(sim.now()) + alpha)
+		var sit := clampf(minf(rest, until_out) / SIT_TICKS, 0.0, 1.0)
+		return [foot, seat[1], false, 1.0, sit, RoomArt.OFFICE_SEAT_H, null, sit >= 1.0]
 	var centre := WorldGrid.room_rect(room.bay, room.floor_index, room.width).get_center().x
 	var facing := 1.0 if centre >= foot.x else -1.0
 	return [foot, facing, false, 1.0, 0.0, 0.0, null, false]
+
+
+## M3: whether Shano is drawn with his own sprite set (otherwise the Classic figure).
+func founder_uses_sprites() -> bool:
+	return sprites != null and founder_sprites != null
 
 
 ## Seconds to lie down once seated on the bed (and to sit up before getting up).

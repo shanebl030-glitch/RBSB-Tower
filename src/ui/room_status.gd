@@ -25,6 +25,17 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 	elif t.is_stairs():
 		# The same count that decides whether the flight may move (U4d).
 		lines.append("On these stairs or crossing them: %d" % sim.people_on_flight(room.id))
+	elif t.founder_base:
+		# M3: his office: whether he is in, and (when it can't be reached) where he works meanwhile.
+		var f := sim.founder()
+		if f != null and f.state == Person.State.IN_ROOM and f.room_id == room.id:
+			lines.append("%s is in his office." % TowerSim.FOUNDER_NAME)
+		elif f != null:
+			lines.append("%s is out of his office, somewhere in the tower." % TowerSim.FOUNDER_NAME)
+		else:
+			lines.append("%s is out: he works here from about 09:00 to 17:00." % TowerSim.FOUNDER_NAME)
+		if not sim._reachable(room.id):
+			lines.append("Nobody can reach this office: he works elsewhere until its floor is connected to a ground-floor lobby.")
 	else:
 		var home := 0
 		var total := 0
@@ -82,6 +93,11 @@ static func live_line_choices(t: RoomType) -> Array[PackedStringArray]:
 				"Stops: est. 99 h 59 min at B10"]))
 	elif t.is_stairs():
 		slots.append(PackedStringArray(["On these stairs or crossing them: 9999"]))
+	elif t.founder_base:
+		slots.append(PackedStringArray(["%s is in his office." % TowerSim.FOUNDER_NAME,
+				"%s is out of his office, somewhere in the tower." % TowerSim.FOUNDER_NAME,
+				"%s is out: he works here from about 09:00 to 17:00." % TowerSim.FOUNDER_NAME]))
+		slots.append(PackedStringArray(["Nobody can reach this office: he works elsewhere until its floor is connected to a ground-floor lobby."]))
 	elif t.occupants > 0 or t.capacity > 0:
 		if t.capacity > 0 and t.occupants == 0:
 			slots.append(PackedStringArray(["Inside now: 9999 · Closed (interim)", "Inside now: 9999 · Open (interim)"]))

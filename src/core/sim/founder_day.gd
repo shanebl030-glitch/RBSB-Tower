@@ -135,6 +135,11 @@ static func is_office(t: RoomType) -> bool:
 	return t != null and t.occupants > 0 and t.category != TowerSim.RESIDENTIAL_CATEGORY
 
 
+## M3: his own Manager's Office.
+static func is_manager_office(t: RoomType) -> bool:
+	return t != null and t.founder_base
+
+
 static func is_lobby(t: RoomType) -> bool:
 	return t != null and t.id == "lobby"
 
@@ -152,7 +157,22 @@ static func is_round_room(t: RoomType) -> bool:
 ## The rooms he may be in or heading for: lobbies, cafés, offices and flats (never stairs or a
 ## lift shaft).
 static func is_founder_room(t: RoomType) -> bool:
-	return is_lobby(t) or is_cafe(t) or is_round_room(t)
+	return is_lobby(t) or is_cafe(t) or is_round_room(t) or is_manager_office(t)
+
+
+## M3: where his desk chair is in his Manager's Office, in x units from the room's right end
+## (RoomArt draws the desk and chair there). His desk spells there end and start at the chair.
+const MANAGER_DESK_FROM_RIGHT := 11
+
+
+## M3: his chair's x (x units) in Manager's Office `r`.
+static func manager_desk_x(r: RoomInstance) -> int:
+	return r.end_bay() * TransportNetwork.X_UNITS_PER_BAY - MANAGER_DESK_FROM_RIGHT
+
+
+## A desk he works at as "his desk" (not a lobby): his own office, or an Office Suite.
+static func is_desk_office(t: RoomType) -> bool:
+	return is_manager_office(t) or is_office(t)
 
 
 func lobbies() -> Array[int]:
@@ -169,9 +189,13 @@ func can_enter() -> bool:
 	return not sim.network.lobby_points.is_empty() and not lobbies().is_empty()
 
 
-## The desk he would use now: the lowest-id office reachable from a lobby, else the lowest-id
-## lobby; 0 when there is neither. Keeps the current desk while it stands and can be reached.
+## The desk he would use now: M3: his own Manager's Office while it stands and can be reached
+## from a lobby; else (M1) the lowest-id office reachable from a lobby, else the lowest-id lobby;
+## 0 when there is none. Keeps a current office desk while it stands and can be reached.
 func pick_desk() -> int:
+	for r: RoomInstance in sim.state.rooms():
+		if is_manager_office(sim.rules.get_type(r.type_id)) and sim._reachable(r.id):
+			return r.id
 	if desk > 0 and sim.state.get_room(desk) != null and is_office(_type(desk)) and sim._reachable(desk):
 		return desk
 	var offices: Array[int] = []
@@ -217,8 +241,8 @@ func arrive(p: Person) -> bool:
 	desk = pick_desk()
 	if desk == 0:
 		return false
-	var reason := Outing.Reason.DESK if is_office(_type(desk)) else Outing.Reason.LOBBY_DESK
-	var o := Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(MORNING_MIN, MORNING_SPREAD, 15), [] as Array[int])
+	var reason := Outing.Reason.DESK if is_desk_office(_type(desk)) else Outing.Reason.LOBBY_DESK
+	var o := Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(MORNING_MIN, MORNING_SPREAD, 15), [] as Array[int], _desk_goal())
 	return _go(p, o, sim.network.lobby_points)
 
 
@@ -378,11 +402,21 @@ static func _is_field(task: int) -> bool:
 ## midday block after lunch, otherwise a desk check between circuits.
 func _desk_outing(p: Person, prev: Outing) -> Outing:
 	if _sod(sim.now()) >= FINAL_FROM:
-		return Outing.new(p.id, Outing.Task.OFFICE, desk, Outing.Reason.FINAL_STINT, _office_dwell())
-	var reason := Outing.Reason.DESK if is_office(_type(desk)) else Outing.Reason.LOBBY_DESK
+		return Outing.new(p.id, Outing.Task.OFFICE, desk, Outing.Reason.FINAL_STINT, _office_dwell(), [] as Array[int], _desk_goal())
+	var reason := Outing.Reason.DESK if is_desk_office(_type(desk)) else Outing.Reason.LOBBY_DESK
 	if prev != null and prev.task == Outing.Task.BREAK and prev.reason == Outing.Reason.LUNCH:
-		return Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(MIDDAY_MIN, MIDDAY_SPREAD, 16))
-	return Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(CHECK_MIN, CHECK_SPREAD, 17))
+		return Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(MIDDAY_MIN, MIDDAY_SPREAD, 16), [] as Array[int], _desk_goal())
+	return Outing.new(p.id, Outing.Task.OFFICE, desk, reason, _dwell(CHECK_MIN, CHECK_SPREAD, 17), [] as Array[int], _desk_goal())
+
+
+## M3: in his Manager's Office he works at his chair; elsewhere where his trip ends (-1).
+func _desk_goal() -> int:
+	var r := sim.state.get_room(desk)
+	if r != null and is_manager_office(sim.rules.get_type(r.type_id)):
+		var gx := manager_desk_x(r)
+		if sim.network.is_walkable(r.floor_index, gx):
+			return gx
+	return -1
 
 
 ## The longest queue waiting at his own floor's landings.

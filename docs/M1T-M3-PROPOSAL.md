@@ -182,6 +182,29 @@ approves the footprint, price and look.
   unchanged;
 - the pending **M1 current-room demolition recovery** check (8174395992) is covered here as well.
 
+### 3.1 M3 as built (for James's review)
+
+Owner decisions: footprint and price approved as proposed (8176910414); look approved as preview
+B, with the original "RBSB-TOWER" plaque (8178713835).
+
+| Item | As built |
+|---|---|
+| Room | `manager_office` in `data/game_rules.json`, **last** in the catalogue so the keys of the existing tools do not change; key 7. New optional rules fields `max_per_tower` (1), `founder_base` (true) and `short_name` ("Manager": the build-strip label, so all ten tool buttons stay fully visible in the 1024 px minimum window; its hint and everything else say "Manager's Office"), all validated strictly. |
+| Limit | `TowerState.check_build` refuses a second one (`LIMIT_REACHED`): "Only one Manager's Office per tower: there is already one on floor N." Redo goes through the same check; `verify_integrity` (and so every load) refuses more than one. |
+| Shafts | A lift shaft may **not** pass through it (`shaft_may_pass` false): its furniture has no re-laid version. |
+| His base | `FounderDay.pick_desk`: his office while it stands and can be reached from a lobby; otherwise the M1 rule. His desk outings there end at his chair (`FounderDay.manager_desk_x`, saved as the outing's goal point), so his trips start and end at the chair, not at the door. |
+| Recovery | The existing M1 rules: re-planning when a target goes, a new desk at the next desk spell, and with no floor left under him (his room demolished around him) home for the day and back the next morning. Tested in all four states plus the M1 current-room check. |
+| Presentation | Lit while he is in; his screen while he works at his desk. Classic: seated and typing at his chair. His own sprites (private MakeHuman build): standing at his desk, no new Classic fallback (B4 unchanged). Lettering is an original 5 x 7 block alphabet (`Paint.block_text`), because the room renderer (ArtMesh) has no text drawing. |
+| Inspectors | Room: "Shano is in his office." / "...out of his office, somewhere in the tower." / "...out: he works here from about 09:00 to 17:00.", plus a line when it can't be reached. His panel: "Working in his office.", place "Manager's Office, Floor N". |
+| Saves | **Format 15, not 14 as proposed:** a format 14 (M1-T) build does not know the room and would fail with "unknown room type". Format 15 is written only while his office stands, so towers without one stay readable by M1-T builds. `slot_N.pre-15-K` keeps the first upgraded slot's format 14 file. |
+
+**Deviations from §3, for review:**
+- the room inspector does not show his circuit progress ("3 of 5 stops") or lunch; it says only
+  whether he is in, out in the tower, or gone home (kept to the inspector's fixed line slots);
+- Find lists people, not rooms: Find Shano works as before, wherever he is;
+- format 15 instead of 14 (above);
+- no lift shaft through his office.
+
 ## 4. Revised sequence (for review)
 
 | Stage | What | Gate |

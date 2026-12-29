@@ -372,20 +372,20 @@ func _build_tool_bar(parent: Control) -> void:
 		var price := Money.format(t.cost_for(t.default_height()))
 		if t.is_lift():
 			price += "+" # base price for the shortest shaft; each extra floor costs more
-		_add_tool(row, id, t.display_name, price, str(key), id)
+		_add_tool(row, id, t.tool_name(), price, str(key), id, t.display_name)
 		key += 1
 	row.add_child(VSeparator.new())
 	_add_tool(row, TOOL_DEMOLISH, "Demolish", "Remove", "X", "demolish")
 
 
-func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: String, key: String, icon: String) -> void:
+func _add_tool(row: HBoxContainer, tool_id: String, title: String, subtitle: String, key: String, icon: String, full_name: String = "") -> void:
 	var b := Button.new()
 	b.name = "Tool_" + tool_id
 	b.toggle_mode = true
 	b.button_group = _group
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(TOOL_MIN_WIDTH, 56)
-	HoverTip.set_hint(b, "%s (%s)" % [title, key])
+	HoverTip.set_hint(b, "%s (%s)" % [full_name if not full_name.is_empty() else title, key])
 	var content := _ignore(HBoxContainer.new())
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	content.offset_left = 6

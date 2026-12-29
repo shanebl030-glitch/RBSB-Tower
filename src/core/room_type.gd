@@ -40,6 +40,12 @@ var seconds_per_floor: int = 0
 ## U4: a lift shaft may pass through this room (its interior is drawn around the shaft; the
 ## room itself never changes). Off unless the rules opt in; stairs and lifts never do.
 var shaft_may_pass: bool = false
+## M3: at most this many in one tower (0 = no limit).
+var max_per_tower: int = 0
+## M3: the founder's own base (his desk while it stands and can be reached).
+var founder_base: bool = false
+## M3: optional shorter label for the build strip ("" = the display name); the hint keeps the name.
+var short_name: String = ""
 
 
 func _init(p_id: String, p_name: String, p_category: String, p_width: int, p_cost: int,
@@ -99,3 +105,8 @@ func floor_rule_text() -> String:
 	if min_floor == 0 and max_floor == 0:
 		return "Ground floor only"
 	return "Floors %s–%s" % [Floors.label(min_floor), Floors.label(max_floor)]
+
+
+## The label on the build strip: the short name when the rules give one, else the display name.
+func tool_name() -> String:
+	return short_name if not short_name.is_empty() else display_name

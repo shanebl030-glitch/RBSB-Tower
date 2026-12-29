@@ -127,3 +127,51 @@ static func rng_for(a: int, b: int = 0, c: int = 0) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([a, b, c])
 	return rng
+
+
+# --- M3: block lettering ---------------------------------------------------------------------
+
+## An original 5 x 7 block alphabet (only the letters signs in the game use), drawn as filled
+## rectangles so it works both directly and in an ArtMesh (which has no text drawing).
+const BLOCK_GLYPHS := {
+	"A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+	"B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
+	"E": ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+	"H": ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+	"N": ["#...#", "##..#", "##..#", "#.#.#", "#..##", "#..##", "#...#"],
+	"O": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+	"R": ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+	"S": [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
+	"T": ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+	"W": ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"],
+	"-": [".....", ".....", ".....", ".###.", ".....", ".....", "....."],
+	" ": [".....", ".....", ".....", ".....", ".....", ".....", "....."],
+}
+
+
+## The width of `text` in block letters `height` tall (one pixel column between letters).
+static func block_text_width(text: String, height: float) -> float:
+	var px := height / 7.0
+	return maxf(text.length() * 6.0 - 1.0, 0.0) * px
+
+
+## Draws `text` (unknown characters are skipped as spaces) in block letters `height` tall, its top
+## left at `pos`. Each row's runs of set pixels become one rectangle.
+static func block_text(ci: Object, pos: Vector2, text: String, height: float, color: Color) -> void:
+	var px := height / 7.0
+	var x0 := pos.x
+	for ch in text.to_upper():
+		var rows: Array = BLOCK_GLYPHS.get(ch, BLOCK_GLYPHS[" "])
+		for ry in rows.size():
+			var row: String = rows[ry]
+			var cx := 0
+			while cx < row.length():
+				if row[cx] != "#":
+					cx += 1
+					continue
+				var run := cx
+				while run < row.length() and row[run] == "#":
+					run += 1
+				ci.draw_rect(Rect2(x0 + cx * px, pos.y + ry * px, (run - cx) * px, px), color)
+				cx = run
+		x0 += 6.0 * px

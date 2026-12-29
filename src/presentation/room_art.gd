@@ -67,6 +67,8 @@ static func draw_static(ci: Object, type_id: String, size: Vector2, rng: RandomN
 			_office(ci, size, rng)
 		"apartment":
 			_apartment(ci, size, rng)
+		"manager_office":
+			_manager_office(ci, size, rng, true) # M3: approved with the plaque (8178713835)
 		_:
 			Paint.vgrad(ci, Rect2(Vector2.ZERO, size), Color("777777"), Color("555555"))
 	_shell(ci, size, joins)
@@ -91,6 +93,8 @@ static func draw_animated(ci: Object, type_id: String, size: Vector2, seed_value
 			_office_anim(ci, size, seed_value, t, light)
 		"apartment":
 			_apartment_anim(ci, size, seed_value, t, light)
+		"manager_office":
+			_manager_office_anim(ci, size, seed_value, t, light == null or (light.screens & 1) != 0, light == null or light.lit)
 
 
 # --- shared structure -------------------------------------------------------------------------
@@ -598,24 +602,24 @@ static func _desk(ci: Object, dx: float, lift: float, shade: float, accent: Colo
 	ci.draw_line(Vector2(cx - 5, fy - 1), Vector2(cx + 5, fy - 1), Color("6b737c").darkened(k), 1.2)
 
 
-# --- M3 Manager's Office (PREVIEW ONLY: not in the build rules until Shano approves its look) ---
+# --- M3 Manager's Office (look approved 8178713835: preview B, with the plaque) ------------------
 
 ## The desk chair's seat: [x, facing], for the founder's seated pose.
 static func manager_seat(s: Vector2) -> Array:
-	return [s.x - 34.0, -1.0]
+	return [s.x - FounderDay.MANAGER_DESK_FROM_RIGHT * WorldGrid.BAY_W / TransportNetwork.X_UNITS_PER_BAY, -1.0]
 
 
 ## Shano's office (docs/M1T-M3-PROPOSAL.md §3): warm panelled walls, storage, a small meeting
 ## table with two chairs, and an executive desk with a computer and a name plate. `plaque`: the
-## optional original "RBSB-Tower" name plaque on the back wall (an option for Shano; drawn here,
-## not his workplace logo).
+## original "RBSB-TOWER" name plaque on the back wall (approved; drawn here, not any workplace
+## logo); false draws the framed print of the preview's option A (tools/m3_preview.gd).
 static func _manager_office(ci: Object, s: Vector2, rng: RandomNumberGenerator, plaque: bool = false) -> void:
 	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("ece5d8"), Color("dcd2c2"))
 	# Wood wainscot with a picture rail.
 	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 28, s.x, 28), Color("8a6a4e"), Color("6f533c"))
 	ci.draw_line(Vector2(0, FLOOR_Y - 28.5), Vector2(s.x, FLOOR_Y - 28.5), Color("b38f66"), 1.0)
 	var px := 12.0
-	while px < s.x - 6:
+	while px + 18.0 <= s.x - 4.0:
 		ci.draw_rect(Rect2(px, FLOOR_Y - 24, 18, 18), Color(0, 0, 0, 0.07))
 		px += 24.0
 	# Rug and floor.
@@ -655,8 +659,8 @@ static func _manager_office(ci: Object, s: Vector2, rng: RandomNumberGenerator, 
 	ci.draw_rect(Rect2(dx - 17, FLOOR_Y - 37, 5, 3), Color("d9b64a"))
 	var plate := Rect2(dx - 13, FLOOR_Y - 15, 26, 6)
 	Paint.box(ci, plate, Color("1f2329"), 1, Color("c9a447"), 1)
-	ci.draw_string(ThemeDB.fallback_font, Vector2(plate.position.x + 2, plate.end.y - 1.2), "SHANO",
-			HORIZONTAL_ALIGNMENT_CENTER, plate.size.x - 4, 5, Color("e2c160"))
+	var name_h := 3.5
+	Paint.block_text(ci, Vector2(plate.get_center().x - Paint.block_text_width("SHANO", name_h) * 0.5, plate.position.y + 1.25), "SHANO", name_h, Color("e2c160"))
 	# His chair behind the desk, facing the screen (manager_seat).
 	var seat: Array = manager_seat(s)
 	var cx: float = seat[0]
@@ -668,8 +672,9 @@ static func _manager_office(ci: Object, s: Vector2, rng: RandomNumberGenerator, 
 		var pq := Rect2(dx - 34, CEIL + 27, 64, 13)
 		Paint.box(ci, pq, Color("2a2622"), 2, Color("d4af37"), 1)
 		ci.draw_rect(Rect2(pq.position.x + 3, pq.position.y + 3, 2, pq.size.y - 6), Color("d4af37"))
-		ci.draw_string(ThemeDB.fallback_font, Vector2(pq.position.x + 6, pq.end.y - 4), "RBSB-TOWER",
-				HORIZONTAL_ALIGNMENT_CENTER, pq.size.x - 9, 6, Color("e8c766"))
+		var sign_h := 6.0
+		var tx := pq.position.x + 6 + (pq.size.x - 9 - Paint.block_text_width("RBSB-TOWER", sign_h)) * 0.5
+		Paint.block_text(ci, Vector2(tx, pq.position.y + (pq.size.y - sign_h) * 0.5), "RBSB-TOWER", sign_h, Color("e8c766"))
 	else:
 		# A framed (abstract, original) tower print in the same place.
 		var fr := Rect2(dx - 12, CEIL + 22, 24, 20)

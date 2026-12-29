@@ -1,7 +1,7 @@
 ## M3 preview (docs/M1T-M3-PROPOSAL.md §3): original stills of the proposed Manager's Office for
 ## Shano's approval of its look, beside an ordinary Office Suite for scale. Classic figures only
-## (the MakeHuman likeness stays private). Test tooling only (tools/ is not exported); the room is
-## not buildable in the game.
+## (the MakeHuman likeness stays private). Test tooling only (tools/ is not exported). Option B
+## (with the plaque) was approved (8178713835) and is the room built in the game.
 ##
 ##   godot --path . --script res://tools/m3_preview.gd -- --out=DIR     (needs a display: xvfb-run)
 ## Writes DIR/m3-preview-sheet.png (4x scale).

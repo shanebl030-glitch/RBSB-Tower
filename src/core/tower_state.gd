@@ -828,6 +828,9 @@ func check_build(type_id: String, bay: int, floor_index: int, height: int = 0) -
 	var geometry := _check_geometry(type_id, bay, floor_index, height)
 	if not geometry.is_ok():
 		return geometry
+	var limit_reached := _limit_check(t)
+	if not limit_reached.is_ok():
+		return limit_reached
 	var planned: Array[RoomInstance] = [RoomInstance.new(-1, type_id, bay, floor_index, t.width_bays, height)]
 	if t.is_lift():
 		var spacing := _gap_check(planned[0])
@@ -849,6 +852,23 @@ func check_build(type_id: String, bay: int, floor_index: int, height: int = 0) -
 	if not limit.is_ok():
 		return limit
 	return ActionResult.success("%s: %s" % [t.display_name, Money.format(cost)], -cost)
+
+
+## M3: a type limited to N per tower (the Manager's Office: one) is refused once N stand, with
+## where the existing one is.
+func _limit_check(t: RoomType) -> ActionResult:
+	if t.max_per_tower <= 0:
+		return ActionResult.success("")
+	var found: Array[RoomInstance] = []
+	for r: RoomInstance in _rooms.values():
+		if r.type_id == t.id:
+			found.append(r)
+	if found.size() < t.max_per_tower:
+		return ActionResult.success("")
+	found.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool: return a.id < b.id)
+	return ActionResult.failure(ActionResult.Code.LIMIT_REACHED,
+			("Only one %s per tower: there is already one on floor %d." % [t.display_name, found[0].floor_index]) if t.max_per_tower == 1
+			else "Only %d of %s per tower, and all are built." % [t.max_per_tower, t.display_name])
 
 
 ## Storage-limit policy: every money value (balance and each lifetime total) must stay within
@@ -1646,6 +1666,11 @@ func verify_integrity() -> PackedStringArray:
 			problems.append("Room %d is out of bounds." % r.id)
 		if not r.skip.is_empty() and (not t.is_lift() or skip_within(r, r.skip) != r.skip):
 			problems.append("Room %d has invalid skipped floors." % r.id)
+	var per_type := count_by_type()
+	for tid: String in per_type:
+		var lt := rules.get_type(tid)
+		if lt != null and lt.max_per_tower > 0 and per_type[tid] > lt.max_per_tower:
+			problems.append(("There is more than one %s." if lt.max_per_tower == 1 else "There are too many of %s.") % lt.display_name)
 	if base_count != _cells.size() or shaft_count != _shaft_cells.size():
 		problems.append("Cell count mismatch (overlap or stale cells).")
 	for c: Vector2i in _shaft_cells:

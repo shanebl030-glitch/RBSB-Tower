@@ -728,6 +728,7 @@ class HelpDialog extends ModalDialog:
 				["Q", "Select tool"],
 				["1 – 4", "Room tools"],
 				["5 / 6", "Stairs / lift shaft (drag over the floors to serve)"],
+				["7", "Manager's Office: Shano's own office, one per tower; his base while a lobby can reach it"],
 				["Drag a lift's end handle", "Select tool: extend or shorten the shaft (preview first; Esc or right click cancels)"],
 				["Lift inside a lobby", "A shaft may stand in a lobby; keep 2 free bays as its entrance. Click the shaft to reach the lobby"],
 				["Lift through rooms", "Shafts may pass through cafés, offices and flats (they stay open), never through stairs; keep 3 clear bays between lifts"],

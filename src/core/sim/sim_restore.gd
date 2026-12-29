@@ -253,7 +253,7 @@ static func _founder_day_record(sim: TowerSim, raw: Variant, now: int) -> String
 	if desk.value != 0:
 		var dr := sim.state.get_room(desk.value)
 		var dt := sim.rules.get_type(dr.type_id) if dr != null else null
-		if not (FounderDay.is_office(dt) or FounderDay.is_lobby(dt)):
+		if not (FounderDay.is_desk_office(dt) or FounderDay.is_lobby(dt)):
 			return "The founder's desk is not an office or a lobby."
 	if day.value < -1 or day.value > sim.state.clock.day() or breaks.value < 0 or breaks.value > FounderDay.MAX_BREAKS \
 			or secs.value < 0 or secs.value > FounderDay.BREAK_TOTAL or last.value < 0 or last.value > MAX_PERSON_ID \

@@ -6,6 +6,10 @@ class_name GameRules
 extends RefCounted
 
 const RULES_PATH := "res://data/game_rules.json"
+## M3: the largest per-tower limit a room type may set.
+const MAX_PER_TOWER := 1000
+## M3: longest build-strip label (keeps the strip inside the 1024 px minimum window).
+const MAX_SHORT_NAME := 12
 ## Rules schema 2 adds basements and economics; schema 1 (used by older test fixtures) is still
 ## accepted, with those values defaulting to zero.
 const SUPPORTED_SCHEMAS: Array[int] = [1, 2]
@@ -148,6 +152,25 @@ func _parse_room(entry: Dictionary) -> void:
 			may_pass = entry["shaft_may_pass"]
 			if may_pass and kind != RoomType.KIND_ROOM:
 				errors.append("Room '%s': only ordinary rooms can let a lift shaft pass." % id)
+	# M3: optional per-tower limit and founder base (absent = no limit, not his base).
+	var max_per_tower := 0
+	if entry.has("max_per_tower"):
+		max_per_tower = _read_int(entry, "max_per_tower", 1, MAX_PER_TOWER)
+	var founder_base := false
+	if entry.has("founder_base"):
+		if typeof(entry["founder_base"]) != TYPE_BOOL:
+			errors.append("Room '%s': founder_base must be true or false." % id)
+		else:
+			founder_base = entry["founder_base"]
+			if founder_base and (kind != RoomType.KIND_ROOM or occupants > 0 or capacity > 0):
+				errors.append("Room '%s': the founder's base is an ordinary room with no tenants or visitors." % id)
+	var short_name := ""
+	if entry.has("short_name"):
+		if typeof(entry["short_name"]) != TYPE_STRING or String(entry["short_name"]).strip_edges().is_empty() \
+				or String(entry["short_name"]).length() > MAX_SHORT_NAME:
+			errors.append("Room '%s': short_name must be text of 1 to %d characters." % [id, MAX_SHORT_NAME])
+		else:
+			short_name = String(entry["short_name"]).strip_edges()
 	if not id.is_empty() and not id.is_valid_ascii_identifier():
 		errors.append("Room id '%s' must be a lowercase identifier." % id)
 	if _types.has(id):
@@ -174,6 +197,9 @@ func _parse_room(entry: Dictionary) -> void:
 	t.car_capacity = car_capacity
 	t.seconds_per_floor = seconds_per_floor
 	t.shaft_may_pass = may_pass
+	t.max_per_tower = max_per_tower
+	t.founder_base = founder_base
+	t.short_name = short_name
 	_types[id] = t
 	_type_order.append(id)
 

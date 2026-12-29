@@ -34,6 +34,14 @@ func _draw() -> void:
 			draw_rect(Rect2(c.x - 9, c.y - 7, 18, 10), Color("8fd3ff"))
 			draw_rect(Rect2(c.x - 2, c.y + 5, 4, 4), ink)
 			draw_rect(Rect2(c.x - 7, c.y + 9, 14, 2), ink)
+		"manager_office":
+			# M3: a wooden desk with a gold name plate and a screen.
+			draw_rect(Rect2(c.x - 12, c.y + 1, 24, 3), Color("8c6a4c"))
+			draw_rect(Rect2(c.x - 11, c.y + 4, 22, 7), Color("6f533c"))
+			draw_rect(Rect2(c.x - 5, c.y + 5, 10, 3), Color("d4af37"))
+			draw_rect(Rect2(c.x - 7, c.y - 10, 14, 9), Color("22272e"))
+			draw_rect(Rect2(c.x - 6, c.y - 9, 12, 7), Color("8fd3ff"))
+			draw_rect(Rect2(c.x - 1, c.y - 1, 2, 2), Color("22272e"))
 		"apartment":
 			Paint.colored_polygon(self, PackedVector2Array([c + Vector2(-12, -1), c + Vector2(0, -11), c + Vector2(12, -1)]), Color("e8a33d"))
 			draw_rect(Rect2(c.x - 9, c.y - 1, 18, 12), ink)

@@ -3,7 +3,7 @@ class_name InputSetup
 extends RefCounted
 
 ## Number-key build tools (1..TOOL_KEYS), in catalogue order.
-const TOOL_KEYS := 6
+const TOOL_KEYS := 7
 
 
 static func ensure_actions() -> void:
@@ -27,6 +27,7 @@ static func ensure_actions() -> void:
 	_add("tool_4", [_key(KEY_4), _key(KEY_KP_4)])
 	_add("tool_5", [_key(KEY_5), _key(KEY_KP_5)])
 	_add("tool_6", [_key(KEY_6), _key(KEY_KP_6)])
+	_add("tool_7", [_key(KEY_7), _key(KEY_KP_7)]) # M3: Manager's Office
 	_add("tool_demolish", [_key(KEY_X), _key(KEY_DELETE)])
 	_add("open_finances", [_key(KEY_B)])
 	_add("toggle_grid", [_key(KEY_G)])

@@ -91,6 +91,9 @@ static func reason_text(sim: TowerSim, state: TowerState, o: Outing) -> String:
 	var d := o.detail
 	match o.reason:
 		Outing.Reason.DESK:
+			var dr := state.get_room(o.room_id)
+			if dr != null and FounderDay.is_manager_office(state.rules.get_type(dr.type_id)):
+				return "Working in his office."
 			return "Working at his desk."
 		Outing.Reason.LOBBY_DESK:
 			return "No office yet: working from the lobby."

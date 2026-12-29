@@ -213,6 +213,8 @@ func _run() -> void:
 			await _m1_founder(false)
 		"m1-founder-movie":
 			await _m1_founder(true)
+		"m3-office":
+			await _m3_office()
 		"b3-rush":
 			await _b3_rush()
 		"b32-rush":
@@ -1118,6 +1120,78 @@ func _m1_founder(movie: bool) -> void:
 			_expect(String(s["inspector"]).contains("Task: ") and String(s["inspector"]).contains("Why: "), "the inspector says his task and why: %s" % s["inspector"])
 	_write_json("%s%s.json" % ["m1-founder-movie" if movie else "m1-founder", _suffix()],
 		{"decisions": decisions, "shots": shots, "people_style": game.settings.people_style})
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
+
+
+## M3: Shano's Manager's Office in the game (Classic figures only: the MakeHuman sprites stay
+## private). Built on floor 1 next to the offices; stills of him working at his desk, the room
+## inspector, his own panel, his office empty at lunch-time and dark at night.
+func _m3_office() -> void:
+	await _people_setup()
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	game._apply_settings()
+	var r := game.build_at("manager_office", 14, 1)
+	_expect(r.is_ok(), "his office builds on floor 1: %s" % r.message)
+	var mo := game.state.room_at(14, 1)
+	_expect(mo != null and mo.type_id == "manager_office", "it stands at bay 14, floor 1")
+	var second := game.build_at("manager_office", 14, 2)
+	_expect(not second.is_ok() and second.message.contains("Only one"), "a second is refused with the reason: %s" % second.message)
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	if mo == null:
+		return
+	var shots: Array = []
+	var f := game.sim.founder()
+	var at_desk := func() -> bool:
+		var p := game.sim.founder()
+		var o := game.sim.founder_outing()
+		return p != null and o != null and p.state == Person.State.IN_ROOM and p.room_id == mo.id \
+				and o.task == Outing.Task.OFFICE and game.sim.now() - p.room_since >= 30
+	game.run_ticks(maxi(game.sim.day_start(1) + 8 * 3600 + 50 * 60 - game.sim.now(), 0))
+	var ok := _tick_until(at_desk, 6 * 3600)
+	_expect(ok, "he works at his desk in his office (tick %d)" % game.sim.now())
+	f = game.sim.founder()
+	var centre := func(zoom: float) -> void:
+		game.camera.set_zoom_level(zoom)
+		game.camera.centre_on(Vector2(game.view.sim_layer.x_to_world(mo.bay * TransportNetwork.X_UNITS_PER_BAY + mo.width * 5), game.view.sim_layer.floor_surface_y(1) - WorldGrid.FLOOR_H * 0.5))
+	if ok:
+		for step: Array in [["m3-office-1-at-his-desk", 2.6, "none"], ["m3-office-2-room-inspector", 2.0, "room"], ["m3-office-3-his-panel", 2.0, "person"]]:
+			if step[2] == "room":
+				game.selected_room_id = mo.id
+				game._show_selected_info()
+			elif step[2] == "person":
+				game.select_person(f.id)
+			centre.call(step[1])
+			await _frames(20)
+			var text := PersonStatus.describe(game.sim, game.state, f) if step[2] == "person" else RoomStatus.describe(game.sim, mo)
+			if out_dir != "":
+				await _shot(step[0])
+			shots.append({"file": step[0], "tick": game.sim.now(), "inspector": text})
+		_expect(String(shots[1]["inspector"]).contains("Shano is in his office."), "the room inspector says he is in: %s" % shots[1]["inspector"])
+		_expect(String(shots[2]["inspector"]).contains("Working in his office."), "his panel says he works in his office: %s" % shots[2]["inspector"])
+	# Out of his office (on a circuit or at lunch): the room is empty and its light is off.
+	var out := _tick_until(func() -> bool:
+		var p := game.sim.founder()
+		var inside := p != null and p.floor == mo.floor_index and p.x >= mo.bay * TransportNetwork.X_UNITS_PER_BAY \
+				and p.x <= mo.end_bay() * TransportNetwork.X_UNITS_PER_BAY
+		return p != null and not inside and not (p.state == Person.State.IN_ROOM and p.room_id == mo.id), 4 * 3600)
+	if out:
+		game.selected_room_id = mo.id
+		game._show_selected_info()
+		centre.call(2.0)
+		await _frames(20)
+		if out_dir != "":
+			await _shot("m3-office-4-out-on-his-rounds")
+		shots.append({"file": "m3-office-4-out-on-his-rounds", "tick": game.sim.now(), "inspector": RoomStatus.describe(game.sim, mo)})
+	game.run_ticks(maxi(game.sim.day_start(1) + 22 * 3600 - game.sim.now(), 0))
+	game.selected_room_id = mo.id
+	game._show_selected_info()
+	centre.call(1.6)
+	await _frames(20)
+	if out_dir != "":
+		await _shot("m3-office-5-night")
+	shots.append({"file": "m3-office-5-night", "tick": game.sim.now(), "inspector": RoomStatus.describe(game.sim, mo)})
+	_write_json("m3-office%s.json" % _suffix(), {"shots": shots, "people_style": game.settings.people_style})
 	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
 
 

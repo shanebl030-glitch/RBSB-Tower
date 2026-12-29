@@ -113,6 +113,24 @@
 			"description": "A lift shaft with one car serving every floor it spans. Drag up or down to choose its floors; extend or shorten it later from the inspector.",
 			"car_capacity": 16,
 			"seconds_per_floor": 8
+		},
+		{
+			"id": "manager_office",
+			"name": "Manager's Office",
+			"short_name": "Manager",
+			"category": "Office",
+			"width_bays": 6,
+			"cost": 60000,
+			"min_floor": 1,
+			"max_floor": 29,
+			"rent_per_day": 0,
+			"upkeep_per_day": 200,
+			"occupants": 0,
+			"guests_per_day": 0,
+			"revenue_per_guest": 0,
+			"max_per_tower": 1,
+			"founder_base": true,
+			"description": "Shano's own office, reserved for him: his base between rounds while he can reach it from a lobby. One per tower; no rent and no staff. Floor 1 and above."
 		}
 	]
 }
