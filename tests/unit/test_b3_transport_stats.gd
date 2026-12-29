@@ -128,13 +128,19 @@ func test_the_founder_is_not_counted() -> void:
 	var stats := TransportStats.new(sim)
 	var rides := [0]
 	var boardings := [0]
-	sim.transferred.connect(func(pid: int, _c: int, _f: int, boarded: bool, _t: int) -> void:
+	# The counter holds the simulation only weakly (he gets his id when he arrives): a lambda that
+	# captured `sim` and was connected to its own signal would keep it, its tower and its rules
+	# alive for good (the leak counted at the end of every suite run).
+	var weak_sim: WeakRef = weakref(sim)
+	var count := func(pid: int, _c: int, _f: int, boarded: bool, _t: int) -> void:
 		if boarded:
 			boardings[0] += 1
-			if pid == sim.founder_id:
-				rides[0] += 1)
+			if pid == (weak_sim.get_ref() as TowerSim).founder_id:
+				rides[0] += 1
+	sim.transferred.connect(count)
 	sim.run(sim.day_start(2) - sim.now()) # the rest of day 1: he visits, and rides the lift
 	check(rides[0] > 0, "the founder rode the lift (%d boardings)" % rides[0])
 	var y := stats.yesterday()
 	check_eq(int(y["n"]), sim.waits_counted - before, "the same boardings the game counts")
 	check_eq(int(y["n"]), boardings[0] - rides[0], "every boarding but his")
+	sim.transferred.disconnect(count)
