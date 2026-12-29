@@ -195,6 +195,26 @@ jobs:
           HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --from "$OLD" --yes
           cmp "$OLD/test-profile/RBSB-Tower/saves/slot_1.rbsbsave" test-profile/RBSB-Tower/saves/slot_1.rbsbsave
           rm -rf test-profile
+          # The installed beta package keeps its tower in its own folder, RBSB-Tower-Beta (PKG1).
+          # It is found, backed up under its own name and copied, by itself and with --from.
+          BETA=/tmp/beta-home/.local/share/RBSB-Tower-Beta
+          mkdir -p "$BETA/saves"
+          cp "$GITHUB_WORKSPACE/tests/fixtures/save_schema1_v0.1.0.json" "$BETA/saves/slot_1.rbsbsave"
+          echo settings > "$BETA/settings.cfg"
+          HOME=/tmp/beta-home ./find-my-saves.sh | tee /tmp/find-beta.txt
+          grep -q "installed beta" /tmp/find-beta.txt
+          HOME=/tmp/beta-home ./backup-my-saves.sh | tee /tmp/backup-beta.txt
+          grep -q "installed beta" /tmp/backup-beta.txt
+          ARCH="$(ls /tmp/beta-home/RBSB-Tower-backups/*.tar.gz)"
+          tar -tzf "$ARCH" | grep -qx "RBSB-Tower-Beta/saves/slot_1.rbsbsave"
+          tar -tzf "$ARCH" | grep -qx "RBSB-Tower-Beta/settings.cfg"
+          grep -q "Restore into: /tmp/beta-home/.local/share " /tmp/beta-home/RBSB-Tower-backups/*.MANIFEST.txt
+          sleep 1
+          HOME=/tmp/beta-home ./backup-my-saves.sh --from "$BETA"
+          test "$(ls /tmp/beta-home/RBSB-Tower-backups/*.tar.gz | wc -l)" -eq 2
+          HOME=/tmp/beta-home ./copy-saves-to-test-profile.sh --from "$BETA" --yes
+          cmp "$BETA/saves/slot_1.rbsbsave" test-profile/RBSB-Tower/saves/slot_1.rbsbsave
+          rm -rf test-profile
           python3 "$GITHUB_WORKSPACE/tools/asset_inventory_check.py" --root "$GITHUB_WORKSPACE" --package .
 
       - name: SU1 primitives check (coreutils, util-linux, Godot crypto; test keys only)

@@ -114,7 +114,9 @@ Roll back / recover
     folder; for the old build's test profile that is:
       mv "$OLD/test-profile/RBSB-Tower" "$OLD/test-profile/RBSB-Tower.before-restore"
       tar -xzf ~/RBSB-Tower-backups/<that backup>.tar.gz -C "$OLD/test-profile"
-    (For a normal-profile backup use ~/.local/share in place of "$OLD/test-profile".)
+    (For a normal-profile backup use ~/.local/share in place of "$OLD/test-profile". A backup of
+    the installed beta holds an RBSB-Tower-Beta folder: move ~/.local/share/RBSB-Tower-Beta aside
+    and unpack into ~/.local/share.)
     Then start the old build as before. Delete the .before-restore folder only once you are happy.
 
 Launch details (Linux Mint 22.3 Cinnamon)

@@ -7,6 +7,17 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Fix: save scripts now handle the installed beta's own folder
+- `find-my-saves.sh`, `backup-my-saves.sh` and `copy-saves-to-test-profile.sh` now also look in
+  `~/.local/share/RBSB-Tower-Beta`, where the installed beta package (PKG1) keeps its tower, and
+  name it "installed beta".
+- `backup-my-saves.sh` used to fail there with `tar: RBSB-Tower: Cannot stat`: it archived a folder
+  literally named RBSB-Tower. It now archives the folder that holds the saves, under its own name,
+  and the manifest's restore line names it. It always stopped with an error and kept no partial
+  backup, and the original saves were only read.
+- Found while checking the owner's save-import steps for the interim M1 test build. CI now checks
+  the installed-beta case: found, backed up (with and without `--from`), and copied.
+
 ### M1: Shano's manager day (owner approval 8169883813; docs/FOUNDER-MANAGER-PROPOSAL.md)
 - Shano no longer sits in a café all day. He arrives about 09:00 whenever a lobby can be reached,
   and goes to his desk: the lowest-id office he can reach, or the lobby when there is none.

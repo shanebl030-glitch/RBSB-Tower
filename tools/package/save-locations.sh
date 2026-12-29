@@ -1,8 +1,10 @@
 # RBSB-Tower: finding and describing save folders - Created By Shane BlackbuRn
 # A library for backup-my-saves.sh, copy-saves-to-test-profile.sh and find-my-saves.sh (sourced,
-# not run). It only reads. A tower can live in two kinds of place:
+# not run). It only reads. A tower can live in three kinds of place:
 #   - the normal profile: ${XDG_DATA_HOME:-~/.local/share}/RBSB-Tower/saves (the game started
-#     directly or from the menu entry), and
+#     directly or from the menu entry),
+#   - the installed beta package's own folder: ${XDG_DATA_HOME:-~/.local/share}/RBSB-Tower-Beta/saves
+#     (PKG1: the rbsb-tower-beta package never shares the normal profile), and
 #   - a build folder's test profile: <build folder>/test-profile/RBSB-Tower/saves (the game
 #     started with ./play-test-profile.sh, e.g. from a desktop shortcut to that script).
 # The scripts never guess between them: with more than one place holding saves, they ask for
@@ -15,18 +17,27 @@ rbsb_normal_saves() {
   printf '%s\n' "$data/RBSB-Tower/saves"
 }
 
+# Prints the installed beta package's saves folder (PKG1).
+rbsb_beta_saves() {
+  local data="${XDG_DATA_HOME:-}"
+  [[ -n "$data" ]] || data="$HOME/.local/share"
+  printf '%s\n' "$data/RBSB-Tower-Beta/saves"
+}
+
 # True when the folder holds at least one slot file.
 rbsb_has_slots() {
   [[ -d "$1" ]] && [[ -n "$(find "$1" -maxdepth 1 -type f -name 'slot_*.rbsbsave' -print -quit 2>/dev/null)" ]]
 }
 
-# Prints every saves folder that holds a slot, one per line, newest first: the normal profile and
-# test profiles found under $HOME (up to 6 levels, hidden folders skipped) and under any extra
+# Prints every saves folder that holds a slot, one per line, newest first: the normal profile, the
+# installed beta's folder, and test profiles found under $HOME (up to 6 levels, hidden folders skipped) and under any extra
 # folder given. Never lists the folder given in RBSB_EXCLUDE.
 rbsb_find_save_dirs() {
   local d found=()
   local normal; normal="$(rbsb_normal_saves)"
   rbsb_has_slots "$normal" && found+=("$normal")
+  local beta; beta="$(rbsb_beta_saves)"
+  rbsb_has_slots "$beta" && found+=("$beta")
   local roots=("$HOME" "$@")
   while IFS= read -r -d '' d; do
     rbsb_has_slots "$d" && found+=("$d")
@@ -64,6 +75,8 @@ rbsb_label() {
   local d="$1"
   if [[ "$(cd "$d" && pwd -P)" == "$(cd "$(rbsb_normal_saves)" 2>/dev/null && pwd -P)" ]]; then
     echo "normal profile"
+  elif [[ "$(cd "$d" && pwd -P)" == "$(cd "$(rbsb_beta_saves)" 2>/dev/null && pwd -P)" ]]; then
+    echo "installed beta"
   elif [[ "$d" == */test-profile/RBSB-Tower/saves ]]; then
     echo "test profile of $(dirname "$(dirname "$(dirname "$d")")")"
   else
