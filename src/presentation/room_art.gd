@@ -598,6 +598,95 @@ static func _desk(ci: Object, dx: float, lift: float, shade: float, accent: Colo
 	ci.draw_line(Vector2(cx - 5, fy - 1), Vector2(cx + 5, fy - 1), Color("6b737c").darkened(k), 1.2)
 
 
+# --- M3 Manager's Office (PREVIEW ONLY: not in the build rules until Shano approves its look) ---
+
+## The desk chair's seat: [x, facing], for the founder's seated pose.
+static func manager_seat(s: Vector2) -> Array:
+	return [s.x - 34.0, -1.0]
+
+
+## Shano's office (docs/M1T-M3-PROPOSAL.md §3): warm panelled walls, storage, a small meeting
+## table with two chairs, and an executive desk with a computer and a name plate. `plaque`: the
+## optional original "RBSB-Tower" name plaque on the back wall (an option for Shano; drawn here,
+## not his workplace logo).
+static func _manager_office(ci: Object, s: Vector2, rng: RandomNumberGenerator, plaque: bool = false) -> void:
+	Paint.vgrad(ci, Rect2(0, CEIL, s.x, FLOOR_Y - CEIL), Color("ece5d8"), Color("dcd2c2"))
+	# Wood wainscot with a picture rail.
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 28, s.x, 28), Color("8a6a4e"), Color("6f533c"))
+	ci.draw_line(Vector2(0, FLOOR_Y - 28.5), Vector2(s.x, FLOOR_Y - 28.5), Color("b38f66"), 1.0)
+	var px := 12.0
+	while px < s.x - 6:
+		ci.draw_rect(Rect2(px, FLOOR_Y - 24, 18, 18), Color(0, 0, 0, 0.07))
+		px += 24.0
+	# Rug and floor.
+	Paint.vgrad(ci, Rect2(0, FLOOR_Y - 3, s.x, 3), Color("6b4f3a"), Color("573f2e"))
+	ci.draw_rect(Rect2(40, FLOOR_Y - 2, 64, 2), Color("9b3b34"))
+	# Storage: a tall cabinet with shelves of binders and a closed lower cupboard.
+	var cab := Rect2(8, CEIL + 16, 30, FLOOR_Y - CEIL - 16)
+	Paint.box(ci, cab, Color("5d4634"), 1, Color("3e2e22"), 1)
+	for i in 3:
+		var sy := cab.position.y + 6 + i * 13
+		ci.draw_rect(Rect2(cab.position.x + 2, sy + 10, cab.size.x - 4, 1.5), Color("3e2e22"))
+		var bx := cab.position.x + 3
+		while bx < cab.end.x - 5:
+			var bw := 3.0 + float(rng.randi() % 3)
+			ci.draw_rect(Rect2(bx, sy + 1 + float(rng.randi() % 2), bw, 9), ACCENTS[rng.randi() % ACCENTS.size()].darkened(0.25))
+			bx += bw + 1
+	ci.draw_rect(Rect2(cab.position.x + 2, FLOOR_Y - 26, cab.size.x - 4, 24), Color("6e5440"))
+	ci.draw_line(Vector2(cab.get_center().x, FLOOR_Y - 25), Vector2(cab.get_center().x, FLOOR_Y - 3), Color("3e2e22"), 1.0)
+	# Meeting table with two chairs facing in.
+	var mx := 72.0
+	ci.draw_rect(Rect2(mx - 20, FLOOR_Y - 19, 40, 3), Color("7a5a40"))
+	ci.draw_line(Vector2(mx, FLOOR_Y - 16), Vector2(mx, FLOOR_Y - 1), Color("4b3a2c"), 2.0)
+	ci.draw_line(Vector2(mx - 7, FLOOR_Y - 1), Vector2(mx + 7, FLOOR_Y - 1), Color("4b3a2c"), 1.5)
+	ci.draw_rect(Rect2(mx - 4, FLOOR_Y - 22, 7, 3), Color("f4f1ea")) # papers
+	_chair_side(ci, Vector2(mx - 27, FLOOR_Y), 1.0, Color("6b2f2a"))
+	_chair_side(ci, Vector2(mx + 27, FLOOR_Y), -1.0, Color("6b2f2a"))
+	_plant(ci, Vector2(s.x - 16, FLOOR_Y), 30, rng, Color("c9b79c"))
+	# Executive desk: wood top and modesty panel, a larger monitor, a lamp and a name plate.
+	var dx := s.x - 58.0
+	ci.draw_rect(Rect2(dx - 26, FLOOR_Y - 23, 52, 3), Color("8c6a4c"))
+	Paint.vgrad(ci, Rect2(dx - 24, FLOOR_Y - 20, 48, 18), Color("6f533c"), Color("5a4331"))
+	ci.draw_rect(Rect2(dx - 24, FLOOR_Y - 2, 48, 2), Color("3e2e22"))
+	ci.draw_rect(Rect2(dx - 12, FLOOR_Y - 38, 22, 13), Color("22272e"))
+	ci.draw_rect(Rect2(dx - 2, FLOOR_Y - 25, 2, 2), Color("22272e"))
+	ci.draw_line(Vector2(dx - 21, FLOOR_Y - 23), Vector2(dx - 19, FLOOR_Y - 33), Color("2b2b2b"), 1.2)
+	ci.draw_line(Vector2(dx - 19, FLOOR_Y - 33), Vector2(dx - 15, FLOOR_Y - 35), Color("2b2b2b"), 1.2)
+	ci.draw_rect(Rect2(dx - 17, FLOOR_Y - 37, 5, 3), Color("d9b64a"))
+	var plate := Rect2(dx - 13, FLOOR_Y - 15, 26, 6)
+	Paint.box(ci, plate, Color("1f2329"), 1, Color("c9a447"), 1)
+	ci.draw_string(ThemeDB.fallback_font, Vector2(plate.position.x + 2, plate.end.y - 1.2), "SHANO",
+			HORIZONTAL_ALIGNMENT_CENTER, plate.size.x - 4, 5, Color("e2c160"))
+	# His chair behind the desk, facing the screen (manager_seat).
+	var seat: Array = manager_seat(s)
+	var cx: float = seat[0]
+	ci.draw_rect(Rect2(cx - 6, FLOOR_Y - 13, 12, 3), Color("2a2420"))
+	ci.draw_line(Vector2(cx + 6, FLOOR_Y - 30), Vector2(cx + 6, FLOOR_Y - 12), Color("2a2420"), 3.0)
+	ci.draw_line(Vector2(cx, FLOOR_Y - 10), Vector2(cx, FLOOR_Y - 2), Color("6b737c"), 1.2)
+	ci.draw_line(Vector2(cx - 6, FLOOR_Y - 1), Vector2(cx + 6, FLOOR_Y - 1), Color("6b737c"), 1.2)
+	if plaque:
+		var pq := Rect2(dx - 34, CEIL + 27, 64, 13)
+		Paint.box(ci, pq, Color("2a2622"), 2, Color("d4af37"), 1)
+		ci.draw_rect(Rect2(pq.position.x + 3, pq.position.y + 3, 2, pq.size.y - 6), Color("d4af37"))
+		ci.draw_string(ThemeDB.fallback_font, Vector2(pq.position.x + 6, pq.end.y - 4), "RBSB-TOWER",
+				HORIZONTAL_ALIGNMENT_CENTER, pq.size.x - 9, 6, Color("e8c766"))
+	else:
+		# A framed (abstract, original) tower print in the same place.
+		var fr := Rect2(dx - 12, CEIL + 22, 24, 20)
+		Paint.box(ci, fr, Color("f2eee6"), 1, Color("4a3a2c"), 1)
+		for i in 4:
+			ci.draw_rect(Rect2(fr.position.x + 5 + i * 4, fr.end.y - 4 - (6 + i * 3), 3, 6 + i * 3), Color("6c8ed8").darkened(0.1 * i))
+	_ceiling_lights(ci, s, 64, Color("fff1d8"), 0.12, true, false)
+
+
+## P3.2-style: ceiling light while he is in; his screen only while he is at the desk.
+static func _manager_office_anim(ci: Object, s: Vector2, seed_value: int, t: float, at_desk: bool, lit: bool) -> void:
+	if lit:
+		_ceiling_beams(ci, s, 64, Color("fff1d8"), 0.12, true)
+	var dx := s.x - 58.0
+	_office_screen(ci, Rect2(dx - 11, FLOOR_Y - 37, 20, 11), 0, seed_value, t, at_desk)
+
+
 ## Café seats: [x, facing, seat height]: two per table, then stools along the counter.
 static func cafe_seats(s: Vector2) -> Array:
 	var out: Array = []
