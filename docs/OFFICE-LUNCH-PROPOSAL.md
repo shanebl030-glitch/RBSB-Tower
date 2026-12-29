@@ -165,4 +165,15 @@ into the next beta: PKG3/PKG4 and the beta are not held back for it.
 - At the L1 gate: acceptance results 1–10, lunch-distribution histograms and queue comparisons,
   Classic-only clips, the format round-trip and tamper results, and the cost measurements.
 
+
+## 7. Decisions (Shano "Approved", recorded by James 8174395992)
+- **Capacity (§3.3):** a café takes at most **16 lunch workers at once** at first. Visitors are
+  unchanged for the first comparison. Both limits are tunable values. The L1 report also shows
+  overall crowding (lunch workers and visitors together), not only the lunch-worker count.
+- **Economy (§3.4): option A.** Each real, served lunch guest pays the existing $30 once per served
+  visit, under the existing economy rules, with no double counting. Finances shows visitor and
+  lunch takings on separate lines.
+- **Gate:** L1 follows its own implementation and review gate. The installer (PKG3/PKG4) and the
+  first private beta are not delayed for L1.
+
 Created By Shane BlackbuRn

@@ -33,7 +33,7 @@ no new animation, likeness work or publication.
 | A dedicated manager's office room | **no** | M3 (new room type; its look needs Shano's approval) |
 
 ## 3. Stages
-### M1: a manager's day on today's systems (approved 8169883813; built, at its review gate)
+### M1: a manager's day on today's systems (approved 8169883813; accepted 8174395992)
 **A deterministic task scheduler for the founder only.** Each task is a destination, a dwell time
 and a reason shown in plain language.
 
@@ -194,6 +194,18 @@ Found while making the tests pass; each is small and reversible.
   - the founder-sprite test counts his walking frames, not lift rides (riders are drawn by the
     car painter for everyone);
   - room spot checks follow the "no spot outside cafés" rule.
+
+#### M1 acceptance (Shano "Approved", recorded by James 8174395992)
+Accepted on 767/767 tests and CI, including format 13 and the differences above. Noted: ordinary
+riders' average waits rise by 3.8% at 660 people and 1.2% at 948. Still open, to be tested before
+the packaged beta is accepted:
+- **Demolition of the room he stands in:** explain clearly that taking him out of a room
+  that no longer exists (and sending him home) is an unavoidable fallback, not ordinary
+  movement. Show that he is never left stranded for good and never duplicated (he comes back
+  the next morning, once, and can be found).
+- Performance on Shano's hardware.
+- The private MakeHuman visuals when he stands, rides and works (no new likeness or animation
+  approval is implied).
 
 ### M2: interactions
 - Short conversations with workers at their desks or residents at home: he stands near them, and
