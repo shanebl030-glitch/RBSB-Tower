@@ -127,6 +127,11 @@ multi-tower building exists.
 The alternative is to keep early plot expansion before M1. That delays the manager day to a
 later beta.
 
+**Approved 8169883813:** M1 scope and placement accepted, and M1 goes into the first packaged
+private beta. Staggered office-worker lunches are planned separately in
+[OFFICE-LUNCH-PROPOSAL.md](OFFICE-LUNCH-PROPOSAL.md). They reuse M1's outing record, keyed by
+person, but do not widen M1.
+
 ## 5. Review gate
 - M1 starts only after this scope is approved.
 - At the M1 gate: the acceptance results above, the before/after café share, the cost
