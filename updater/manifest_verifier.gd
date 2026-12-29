@@ -59,6 +59,39 @@ static func verify(manifest_bytes: PackedByteArray, signature: PackedByteArray, 
 			"archive_sha256": m.archive.sha256, "sequence": m.sequence})
 
 
+## PKG3 (§23.7f): verifies the signed description of a beta `.deb` (DebManifest, version 2) in
+## the same order: sizes, then the signature against every key that is not revoked (nothing is
+## parsed first), canonical form, schema, key_id names the signer, and the key is valid for the
+## sequence (the beta number). Anti-replay is the package version order (DebFileCheck.newer).
+static func verify_deb(manifest_bytes: PackedByteArray, signature: PackedByteArray, trust: TrustState) -> UpdaterResult:
+	if manifest_bytes.size() > MAX_MANIFEST_BYTES:
+		return UpdaterResult.failure("manifest_too_large", "The update description is larger than 64 KiB.")
+	if signature.size() != RsaKey.SIGNATURE_BYTES:
+		return UpdaterResult.failure("bad_signature_size", "The signature file is not one RSA-3072 signature (384 bytes).")
+	var signer: RsaKey = null
+	for k: RsaKey in trust.usable_keys():
+		if k.verifies(manifest_bytes, signature):
+			signer = k
+			break
+	if signer == null:
+		return UpdaterResult.failure("bad_signature", "The update is not signed by a trusted key.")
+	var parsed := CanonicalJson.parse_strict(manifest_bytes, MAX_MANIFEST_BYTES)
+	if not parsed.ok:
+		return parsed
+	if typeof(parsed.value) == TYPE_DICTIONARY and (parsed.value as Dictionary).get("manifest_version") == UpdateManifest.VERSION:
+		return UpdaterResult.failure("not_a_deb_update", "This is a description of an archive build, not of an installable package.")
+	var valid := DebManifest.validate(parsed.value)
+	if not valid.ok:
+		return valid
+	var m: Dictionary = valid.value
+	if m.key_id != signer.key_id:
+		return UpdaterResult.failure("key_id_mismatch", "The update names a different key than the one that signed it.")
+	if not trust.key_valid_for(signer.key_id, m.sequence):
+		return UpdaterResult.failure("key_not_valid", "The key that signed this update is not valid for its sequence (it was retired).")
+	return UpdaterResult.success(m, {"key_id": signer.key_id, "manifest_sha256": RsaKey.sha256_hex(manifest_bytes),
+			"deb_sha256": m.deb.sha256, "sequence": m.sequence})
+
+
 static func _check_rotation(m: Dictionary, signer: RsaKey, trust: TrustState) -> UpdaterResult:
 	var rot: Dictionary = m.rotation
 	if trust.key_status(signer.key_id) != "active":
