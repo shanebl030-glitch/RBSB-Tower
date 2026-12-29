@@ -56,14 +56,14 @@ var _cp_update_none := -1
 ## exit non-zero before it reads --version.
 func mv_has_no_copy() -> bool:
 	if _mv_no_copy < 0:
-		_mv_no_copy = 1 if OS.execute(mv_tool, ["--no-copy", "--version"], [], false) == 0 else 0
+		_mv_no_copy = 1 if SafeExec.execute(mv_tool, ["--no-copy", "--version"], [], false) == 0 else 0
 	return _mv_no_copy == 1
 
 
 ## True when cp has --update=none (coreutils >= 9.3). Asked once, as above.
 func cp_has_update_none() -> bool:
 	if _cp_update_none < 0:
-		_cp_update_none = 1 if OS.execute(cp_tool, ["--update=none", "--version"], [], false) == 0 else 0
+		_cp_update_none = 1 if SafeExec.execute(cp_tool, ["--update=none", "--version"], [], false) == 0 else 0
 	return _cp_update_none == 1
 
 
@@ -71,7 +71,7 @@ func cp_has_update_none() -> bool:
 ## the path's folders as the kernel does for a rename. "" if it can't be read.
 func mount_id_of(path: String) -> String:
 	var out: Array = []
-	if OS.execute(findmnt_tool, ["-n", "-o", "ID", "-T", path], out, false) != 0 or out.is_empty():
+	if SafeExec.execute(findmnt_tool, ["-n", "-o", "ID", "-T", path], out, false) != 0 or out.is_empty():
 		return ""
 	var id := (out[0] as String).strip_edges()
 	return id if id.is_valid_int() else ""
@@ -103,7 +103,7 @@ func _gate(op: String) -> Dictionary:
 ## The filesystem (device number) a path is on, not following a final link; "" if unknown.
 func device_of(path: String) -> String:
 	var out: Array = []
-	if OS.execute("stat", ["-c", "%d", path], out) != 0:
+	if SafeExec.execute("stat", ["-c", "%d", path], out) != 0:
 		return ""
 	return (out[0] as String).strip_edges()
 
@@ -113,7 +113,7 @@ func free_bytes(dir: String) -> int:
 	if fake_free_bytes >= 0:
 		return fake_free_bytes
 	var out: Array = []
-	if OS.execute("df", ["--output=avail", "-B1", "--", dir], out) != 0:
+	if SafeExec.execute("df", ["--output=avail", "-B1", "--", dir], out) != 0:
 		return -1
 	var lines := (out[0] as String).strip_edges().split("\n")
 	var last := lines[lines.size() - 1].strip_edges()
@@ -139,7 +139,7 @@ func copy_file(src: String, dst: String) -> Error:
 		return g.err
 	var out: Array = []
 	var exclusive := "--update=none" if cp_has_update_none() else "-n" # both: O_EXCL, never replaces
-	if OS.execute(cp_tool, [exclusive, "--preserve=mode,timestamps", "--no-dereference", "--", src, dst], out, true) != 0:
+	if SafeExec.execute(cp_tool, [exclusive, "--preserve=mode,timestamps", "--no-dereference", "--", src, dst], out, true) != 0:
 		return ERR_FILE_CANT_WRITE
 	return OK if kind_of(dst) == "file" and FileAccess.get_size(dst) == FileAccess.get_size(src) else ERR_FILE_CANT_WRITE
 
@@ -168,7 +168,7 @@ func read_all(path: String) -> Dictionary:
 ## do not depend on the locale, unlike `%F` (James 8077934920 point 3). A link is not followed.
 func kind_of(path: String) -> String:
 	var out: Array = []
-	if OS.execute("stat", ["-c", "%f", "--", path], out) != 0:
+	if SafeExec.execute("stat", ["-c", "%f", "--", path], out) != 0:
 		return ""
 	return kind_from_hex((out[0] as String).strip_edges())
 
@@ -188,7 +188,7 @@ static func kind_from_hex(hex_mode: String) -> String:
 
 func inode_of(path: String) -> String:
 	var out: Array = []
-	if OS.execute("stat", ["-c", "%d:%i", "--", path], out) != 0:
+	if SafeExec.execute("stat", ["-c", "%d:%i", "--", path], out) != 0:
 		return ""
 	return (out[0] as String).strip_edges()
 
@@ -199,7 +199,7 @@ func inode_of(path: String) -> String:
 ## "" if the path cannot be read.
 func identity_of(path: String) -> String:
 	var out: Array = []
-	if OS.execute("stat", ["-c", "%d:%i:%.9W", "--", path], out) != 0 or out.is_empty():
+	if SafeExec.execute("stat", ["-c", "%d:%i:%.9W", "--", path], out) != 0 or out.is_empty():
 		return ""
 	var t := (out[0] as String).strip_edges()
 	var m := RegEx.create_from_string("^([0-9]{1,20}:[0-9]{1,20}):([0-9]{1,12})\\.([0-9]{9})$").search(t)
@@ -213,14 +213,14 @@ func identity_of(path: String) -> String:
 func uid() -> int:
 	if _uid == -2:
 		var out: Array = []
-		_uid = int((out[0] as String).strip_edges()) if OS.execute("id", ["-u"], out) == 0 else -1
+		_uid = int((out[0] as String).strip_edges()) if SafeExec.execute("id", ["-u"], out) == 0 else -1
 	return _uid
 
 
 ## "<uid> <octal mode>" of a path, not following a link (stat -c).
 func owner_and_mode(path: String) -> String:
 	var out: Array = []
-	if OS.execute("stat", ["-c", "%u %a", path], out) != 0:
+	if SafeExec.execute("stat", ["-c", "%u %a", path], out) != 0:
 		return ""
 	return (out[0] as String).strip_edges()
 
@@ -333,7 +333,7 @@ func sync(paths: Array) -> Error:
 	for p: String in paths:
 		args.append(p)
 	var out: Array = []
-	if OS.execute("sync", args, out, true) != 0:
+	if SafeExec.execute("sync", args, out, true) != 0:
 		return ERR_FILE_CANT_WRITE
 	synced.append_array(paths)
 	return OK
@@ -381,7 +381,7 @@ func rename_noreplace(src: String, dst: String) -> Error:
 	# --no-copy: never fall back to copy-and-delete when rename(2) refuses (EXDEV). Device numbers
 	# alone do not catch two bind mounts of one filesystem: measured, plain `mv -n` silently copied
 	# across them and exited 0 (James 8077934920 point 3).
-	var code := OS.execute(mv_tool, args, out, true)
+	var code := SafeExec.execute(mv_tool, args, out, true)
 	return _noreplace_result(code, src, dst, before)
 
 
@@ -430,10 +430,10 @@ func set_mtime_ns(path: String, mtime_ns: String) -> Error:
 	if not RegEx.create_from_string("^[0-9]{10,20}$").search(mtime_ns) or is_link(path) or not FileAccess.file_exists(path):
 		return ERR_INVALID_PARAMETER
 	var stamp := "@%s.%s" % [mtime_ns.left(mtime_ns.length() - 9), mtime_ns.right(9)]
-	if OS.execute("touch", ["-m", "-h", "-c", "-d", stamp, "--", path]) != 0:
+	if SafeExec.execute("touch", ["-m", "-h", "-c", "-d", stamp, "--", path]) != 0:
 		return ERR_FILE_CANT_WRITE
 	var out: Array = []
-	if OS.execute("stat", ["-c", "%.9Y", "--", path], out) != 0 or (out[0] as String).strip_edges().replace(".", "") != mtime_ns:
+	if SafeExec.execute("stat", ["-c", "%.9Y", "--", path], out) != 0 or (out[0] as String).strip_edges().replace(".", "") != mtime_ns:
 		return ERR_FILE_CANT_WRITE
 	return OK
 
@@ -445,7 +445,7 @@ func remove_dir_empty(path: String) -> Error:
 	var g := _gate("remove_dir")
 	if g.err != OK:
 		return g.err
-	if is_link(path) or OS.execute("rmdir", ["--", path]) != 0:
+	if is_link(path) or SafeExec.execute("rmdir", ["--", path]) != 0:
 		return ERR_FILE_CANT_WRITE
 	return OK
 

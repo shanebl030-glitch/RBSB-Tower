@@ -19,10 +19,10 @@ static func deb(dir: String, version := "0.2.0~beta2", reader_body := READER_OK)
 	var f := FileAccess.open(exe, FileAccess.WRITE)
 	f.store_string("#!/bin/sh\n%s\n" % reader_body)
 	f.close()
-	OS.execute("chmod", ["0755", exe])
+	SafeExec.execute("chmod", ["0755", exe])
 	var out := dir.path_join("rbsb-tower-beta_%s_amd64.deb" % version)
-	OS.execute("dpkg-deb", ["--root-owner-group", "--build", root, out], [], true)
-	OS.execute("rm", ["-rf", "--", root])
+	SafeExec.execute("dpkg-deb", ["--root-owner-group", "--build", root, out], [], true)
+	SafeExec.execute("rm", ["-rf", "--", root])
 	return out
 
 

@@ -201,7 +201,7 @@ func settings_importable(source_root: String, dest_root: String) -> bool:
 
 static func _real(path: String) -> String:
 	var out: Array = []
-	if OS.execute("realpath", ["-m", "--", path], out) != 0 or out.is_empty():
+	if SafeExec.execute("realpath", ["-m", "--", path], out) != 0 or out.is_empty():
 		return path.simplify_path()
 	return (out[0] as String).strip_edges()
 

@@ -32,7 +32,7 @@ func _init() -> void:
 			if op == "copy" and not filled[0] and not DirAccess.get_directories_at(p.aside_parent).is_empty():
 				filled[0] = true
 				var free := io.free_bytes(root)
-				OS.execute("dd", ["if=/dev/zero", "of=" + root.path_join("filler.bin"), "bs=4096",
+				SafeExec.execute("dd", ["if=/dev/zero", "of=" + root.path_join("filler.bin"), "bs=4096",
 						"count=%d" % maxi((free - 65536) / 4096, 0)], [], true)
 	var classify := func(path: String) -> Dictionary:
 		var h := SaveSnapshot.header_of("slot", FileAccess.get_file_as_bytes(path))

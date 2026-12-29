@@ -71,7 +71,7 @@ static func _run(io: UpdaterIO, command: PackedStringArray, mode: String, file: 
 	args.append_array(command)
 	args.append_array(["--headless", "--", "--%s=%s" % [mode, copy]])
 	var out: Array = []
-	var code := OS.execute("timeout", args, out, true)
+	var code := SafeExec.execute("timeout", args, out, true)
 	var text: String = out[0] if not out.is_empty() else ""
 	var wrote_log := not _find_logs(data).is_empty()
 	if code == 124 or code == 137:
@@ -85,7 +85,7 @@ static func _run(io: UpdaterIO, command: PackedStringArray, mode: String, file: 
 
 static func _find_logs(dir: String) -> PackedStringArray:
 	var out: Array = []
-	OS.execute("find", [dir, "-name", "*.log", "-type", "f"], out)
+	SafeExec.execute("find", [dir, "-name", "*.log", "-type", "f"], out)
 	return (out[0] as String).strip_edges().split("\n", false) if not out.is_empty() else PackedStringArray()
 
 

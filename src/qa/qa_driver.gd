@@ -426,8 +426,8 @@ func _remove_run_dir() -> void:
 	# PKG2: an import's snapshot (read-only by design) lives in the run folder's backups/.
 	var backups := ProjectSettings.globalize_path(run_dir.path_join("backups"))
 	if DirAccess.dir_exists_absolute(backups) and backups.contains("/qa_runs/"):
-		OS.execute("chmod", ["-R", "u+w", backups])
-		OS.execute("rm", ["-rf", "--", backups])
+		SafeExec.execute("chmod", ["-R", "u+w", backups])
+		SafeExec.execute("rm", ["-rf", "--", backups])
 	for sub: String in [GameController.save_dir_override, run_dir]:
 		var d := DirAccess.open(sub)
 		if d != null:

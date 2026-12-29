@@ -123,7 +123,7 @@ static func header_of(category: String, bytes: PackedByteArray) -> Dictionary:
 
 static func _stat(io: UpdaterIO, path: String) -> Dictionary:
 	var out: Array = []
-	if OS.execute("stat", ["-c", "%f %.9Y", "--", path], out) != 0:
+	if SafeExec.execute("stat", ["-c", "%f %.9Y", "--", path], out) != 0:
 		return {}
 	var parts := (out[0] as String).strip_edges().split(" ")
 	if parts.size() != 2 or UpdaterIO.kind_from_hex(parts[0]) != "file":

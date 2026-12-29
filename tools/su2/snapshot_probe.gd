@@ -20,7 +20,7 @@ func _init() -> void:
 			if op == "copy" and not filled[0]:
 				filled[0] = true
 				var free := io.free_bytes(backups)
-				OS.execute("dd", ["if=/dev/zero", "of=" + backups.path_join("filler.bin"), "bs=4096",
+				SafeExec.execute("dd", ["if=/dev/zero", "of=" + backups.path_join("filler.bin"), "bs=4096",
 						"count=%d" % maxi((free - 65536) / 4096, 0)], [], true)
 	var r := SaveSnapshot.take(io, args[0], backups, "probe", 1, "probe", "test")
 	print("SNAPSHOT_RESULT %s %s" % ["ok" if r.ok else r.code, r.error])

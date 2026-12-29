@@ -98,7 +98,7 @@ static func verify_staged(folder: String, manifest: Dictionary, sealed := true, 
 	for e: Dictionary in files:
 		args.append(folder.path_join(e.path))
 	var out: Array = []
-	if OS.execute("stat", args, out) != 0:
+	if SafeExec.execute("stat", args, out) != 0:
 		return bad.call("A file listed in the signed description is missing.")
 	var rows := (out[0] as String).strip_edges().split("\n")
 	if rows.size() != files.size() + 1:

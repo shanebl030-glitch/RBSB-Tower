@@ -970,7 +970,7 @@ func restart_game() -> void:
 		restart_override.call()
 		return
 	settings.save_settings()
-	OS.create_process(DebUpdate.LAUNCHER, PackedStringArray())
+	SafeExec.spawn(DebUpdate.LAUNCHER, PackedStringArray())
 	get_tree().quit()
 
 

@@ -1860,6 +1860,11 @@ beta3. Options:
   `DebFileCheck`, `DebUpdate`. The archive updater (`Journal`, `JournalSteps`, `SavePlan`,
   `SaveRestore`, `UpdateTransactions`, `UstarReader`) stays out of the game; the guard test now
   names both sides explicitly.
+- **Commands without a shell (`SafeExec`):** the installed-build check found that Godot 4.7.2's
+  `OS.execute` passes arguments through `/bin/sh` inside double quotes (`$`, `$(…)` and backquotes
+  are interpreted). All runtime commands (snapshot, restore, classifier, import, PKG3) now go
+  through `SafeExec` (`OS.execute_with_pipe`, execvp, arguments literal); a guard test forbids
+  direct calls in `src/`, `updater/` and `tools/`.
 - **Not testable in CI:** the polkit password dialog itself (no desktop session) and the restart.
   They are checked on Shano's Mint machine with beta2.
 

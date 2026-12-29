@@ -7,6 +7,16 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Security fix: commands never pass through a shell (found during PKG3 testing)
+- On Godot 4.7.2, `OS.execute` runs a command through `/bin/sh` with each argument inside double
+  quotes, so `$…`, `$(…)` and backquotes in an argument were interpreted. A folder named, for
+  example, `$(…)` and chosen in the import dialog could have run a command as the player; it also
+  made `dpkg-query`'s `${Version}` arrive empty, so the installed game could not see its own version.
+- Every command the game, the updater and the tools run now goes through `SafeExec`, which passes
+  arguments literally (execvp; measured), with the same results contract as before. A guard test
+  forbids direct `OS.execute`/`OS.create_process` anywhere but `SafeExec`. Tests prove hostile
+  folder names reach `stat`, `cp`, `df`, `dpkg-deb` and `dpkg` unchanged and run nothing.
+
 ### PKG3: Install an update from a file (beta package; James 8181541594; design §23.7f)
 - **Updates…** in the main menu and the pause menu: the installed version, build and how the game
   is installed, and **Install from File…** (a `.deb` with its signed description `.manifest.json`

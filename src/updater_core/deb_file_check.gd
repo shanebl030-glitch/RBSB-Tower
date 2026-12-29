@@ -55,13 +55,13 @@ static func newer(a: String, b: String) -> bool:
 		return true
 	if DebManifest.beta_number(b) < 1 and not _plain_version(b):
 		return false
-	return OS.execute("dpkg", ["--compare-versions", a, "gt", b]) == 0
+	return SafeExec.execute("dpkg", ["--compare-versions", a, "gt", b]) == 0
 
 
 ## Package, Architecture and Version as `dpkg-deb -f` reads them, or {} if it can't.
 static func control_fields(path: String) -> Dictionary:
 	var out: Array = []
-	if OS.execute("dpkg-deb", ["-f", "--", path, "Package", "Architecture", "Version"], out, true) != 0 or out.is_empty():
+	if SafeExec.execute("dpkg-deb", ["-f", "--", path, "Package", "Architecture", "Version"], out, true) != 0 or out.is_empty():
 		return {}
 	var fields := {}
 	for line: String in (out[0] as String).split("\n", false):
@@ -88,7 +88,7 @@ static func sha256_file(path: String) -> String:
 ## "regular file", "regular empty file", "symbolic link", "directory", ... ("" if missing).
 static func _file_kind(path: String) -> String:
 	var out: Array = []
-	if OS.execute("stat", ["-c", "%F", "--", path], out, true) != 0 or out.is_empty():
+	if SafeExec.execute("stat", ["-c", "%F", "--", path], out, true) != 0 or out.is_empty():
 		return ""
 	return (out[0] as String).strip_edges()
 

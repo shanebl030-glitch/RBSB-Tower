@@ -41,7 +41,7 @@ func _init(p_io: UpdaterIO = null, p_runner: Callable = Callable()) -> void:
 
 static func run_command(cmd: String, args: PackedStringArray) -> Dictionary:
 	var out: Array = []
-	var code := OS.execute(cmd, args, out, true)
+	var code := SafeExec.execute(cmd, args, out, true)
 	return {"code": code, "output": (out[0] as String) if not out.is_empty() else ""}
 
 
@@ -156,7 +156,7 @@ func _read_slots(deb: String, work: String, data_root: String) -> UpdaterResult:
 ## dpkg-deb runs as the player, directly (never through the injected runner, which stands for the
 ## commands that reach outside the player's own files).
 static func runner_free_execute(cmd: String, args: PackedStringArray) -> int:
-	return OS.execute(cmd, args, [], true)
+	return SafeExec.execute(cmd, args, [], true)
 
 
 func _hand_off(plan: Dictionary) -> UpdaterResult:
