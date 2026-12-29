@@ -1,7 +1,10 @@
 ## F1 (PR #3 decisions 8115020278 and 8133943552): exactly one persistent founder, Shano, in the
-## simulation. He arrives about 09:00, spends the working day in a café he can reach and leaves
-## about 17:00. Never in the random pool, never duplicated, the same identity across days and
-## save/load, no effect on the economy. Created By Shane BlackbuRn
+## simulation. He arrives about 09:00 and leaves about 17:00. Never in the random pool, never
+## duplicated, the same identity across days and save/load, no effect on the economy.
+## M1 (8169883813) replaced his café-all-day routine with a manager's day; the tests of that
+## routine (a café at 10:00, rotating cafés, going home when his café goes, absent without a café)
+## are replaced by test_m1_founder_day.gd, as recorded in docs/FOUNDER-MANAGER-PROPOSAL.md.
+## Created By Shane BlackbuRn
 extends TestCase
 
 var rules: GameRules
@@ -60,8 +63,8 @@ func test_the_founder_is_named_shano_and_is_not_a_random_kind() -> void:
 	check(sim.founder() == null, "not in the building before his first visit")
 
 
-func test_he_spends_the_working_day_in_a_reachable_cafe_and_keeps_his_identity() -> void:
-	var cafe := _cafe_street()[0]
+func test_he_works_the_day_in_the_building_and_keeps_his_identity() -> void:
+	_cafe_street()
 	var sim := TowerSim.new(state)
 	_run_to(sim, 1, 10)
 	var f := sim.founder()
@@ -70,8 +73,7 @@ func test_he_spends_the_working_day_in_a_reachable_cafe_and_keeps_his_identity()
 		return
 	check_eq(_founders(sim).size(), 1, "exactly one founder")
 	check(f.id > 0 and f.id == sim.founder_id, "his id is recorded (%d)" % sim.founder_id)
-	check_eq(f.room_id, cafe.id, "in the café")
-	check_eq(f.state, Person.State.IN_ROOM, "seated by 10:00")
+	check(state.get_room(f.room_id) != null, "somewhere in the tower")
 	check_eq(sim.person_name(f), "Shano", "named Shano")
 	var first_id := sim.founder_id
 	_run_to(sim, 1, 18)
@@ -82,69 +84,13 @@ func test_he_spends_the_working_day_in_a_reachable_cafe_and_keeps_his_identity()
 	check(sim.founder() != null and sim.founder().id == first_id, "back the next day as the same person")
 
 
-func test_without_a_reachable_cafe_he_is_not_in_the_building() -> void:
-	_b("lobby", 0, 0)
-	_b("lobby", 6, 0)
-	_b("office", 0, 1) # an office but no café anywhere
-	var sim := TowerSim.new(state)
-	_run_to(sim, 1, 12)
-	check(_founders(sim).is_empty(), "no café: no founder")
-	check_eq(sim.founder_id, 0, "no identity issued without a visit")
-	check(sim.founder_absence_reason().contains("café"), "the reason names the café (%s)" % sim.founder_absence_reason())
-
-
 func test_he_has_no_effect_on_the_economy_or_population() -> void:
 	var cafe := _cafe_street()[0]
 	var sim := TowerSim.new(state)
 	_run_to(sim, 1, 9, 50) # visitors only start at 10:00
 	check(sim.founder() != null, "present before the visitors arrive")
 	check_eq(sim.population(), 0, "not counted as population")
-	check_eq(sim.book.visits.get(cafe.id, 0), 0, "his café visit is not a paying visit")
-	check_eq(sim.inside_count(cafe.id), 1, "but he does sit in the café")
-
-
-func test_he_rotates_between_cafes_deterministically() -> void:
-	_cafe_street(3)
-	var sim := TowerSim.new(state)
-	var seen: Array[int] = []
-	for d in range(1, 6):
-		_run_to(sim, d, 12)
-		check(sim.founder() != null, "present on day %d" % d)
-		if sim.founder() != null:
-			seen.append(sim.founder().room_id)
-	var distinct := {}
-	for r: int in seen:
-		distinct[r] = true
-	check(distinct.size() > 1, "more than one café over five days (%s)" % [seen])
-	# Same tower, fresh simulation: the same cafés on the same days.
-	state = TowerState.new(rules)
-	_cafe_street(3)
-	var again := TowerSim.new(state)
-	var seen2: Array[int] = []
-	for d in range(1, 6):
-		_run_to(again, d, 12)
-		seen2.append(again.founder().room_id if again.founder() != null else -1)
-	check_eq(seen2, seen, "deterministic")
-
-
-func test_demolishing_his_cafe_sends_him_home_and_he_returns_elsewhere() -> void:
-	var cafes := _cafe_street(2)
-	var sim := TowerSim.new(state)
-	_run_to(sim, 1, 11)
-	var f := sim.founder()
-	check(f != null, "present")
-	if f == null:
-		return
-	var id := f.id
-	var where := f.room_id
-	var other := cafes[1].id if where == cafes[0].id else cafes[0].id
-	check(state.demolish(where).is_ok(), "demolish his café")
-	sim.tick()
-	check(sim.founder() == null, "he goes home when his café is gone")
-	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
-	_run_to(sim, 2, 11)
-	check(sim.founder() != null and sim.founder().id == id and sim.founder().room_id == other,
-		"returns next day, same id, to the remaining café")
+	check_eq(sim.book.visits.get(cafe.id, 0), 0, "nothing of his is a paying visit")
 
 
 func test_a_long_run_never_has_two_founders() -> void:
@@ -162,24 +108,25 @@ func test_a_long_run_never_has_two_founders() -> void:
 
 
 ## The day's report describes tenants and visitors: his own trips, lift waits and rides are not
-## counted (the only traveller in this tower before 10:00 is him, on the lift).
+## counted. Before 10:00 the only traveller in this tower is him, riding up to his desk: the staff
+## are staged at their desks until 17:00 and there is no café, so no visitors.
 func test_his_travel_is_left_out_of_the_day_report() -> void:
 	for b in [0, 9, 15]:
 		_b("lobby", b, 0)
 	_b("lift", 6, 0, 2)
-	_b("cafe", 0, 1) # no offices or homes: nobody else is in the tower before 10:00
+	_b("office", 9, 1) # his desk, one floor up
 	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
 	var rode := [false]
 	sim.transferred.connect(func(pid: int, _car: int, _fl: int, on: bool, _t: int) -> void:
 		if pid == sim.founder_id and on:
 			rode[0] = true)
 	_run_to(sim, 1, 9, 50)
 	var f := sim.founder()
-	if not check(f != null and f.state == Person.State.IN_ROOM, "he reached a café"):
+	if not check(f != null and f.state == Person.State.IN_ROOM, "he reached his desk"):
 		return
 	check(rode[0], "he took the lift to get there")
 	var b := sim.book
-	check_eq(sim.people.size(), 1, "he is the only person in the tower")
 	check_eq([b.trips, b.waits, b.wait_total, b.rides, b.ride_total, b.timed_trips, b.replans, b.abandoned],
 			[0, 0, 0, 0, 0, 0, 0, 0], "no trip, wait, ride, replan or abandonment of his in the day book")
 	check_eq(sim.waits_counted, 0, "nor in the running lift-wait totals")
@@ -241,7 +188,7 @@ func test_a_save_with_him_inside_restores_exactly_and_carries_on() -> void:
 	var made := _saved_with_founder_inside()
 	var sim: TowerSim = made[0]
 	var text: String = made[1]
-	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.IDENTITY_VERSION, "format %d once he has visited" % SaveCodec.IDENTITY_VERSION)
+	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.SCHEMA_VERSION, "format %d once he has had a task (M1)" % SaveCodec.SCHEMA_VERSION)
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok and res.sim != null, "loads: %s" % res.error)
 	if not res.ok or res.sim == null:
@@ -297,12 +244,12 @@ func test_saves_cannot_duplicate_or_forge_the_founder() -> void:
 			e[3] = int(Person.State.AWAY)
 			e[14] = -1
 			e[15] = -1,
-		"founder in a lobby": func(st: Dictionary) -> void:
-			var lobby := -1
+		"founder in a room his task doesn't name": func(st: Dictionary) -> void:
+			var e := _founder_entry(st)
 			for r: Dictionary in st["rooms"]:
-				if r["type"] == "lobby":
-					lobby = int(r["id"])
-			_founder_entry(st)[2] = lobby,
+				if int(r["id"]) != int(e[2]):
+					e[2] = int(r["id"])
+					break,
 		"founder id given to a café visitor": func(st: Dictionary) -> void:
 			_founder_entry(st)[1] = int(Person.Kind.VISITOR),
 	}

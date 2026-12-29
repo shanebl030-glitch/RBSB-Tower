@@ -96,6 +96,65 @@ and a reason shown in plain language.
 9. **Evidence:** Classic-only QA clips of a day at 10× and inspector stills on the wip branch. A
    private owner beta for Shano to judge how it feels.
 
+#### M1 implementation decisions (made while building; for review at the M1 gate)
+Choices the approved scope left open, fixed here before the tests were written.
+
+- **The outing record** (`Outing`, `src/core/sim/outing.gd`) is keyed by person and doesn't
+  depend on person kind, so L1 can reuse it. It holds:
+  - the task (office, round, investigate, break);
+  - the target room and an optional point inside it (`goal_x`, used for a lift landing);
+  - the dwell end;
+  - a reason code with up to three numbers (for example shaft, floor and queue length), turned
+    into text only by the inspector. No free text is saved.
+
+  Only the founder has one in M1.
+- **Where he stands:** in a café he takes a guest spot, as today. In any other room (his desk
+  office, the lobby, a room on a round, the room holding a lift landing) he holds **no spot**.
+  He is drawn standing at his point with the held standing frame, so tenants' desks and homes
+  are never taken. Restore accepts that only for the founder.
+- **His desk** is the lowest-id office reachable from a lobby. It's re-checked at every decision,
+  and replaced only when demolished or cut off. With no reachable office he works from the main
+  lobby (the lowest-id lobby): "No office yet: working from the lobby".
+- **Rounds** visit offices, flats and cafés on reachable floors. Lobbies, stairs and shafts aren't
+  rooms to inspect. A room never visited counts as the oldest (so a newly built room comes up
+  next), and never the same room as the previous round. Ties are broken by a per-day hash. At
+  most 4 candidates are route-checked per decision. An unreachable one gets a 1-hour cooldown.
+- **Investigations**, in this order of urgency:
+
+  | Signal | Trigger | Cooldown |
+  |---|---|---|
+  | Lift queue | 10 or more waiting at one landing | 2 h on that landing |
+  | Cut-off unit | a let unit cut off | 4 h on that unit |
+  | Vacant unit | a reachable unit not let | 4 h on that unit |
+  | Crowded café | all 8 seats taken | 3 h on that café |
+
+  The queue signal is also checked every 5 game minutes while he works at his desk, and ends
+  that desk stint early. It's the only interruption. Everything else waits for a task boundary.
+- **Pattern and dwell** (all hashed per day):
+  - office 30–60 min, and he returns to the office between other tasks;
+  - round 6–10 min;
+  - investigation 10–15 min;
+  - breaks: a lunch break of 25 min, offered from 12:00 to 13:30, and possibly an afternoon break
+    of 20 min after 15:00; at most 2 a day and 45 min in total;
+  - from 16:15 only office work, ending at his leave time (about 17:00).
+- **Disruption:** if his target is demolished or cut off while he travels or stands there, he
+  re-plans from where he is: the target gets a cooldown and he picks the next task. If he can't
+  reach anything from where he stands, he leaves the building as anyone stranded does, and comes
+  back the next day.
+- **Arrival:** about 09:00, whenever a lobby is reachable, going to his desk (or the lobby) first.
+  The absence reason now names a missing lobby rather than a missing café.
+- **Format 13:** written from his first task on, for good, like formats 11 and 12. It carries
+  everything format 12 does (zoning included) plus `outings` and `founder_day` (desk, day,
+  breaks, the last target, a bounded visit record of at most 256 rooms, and cooldowns). The first
+  format 13 save of a slot keeps a verified `pre-13` copy. When an older save is loaded with him
+  inside, he makes a fresh decision a minute after loading.
+- **Signals for tests and the inspector:** `founder_decided(task, room, reason)`. It's a signal
+  only, never saved.
+- **Replaced F1 tests:** the café-all-day expectations (in a café at 10:00, rotating between
+  cafés, going home when his café is demolished, absent without a café, "a founder in a lobby is
+  forged") change by this approval. Each is replaced by its M1 counterpart in the same file, and
+  identity, no-duplicate, economy-neutral and travel-not-counted tests are kept as they are.
+
 ### M2: interactions
 - Short conversations with workers at their desks or residents at home: he stands near them, and
   both inspectors say so ("Talking with Sam").
