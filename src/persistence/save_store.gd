@@ -88,6 +88,8 @@ const PRE10_TAG := "pre-10"
 const PRE11_TAG := "pre-11"
 ## B3.3: the copy kept before a slot is first saved as format 12 (a lift shaft zoned).
 const PRE12_TAG := "pre-12"
+## M1: the copy kept before a slot is first saved as format 13 (the founder's manager day).
+const PRE13_TAG := "pre-13"
 
 
 ## Kept copies of older-format saves made before this slot was first saved as format 8 (U3),
@@ -150,6 +152,15 @@ func pre12_copies(slot: int) -> PackedStringArray:
 
 func pre12_path(slot: int) -> String:
 	return pre_upgrade_path(slot, PRE12_TAG)
+
+
+## M1: copies kept before a slot was first saved as format 13, oldest first.
+func pre13_copies(slot: int) -> PackedStringArray:
+	return pre_upgrade_copies(slot, PRE13_TAG)
+
+
+func pre13_path(slot: int) -> String:
+	return pre_upgrade_path(slot, PRE13_TAG)
 
 
 ## Keeps a verified copy of the existing older-format save before it is replaced by format 8.
@@ -239,7 +250,9 @@ func save_slot(slot: int, state: TowerState, sim: TowerSim = null) -> WriteResul
 		var existing_save := SaveCodec.decode(existing.text, rules) if existing.ok else null
 		var tag := ""
 		if existing_save != null and existing_save.ok:
-			if existing_save.schema_version < SaveCodec.SCHEMA_VERSION and check.schema_version >= SaveCodec.SCHEMA_VERSION:
+			if existing_save.schema_version < SaveCodec.OUTING_VERSION and check.schema_version >= SaveCodec.OUTING_VERSION:
+				tag = PRE13_TAG
+			elif existing_save.schema_version < SaveCodec.ZONING_VERSION and check.schema_version >= SaveCodec.ZONING_VERSION:
 				tag = PRE12_TAG
 			elif existing_save.schema_version < SaveCodec.LIFT_CHOICE_VERSION and check.schema_version >= SaveCodec.LIFT_CHOICE_VERSION:
 				tag = PRE11_TAG

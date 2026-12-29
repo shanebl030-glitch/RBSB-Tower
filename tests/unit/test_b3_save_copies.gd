@@ -145,7 +145,7 @@ func test_the_first_format_12_save_keeps_a_verified_pre_12_copy() -> void:
 	check(sim.state.set_floor_service(a.id, 7, false).is_ok(), "A skips floor 7")
 	var w := store.save_slot(1, sim.state, sim)
 	check(w.ok, "format 12 save: %s" % w.error)
-	check_eq(_version(store.slot_path(1)), SaveCodec.SCHEMA_VERSION, "format 12")
+	check_eq(_version(store.slot_path(1)), SaveCodec.ZONING_VERSION, "format 12")
 	var copy := store.pre12_path(1)
 	check(copy.ends_with("slot_1.pre-12-1.rbsbsave"), "numbered pre-12 copy: %s" % copy)
 	check_eq(_bytes(copy), old, "byte for byte the format 11 save")
@@ -154,5 +154,5 @@ func test_the_first_format_12_save_keeps_a_verified_pre_12_copy() -> void:
 	check(sim.state.set_floor_service(a.id, 7, true).is_ok(), "serve 7 again")
 	for i in 3:
 		check(store.save_slot(1, sim.state, sim).ok, "save %d" % i)
-		check_eq(_version(store.slot_path(1)), SaveCodec.SCHEMA_VERSION, "save %d stays format 12" % i)
+		check_eq(_version(store.slot_path(1)), SaveCodec.ZONING_VERSION, "save %d stays format 12" % i)
 	check_eq(store.pre12_copies(1).size(), 1, "still one pre-12 copy")

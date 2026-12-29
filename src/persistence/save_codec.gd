@@ -36,7 +36,11 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 12
+const SCHEMA_VERSION := 13
+## Written once the founder has had a task in his manager day (M1), kept for good.
+const OUTING_VERSION := 13
+## Written once a lift shaft has been zoned (B3.3), kept for good, before the founder's day.
+const ZONING_VERSION := 12
 ## Written once someone has switched lifts at a landing and no shaft has been zoned (B3.2).
 const LIFT_CHOICE_VERSION := 11
 ## Written once the simulation holds the founder or a name, and nobody is mid-switch (F1/N1).
@@ -60,6 +64,10 @@ const LOBBY_LAYER_VERSION := 8
 ## non-empty). Written from the first zone set on, for good. Format 11 shipped in the private
 ## B3.2 beta, which must refuse a zoned tower rather than load it with every floor served, so
 ## zoning takes the next format (a recorded deviation from the proposal's "format 11").
+## Format 13 (M1, PR #3) adds, to the simulation: "outings" ([person id, task, room id, goal x,
+## dwell end, reason, dwell, [detail]], ascending; only the founder has one) and "founder_day"
+## (his desk, the day's breaks, his last target, remembered visits and cooldowns). Written from
+## his first task on, for good; before it, the older formats as before.
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## More than any shaft's span can hold (format 12 "skip").
@@ -71,7 +79,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
 static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10, 10: _migrate_10_to_11,
-		11: _migrate_11_to_12}
+		11: _migrate_11_to_12, 12: _migrate_12_to_13}
 
 
 class DecodeResult:
@@ -99,6 +107,10 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 			snap.erase("names")
 		if version < LIFT_CHOICE_VERSION:
 			snap.erase("lift_rechosen") # nobody has switched yet (version_for), so it is empty
+		if version < OUTING_VERSION:
+			# The founder has had no task yet (version_for): nothing of his day is recorded.
+			snap.erase("outings")
+			snap.erase("founder_day")
 		state_dict["sim"] = snap
 	var doc := {
 		"format": FORMAT_ID,
@@ -116,8 +128,10 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 ## (B3.2, kept for good), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
+	if sim != null and sim.has_founder_day():
+		return OUTING_VERSION
 	if state.zoning_used:
-		return SCHEMA_VERSION
+		return ZONING_VERSION
 	if sim != null and sim.has_lift_rechoices():
 		return LIFT_CHOICE_VERSION
 	if sim != null and sim.has_identity_records():
@@ -136,7 +150,7 @@ static func state_to_dict(state: TowerState, version: int = -1) -> Dictionary:
 		var entry := {"id": r.id, "type": r.type_id, "bay": r.bay, "floor": r.floor_index}
 		if r.height != 1:
 			entry["height"] = r.height # stairs and lift shafts; omitted for one-storey rooms
-		if not r.skip.is_empty() and version >= SCHEMA_VERSION:
+		if not r.skip.is_empty() and version >= ZONING_VERSION:
 			entry["skip"] = Array(r.skip) # B3.3: zoned shafts only (format 12)
 		room_list.append(entry)
 	return {
@@ -261,12 +275,20 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 				if rechosen != null:
 					return _fail(out, "The save file has an invalid structure for its format version.")
 				sim_data["lift_rechosen"] = []
+			var has_day := (sim_data as Dictionary).has("outings") or (sim_data as Dictionary).has("founder_day")
+			if version.value < OUTING_VERSION and has_day:
+				# M1: a file older than format 13 records nothing of the founder's day.
+				return _fail(out, "The save file has an invalid structure for its format version.")
+			if version.value >= OUTING_VERSION and not ((sim_data as Dictionary).has("outings") and (sim_data as Dictionary).has("founder_day")):
+				return _fail(out, "The save file has no record of the founder's day.")
 		var restored: Variant = TowerSim.from_snapshot(state, sim_data)
 		if restored is String:
 			return _fail(out, "The save file's people and lifts are invalid: %s" % restored)
 		out.sim = restored
 		if version.value >= LIFT_CHOICE_VERSION:
 			out.sim.lift_rechoice_seen = true # format 11 is kept for good (B3.2)
+		if version.value >= OUTING_VERSION:
+			out.sim.founder_day.used = true # format 13 is kept for good (M1)
 	out.ok = true
 	out.state = state
 	return out
@@ -601,7 +623,7 @@ static func _build_state(data: Dictionary, rules: GameRules, declared: int = SCH
 			# B3.3: format 12 only; a non-empty list of whole floors (TowerState.verify_integrity
 			# then checks they are ascending, inside the span, not an end or the ground floor,
 			# and on a lift shaft).
-			if declared < SCHEMA_VERSION:
+			if declared < ZONING_VERSION:
 				return "The save file has an invalid structure for its format version."
 			var raw_skip: Variant = raw["skip"]
 			if typeof(raw_skip) != TYPE_ARRAY or (raw_skip as Array).is_empty() or (raw_skip as Array).size() > MAX_SKIP:
@@ -631,7 +653,7 @@ static func _build_state(data: Dictionary, rules: GameRules, declared: int = SCH
 			return "The save file contains an invalid room layout: %s" % res.message
 	state.restore_counters(balance.value, spent.value, refunded.value, next_id.value,
 			income.value, expenses.value, clock_s.value)
-	if declared >= SCHEMA_VERSION:
+	if declared >= ZONING_VERSION:
 		state.zoning_used = true # format 12 is kept for good (B3.3)
 	if declared < ROOM_CROSSING_VERSION and state.has_room_crossing():
 		return "The save file contains an invalid room layout: a lift shaft passes through a room, which this save format cannot hold."
@@ -665,4 +687,11 @@ static func _fail(out: DecodeResult, message: String) -> DecodeResult:
 ## on zoned shafts, which an older file may not hold (_build_state refuses it by the file's own
 ## version); the checksum is verified as stored when the state is rebuilt.
 static func _migrate_11_to_12(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
+## Schema 12 -> 13 (M1): nothing stored changes. Format 13 only adds the founder's day
+## ("outings", "founder_day"), which an older file may not hold (decode refuses it by the file's
+## own version); his day starts afresh on loading one.
+static func _migrate_12_to_13(doc: Dictionary, _rules: GameRules) -> Variant:
 	return doc.duplicate(true)

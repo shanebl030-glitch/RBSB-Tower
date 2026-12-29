@@ -49,7 +49,68 @@ static func activity(p: Person) -> String:
 			return "At work"
 		Person.Kind.RESIDENT:
 			return "At home"
+	if p.kind == Person.Kind.FOUNDER:
+		return "In the building"
 	return "In the café"
+
+
+## M1: the founder's task, where he is going (or is) and why, in plain words.
+static func founder_lines(sim: TowerSim, state: TowerState, p: Person) -> Array[String]:
+	var out: Array[String] = []
+	var o: Outing = sim.outings.get(p.id)
+	if o == null:
+		out.append("Task: deciding what to do next")
+		out.append("At: %s" % place(state, p))
+		return out
+	var there := p.state == Person.State.IN_ROOM and p.room_id == o.room_id
+	out.append("Task: %s" % task_name(o))
+	out.append("%s %s" % ["At:" if there else "Heading for:", place(state, p)])
+	out.append("Why: %s" % reason_text(sim, state, o))
+	if there and o.until > sim.now():
+		out.append("Until about %02d:%02d" % [(o.until % SimClock.SECONDS_PER_DAY) / 3600, (o.until % 3600) / 60])
+	return out
+
+
+static func task_name(o: Outing) -> String:
+	match o.task:
+		Outing.Task.OFFICE:
+			return "Office work"
+		Outing.Task.ROUND:
+			return "Inspection round"
+		Outing.Task.INVESTIGATE:
+			return "Looking into a problem"
+	return "Café break"
+
+
+static func _shaft_name(state: TowerState, shaft_id: int) -> String:
+	var r := state.get_room(shaft_id)
+	return "the lift at bays %d–%d" % [r.bay, r.end_bay() - 1] if r != null else "a lift that has since gone"
+
+
+static func reason_text(sim: TowerSim, state: TowerState, o: Outing) -> String:
+	var d := o.detail
+	match o.reason:
+		Outing.Reason.DESK:
+			return "Working at his desk."
+		Outing.Reason.LOBBY_DESK:
+			return "No office yet: working from the lobby."
+		Outing.Reason.FINAL_STINT:
+			return "Finishing the day at his desk before he goes home."
+		Outing.Reason.ROUND:
+			return "Checking on the tower's rooms."
+		Outing.Reason.NEW_ROOM:
+			return "Seeing the room built today."
+		Outing.Reason.QUEUE:
+			return "%d people were waiting for %s (%s)." % [d[2], _shaft_name(state, d[0]), floor_title(d[1])]
+		Outing.Reason.VACANT:
+			return "This unit is empty: seeing why it hasn't been let."
+		Outing.Reason.CUT_OFF:
+			return "Its tenants can't reach it from a lobby."
+		Outing.Reason.CROWDED_CAFE:
+			return "The café's %d seats were all taken." % RoomSpots.CAFE_SEATS
+		Outing.Reason.LUNCH:
+			return "Lunch break."
+	return "Afternoon break."
 
 
 ## The inspector's details (the name is the panel's title).
@@ -58,7 +119,7 @@ static func describe(sim: TowerSim, state: TowerState, p: Person) -> String:
 	match p.kind:
 		Person.Kind.FOUNDER:
 			lines.append("Founder of the tower. His name is permanent.")
-			lines.append("Today: %s" % place(state, p))
+			lines.append_array(founder_lines(sim, state, p))
 		Person.Kind.WORKER:
 			lines.append("Office worker")
 			lines.append("Works in: %s" % place(state, p))
@@ -68,7 +129,8 @@ static func describe(sim: TowerSim, state: TowerState, p: Person) -> String:
 		_:
 			lines.append("Visitor (leaves after the visit, so cannot be named)")
 			lines.append("Visiting: %s" % place(state, p))
-	lines.append("Now: %s" % activity(p))
+	if not (p.kind == Person.Kind.FOUNDER and p.state == Person.State.IN_ROOM):
+		lines.append("Now: %s" % activity(p)) # (M1: in a room, his task lines say it all)
 	if sim.can_rename(p):
 		lines.append("Name: up to %d letters, digits, spaces and ' . & -" % TowerSim.MAX_NAME_LENGTH)
 	return "\n".join(lines)

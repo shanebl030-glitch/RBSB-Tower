@@ -9,6 +9,9 @@ extends RefCounted
 signal day_closed(report: Dictionary)
 ## The tenants of a unit left because it could not be reached for a whole day.
 signal tenants_left(room_id: int)
+## M1: the founder chose his next task (Outing.Task), its room, why (Outing.Reason) and up to three
+## numbers for the reason. Emitted as he sets off.
+signal founder_decided(task: int, room_id: int, reason: int, detail: Array)
 
 const WORKER_ARRIVE_FROM := 7 * 3600 + 1800 # 07:30, spread over 90 minutes
 const WORKER_LEAVE_FROM := 17 * 3600 # 17:00, spread over 90 minutes
@@ -37,15 +40,17 @@ const STAFF_START_FROM := 6 * 3600
 const STAFF_START_UNTIL := 16 * 3600
 ## A let unit that nobody can reach for this long loses its tenants at the next midnight.
 const MOVE_OUT_AFTER := SimClock.SECONDS_PER_DAY
-## F1: the founder's permanent name, and his day: in at 09:00-09:30, out at 17:00-17:30. He spends
-## it in one café that can be reached from a lobby (a different one each day when there are
-## several). He is not population, does no café business and is never counted as a visit.
+## F1: the founder's permanent name, and his day: in at 09:00-09:30, out at 17:00-17:30. M1: he
+## spends it as the tower's manager (FounderDay): desk work, rounds, investigations and at most two
+## café breaks. He is not population, does no café business and is never counted as a visit.
 const FOUNDER_NAME := "Shano"
 const FOUNDER_ARRIVE_FROM := 9 * 3600
 const FOUNDER_LEAVE_FROM := 17 * 3600
 const FOUNDER_SPREAD := 1800
-## Salt for the founder's daily hashes (his schedule and café choice).
+## Salt for the founder's daily hashes (his arrival and leaving times).
 const _FOUNDER_SALT := 0x5A0
+## M1: a lift landing queue this long is worth his investigating (FounderDay).
+const FOUNDER_QUEUE_ALERT := 10
 ## N1: names are local plain text: at most this many characters of letters (any alphabet), digits,
 ## spaces and ' - . &, with no leading, trailing or repeated spaces.
 const MAX_NAME_LENGTH := 24
@@ -92,6 +97,14 @@ var lift_switches: int = 0
 var lift_rechoice_seen: bool = false
 ## Counts accepted name changes (never saved): lets the game tell that a rename is unsaved.
 var identity_revision: int = 0
+## M1: current outings by person id (only the founder has one in M1; saved from format 13).
+var outings: Dictionary[int, Outing] = {}
+## M1: the founder's manager day: his desk, today's breaks, his memory of rooms and cooldowns.
+var founder_day: FounderDay
+## M1: his desk (an office, or a lobby when there is none; 0 = not chosen yet).
+var founder_desk: int:
+	get:
+		return founder_day.desk
 
 ## Occupancy by unit (room id), for every room type with occupants.
 var tenancy: Dictionary[int, Tenancy] = {}
@@ -124,6 +137,7 @@ var _members: Dictionary[int, Array] = {}
 func _init(p_state: TowerState, restoring: bool = false) -> void:
 	state = p_state
 	rules = state.rules
+	founder_day = FounderDay.new(self)
 	if restoring:
 		_layout_seen = state.layout_revision
 		network = TransportNetwork.new(state)
@@ -333,6 +347,7 @@ func _finish_trip(p: Person) -> void:
 	if p.leaving:
 		p.state = Person.State.AWAY
 		if p.kind == Person.Kind.VISITOR or p.kind == Person.Kind.FOUNDER:
+			outings.erase(p.id)
 			people.erase(p.id) # gone home: visitors for good, the founder until tomorrow
 			return
 		_schedule(p, _next_arrival(p))
@@ -340,6 +355,9 @@ func _finish_trip(p: Person) -> void:
 		p.state = Person.State.IN_ROOM
 		_take_spot(p)
 		p.room_since = now()
+		if p.kind == Person.Kind.FOUNDER:
+			founder_day.arrived(p) # M1: his dwell, then his next decision
+			return
 		_schedule(p, _next_leave(p))
 
 
@@ -350,13 +368,22 @@ func _at_goal(p: Person) -> bool:
 	var here := Vector2i(p.floor, p.x)
 	if p.leaving:
 		return network.lobby_points.has(here)
-	return state.get_room(p.room_id) != null and _room_point(p.room_id) == here
+	return state.get_room(p.room_id) != null and stand_point(p) == here
 
 ## Where people arrive in a room: its centre, or (U4) the nearest uncovered stretch when a lift
 ## shaft covers the centre (TowerState.arrival_point, shared with the drawing).
 func _room_point(room_id: int) -> Vector2i:
 	var r := state.get_room(room_id)
 	return Vector2i(r.floor_index, state.arrival_point(r))
+
+
+## Where a person stands in their room: the room's arrival point, or (M1) the point the founder's
+## outing names inside it (a lift landing he is looking at).
+func stand_point(p: Person) -> Vector2i:
+	var o: Outing = outings.get(p.id)
+	if o != null and o.room_id == p.room_id and o.goal_x >= 0:
+		return Vector2i(state.get_room(p.room_id).floor_index, o.goal_x)
+	return _room_point(p.room_id)
 
 
 ## B3.2: a route from `sources` to `targets` as it looks now: with the live wait estimate for every
@@ -420,7 +447,7 @@ func _trip_targets(p: Person) -> Array[Vector2i]:
 	if p.leaving:
 		targets.assign(network.lobby_points)
 	elif state.get_room(p.room_id) != null:
-		targets.append(_room_point(p.room_id))
+		targets.append(stand_point(p))
 	return targets
 
 
@@ -466,19 +493,25 @@ func _replan(p: Person) -> void:
 	p.boarded_at = -1 # a ride cut short is not a completed ride
 	var room := state.get_room(p.room_id)
 	if room == null:
+		if p.kind == Person.Kind.FOUNDER and not p.leaving:
+			_founder_redirect(p)
+			return
 		_remove_person(p)
 		return
 	var targets: Array[Vector2i] = []
 	if p.leaving:
 		targets.assign(network.lobby_points)
 	else:
-		targets.append(_room_point(p.room_id))
+		targets.append(stand_point(p))
 	var here: Array[Vector2i] = [Vector2i(p.floor, p.x)]
 	p.lift_rechosen = false
 	var route := plan_route(here, targets) if network.is_walkable(p.floor, p.x) else null
 	if route == null:
 		# Stranded (their floor was cut off): they leave the building the way the game allows
 		# and try again later. Counted as unreachable so the player can see the problem.
+		if p.kind == Person.Kind.FOUNDER and not p.leaving:
+			_founder_redirect(p) # M1: somewhere else from here, or home if stranded
+			return
 		unreachable_rooms[p.room_id] = true
 		p.legs = []
 		p.leg_index = 0
@@ -529,7 +562,7 @@ func _next_leave(p: Person) -> int:
 			var at := _time_in_day(day(), WORKER_LEAVE_FROM, WORK_SPREAD, 2, p.id)
 			return at if at > t else t + 60
 		Person.Kind.FOUNDER:
-			var at := day_start(day()) + FOUNDER_LEAVE_FROM + hash3(_FOUNDER_SALT, day(), 2) % FOUNDER_SPREAD
+			var at := founder_day.leave_time(day())
 			return at if at > t else t + 60
 		Person.Kind.RESIDENT:
 			for d in [day(), day() + 1, day() + 2]:
@@ -564,6 +597,8 @@ func _wake_people(t: int) -> void:
 		p.next_tick = -1
 		if p.state == Person.State.AWAY:
 			_depart(p, false)
+		elif p.state == Person.State.IN_ROOM and p.kind == Person.Kind.FOUNDER:
+			founder_day.wake(p)
 		elif p.state == Person.State.IN_ROOM:
 			_depart(p, true)
 
@@ -699,44 +734,92 @@ func founder_arrival_time(d: int) -> int:
 	return day_start(d) + FOUNDER_ARRIVE_FROM + hash3(_FOUNDER_SALT, d, 1) % FOUNDER_SPREAD
 
 
-## The cafés he could spend the day in: those that take guests and can be reached from a lobby.
-func founder_cafes() -> Array[int]:
-	var out: Array[int] = []
-	for r: RoomInstance in state.rooms():
-		if RoomSpots.shares_spots(rules.get_type(r.type_id)) and _reachable(r.id):
-			out.append(r.id)
-	out.sort()
-	return out
+## M1: his current outing while he is in the building (his task, its room and why), else null.
+func founder_outing() -> Outing:
+	return outings.get(founder_id) if founder() != null else null
 
 
 ## Why the founder is not in the building ("" while he is).
 func founder_absence_reason() -> String:
 	if founder() != null:
 		return ""
-	if founder_cafes().is_empty():
-		return "%s spends his day in a café, and no café can be reached from a lobby." % FOUNDER_NAME
+	if not founder_day.can_enter():
+		return "%s can't come in: the tower has no lobby to enter by." % FOUNDER_NAME
 	var at := founder_arrival_time(day())
 	if now() < at:
 		return "%s has not arrived yet today. He comes in at about 09:00." % FOUNDER_NAME
-	return "%s is not in the building. He spends 09:00 to 17:00 in a café and will be back tomorrow." % FOUNDER_NAME
+	return "%s has gone home for the day. He will be back at about 09:00 tomorrow." % FOUNDER_NAME
 
 
-## At his arrival time he sets off from the street for one reachable café, under his own id
-## (issued the first time). Never while he is already in the building.
+## At his arrival time he sets off from the street for his desk, under his own id (issued the
+## first time). Never while he is already in the building.
 func _founder_arrives(t: int) -> void:
 	if not founder_visits or t != founder_arrival_time(day()) or founder() != null:
 		return
-	var cafes := founder_cafes()
-	if cafes.is_empty():
+	if not founder_day.can_enter() or founder_day.pick_desk() == 0:
 		return
-	if founder_id == 0:
-		founder_id = next_person_id
-		next_person_id += 1
-	var p := Person.new(founder_id, Person.Kind.FOUNDER, cafes[hash3(_FOUNDER_SALT, day(), 3) % cafes.size()])
+	var new_id := founder_id == 0
+	var pid := next_person_id if new_id else founder_id
+	var p := Person.new(pid, Person.Kind.FOUNDER, founder_day.pick_desk())
 	people[p.id] = p
-	_depart(p, false)
-	if p.state == Person.State.AWAY:
+	if new_id:
+		founder_id = pid
+		next_person_id += 1
+	if not founder_day.arrive(p):
 		people.erase(p.id) # could not get in after all; he tries again tomorrow
+		outings.erase(p.id)
+
+
+## M1: sets the founder off along `route` to `room_id` (FounderDay has recorded the outing).
+func _founder_set_off(p: Person, room_id: int, route: TransportNetwork.Route) -> void:
+	if p.state == Person.State.IN_ROOM:
+		_free_spot(p)
+	_active.erase(p.id)
+	p.next_tick = -1
+	p.room_id = room_id
+	p.leaving = false
+	p.lift_rechosen = false
+	p.legs = route.legs.duplicate()
+	p.leg_index = 0
+	p.floor = route.start.x
+	p.x = route.start.y
+	p.trip_since = now()
+	_start_leg(p)
+
+
+## M1: the founder sets off home from where he is; with no way out he is taken out of the building
+## (stranded, the way visitors are) and comes back tomorrow.
+func _founder_leave(p: Person) -> void:
+	outings.erase(p.id)
+	var route := plan_route([Vector2i(p.floor, p.x)] as Array[Vector2i], network.lobby_points) \
+			if network.is_walkable(p.floor, p.x) else null
+	if route == null:
+		_remove_person(p)
+		return
+	if p.state == Person.State.IN_ROOM:
+		_free_spot(p)
+	_active.erase(p.id)
+	p.next_tick = -1
+	p.leaving = true
+	p.lift_rechosen = false
+	p.legs = route.legs.duplicate()
+	p.leg_index = 0
+	p.trip_since = now()
+	_start_leg(p)
+
+
+## M1: his trip can't go on (its room went, or can't be reached from here): he decides again from
+## where he stands.
+func _founder_redirect(p: Person) -> void:
+	_active.erase(p.id)
+	for car: LiftCar in cars.values():
+		car.remove_person(p.id)
+	p.legs = []
+	p.leg_index = 0
+	p.trip_since = -1
+	if p.state != Person.State.IN_ROOM:
+		p.state = Person.State.WALKING
+	founder_day.redirect(p)
 
 
 # --- keeping up with the tower ----------------------------------------------------------------
@@ -781,9 +864,13 @@ func sync() -> void:
 	# shaft is built over (or removed from) its centre. Drawing only: nobody re-plans.
 	for p: Person in people.values():
 		if p.state == Person.State.IN_ROOM and state.get_room(p.room_id) != null:
-			var pt := _room_point(p.room_id)
+			var o: Outing = outings.get(p.id)
+			if o != null and o.goal_x >= 0 and not network.is_walkable(state.get_room(p.room_id).floor_index, o.goal_x):
+				o.goal_x = -1 # the landing he stood at went: he stands in the room itself
+			var pt := stand_point(p)
 			p.floor = pt.x
 			p.x = pt.y
+	founder_day.forget_missing()
 	var moving: Array[int] = []
 	for p: Person in people.values():
 		if p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS]:
@@ -959,7 +1046,10 @@ func _sync_population() -> void:
 		if p == null:
 			continue
 		if state.get_room(p.room_id) == null:
-			_remove_person(p)
+			if p.kind == Person.Kind.FOUNDER and p.state == Person.State.IN_ROOM:
+				_founder_redirect_from_removed(p)
+			elif p.kind != Person.Kind.FOUNDER:
+				_remove_person(p) # (the founder on the way re-plans with everyone moving)
 		elif p.is_tenant():
 			counts[p.room_id] = counts.get(p.room_id, 0) + 1
 	var ids: Array[int] = []
@@ -970,6 +1060,18 @@ func _sync_population() -> void:
 		if r != null and tenancy[rid].let:
 			_add_occupants(r, rules.get_type(r.type_id).occupants - counts.get(rid, 0), false)
 	unreachable_rooms.clear()
+
+
+## M1: the room he stood in was demolished: he stands where he was, and decides again from there
+## once the tower is up to date (or, with no floor left under him, leaves for the day).
+func _founder_redirect_from_removed(p: Person) -> void:
+	_free_spot(p)
+	p.next_tick = -1
+	p.state = Person.State.WALKING
+	p.legs = [TransportNetwork.Leg.new(TransportNetwork.LegKind.WALK, p.floor, p.floor, p.x, -1)]
+	p.leg_index = 0
+	p.trip_since = now()
+	_active[p.id] = true
 
 
 # --- occupancy --------------------------------------------------------------------------------
@@ -1217,6 +1319,10 @@ func _verify_spots() -> PackedStringArray:
 		var r := state.get_room(p.room_id)
 		if r == null:
 			continue # reported elsewhere
+		if p.kind == Person.Kind.FOUNDER and p.spot == -1 and not RoomSpots.shares_spots(rules.get_type(r.type_id)):
+			if p.room_since > now():
+				out.append("Person %d came into their room in the future." % p.id)
+			continue # M1: outside cafés he holds no spot
 		if not RoomSpots.is_legal(rules.get_type(r.type_id), p.spot):
 			out.append("Person %d holds an invalid spot %d." % [p.id, p.spot])
 			continue
@@ -1236,9 +1342,17 @@ func _verify_spots() -> PackedStringArray:
 		out.append("The spot record lists %d spots for %d people in rooms." % [held_count, seen.size()])
 	return out
 
-## How many people are inside a room right now (everyone IN_ROOM there holds one spot).
+## How many people are inside a room right now: everyone IN_ROOM there holds one spot, except
+## (M1) the founder outside cafés, who stands at his point and is counted as well.
 func inside_count(room_id: int) -> int:
-	return (_spot_holders[room_id] as Dictionary).size() if _spot_holders.has(room_id) else 0
+	var n := (_spot_holders[room_id] as Dictionary).size() if _spot_holders.has(room_id) else 0
+	return n + (1 if founder_standing_in() == room_id else 0)
+
+
+## M1: the room the founder stands in without a spot (an office, flat or lobby), else 0.
+func founder_standing_in() -> int:
+	var f := founder()
+	return f.room_id if f != null and f.state == Person.State.IN_ROOM and f.spot < 0 else 0
 
 
 ## Rooms with anyone inside: room id -> {spot: person id}. Read-only for drawing.
@@ -1268,6 +1382,9 @@ func _holders(room_id: int) -> Dictionary:
 
 ## On coming in: their own spot, or (café guests) the lowest spot nobody present holds.
 func _take_spot(p: Person) -> void:
+	if p.kind == Person.Kind.FOUNDER and not RoomSpots.shares_spots(rules.get_type(state.get_room(p.room_id).type_id)):
+		p.spot = -1 # M1: outside cafés he stands at his point and holds no spot
+		return
 	var held := _holders(p.room_id)
 	if p.is_tenant():
 		p.spot = own_spot(p)
@@ -1280,6 +1397,9 @@ func _take_spot(p: Person) -> void:
 
 
 func _free_spot(p: Person) -> void:
+	if p.spot < 0:
+		p.room_since = -1
+		return
 	var held := _holders(p.room_id)
 	if held.get(p.spot, -1) == p.id:
 		held.erase(p.spot)
@@ -1341,8 +1461,22 @@ func snapshot() -> Dictionary:
 		if p.lift_rechosen:
 			rechosen.append(p.id)
 	rechosen.sort()
+	# M1: SaveCodec leaves "outings" and "founder_day" out of files older than format 13 (written
+	# only before his first task) and SimRestore starts his day afresh when reading one.
+	var os: Array = []
+	var oids: Array[int] = []
+	oids.assign(outings.keys())
+	oids.sort()
+	for oid: int in oids:
+		os.append(outings[oid].to_array())
 	return {"next_person_id": next_person_id, "people": ps, "cars": cs, "tenancy": ts, "book": book.to_dict(),
-		"founder_id": founder_id, "names": ns, "lift_rechosen": rechosen}
+		"founder_id": founder_id, "names": ns, "lift_rechosen": rechosen, "outings": os,
+		"founder_day": founder_day.to_dict()}
+
+
+## M1: true once the founder has had a task: the tower is saved as format 13 from then on.
+func has_founder_day() -> bool:
+	return founder_day.used
 
 
 ## B3.2: true once this tower needs format 11: someone has switched lifts at a landing (now, or

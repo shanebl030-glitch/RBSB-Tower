@@ -33,7 +33,7 @@ no new animation, likeness work or publication.
 | A dedicated manager's office room | **no** | M3 (new room type; its look needs Shano's approval) |
 
 ## 3. Stages
-### M1: a manager's day on today's systems (proposed next, after PKG2)
+### M1: a manager's day on today's systems (approved 8169883813; built, at its review gate)
 **A deterministic task scheduler for the founder only.** Each task is a destination, a dwell time
 and a reason shown in plain language.
 
@@ -154,6 +154,46 @@ Choices the approved scope left open, fixed here before the tests were written.
   cafés, going home when his café is demolished, absent without a café, "a founder in a lobby is
   forged") change by this approval. Each is replaced by its M1 counterpart in the same file, and
   identity, no-duplicate, economy-neutral and travel-not-counted tests are kept as they are.
+
+#### M1 as built: differences from the decisions above (for the M1 gate)
+Found while making the tests pass; each is small and reversible.
+
+- **Rounds visit offices and flats only.** Cafés are covered by his breaks and the crowded-café
+  signal. Including them in rounds pushed his café time towards the 20% limit.
+- **Rounds spread over the floors.** Among rooms visited equally long ago, the floor he has been
+  to least today comes first (then the day's hash). With hash ties alone, an ordinary day's three
+  or four rounds could land on two floors.
+- **No cut-off signal.** A unit is cut off exactly when no route from a lobby reaches it, so he
+  could never get there either. The room inspector already reports it. The reason code stays
+  reserved in the save format.
+- **Vacant units** count only when a move-in is planned (the game plans one only for a unit that
+  can be reached).
+- **Order of urgency at each desk decision:** lift queue, lunch break (in its window), a vacant
+  unit (one built before today), a crowded café, a room built today (the "new construction"
+  signal), an afternoon break, then rounds. At most 4 of these are route-checked.
+- **One investigation of a kind per 2 hours** (vacant, crowded café), on top of the
+  per-target cooldowns, so a tower with many vacant units doesn't turn his day into a vacancy
+  tour.
+- **Standing in a room that is demolished** leaves him no floor to stand on: he is stranded, goes
+  home for the day and returns the next morning. That is the recorded disruption rule. When his
+  desk is demolished while he is elsewhere, he takes another office as his desk at his next
+  decision. Acceptance test 5 is split into these two cases.
+- **"Inside now"** (the room inspector and the zoomed-out room badges) counts him when he stands
+  in an office, flat or lobby without a spot. He is inside, even though he takes nobody's place.
+- **The decision signal** also carries the reason's numbers:
+  `founder_decided(task, room, reason, detail)`.
+- **Inspector:** "Task", "At" or "Heading for", "Why" and "Until about hh:mm". While he travels,
+  the existing "Now: Walking / In a lift" line remains.
+- **Existing tests changed by this slice** (each is listed in the M1 report with its reason):
+  - format assertions that meant "the zoning format" now name `SaveCodec.ZONING_VERSION` (12),
+    and "the newest format" is 13;
+  - tests that keep him away with the never-saved `founder_visits` hook set it on the loaded copy
+    too;
+  - tests whose towers had no café now see him come in, so they count staff (not everyone)
+    or name the founder's exclusion where the game already excludes him;
+  - the founder-sprite test counts his walking frames, not lift rides (riders are drawn by the
+    car painter for everyone);
+  - room spot checks follow the "no spot outside cafés" rule.
 
 ### M2: interactions
 - Short conversations with workers at their desks or residents at home: he stands near them, and

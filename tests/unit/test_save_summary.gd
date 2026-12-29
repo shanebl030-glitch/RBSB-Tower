@@ -45,7 +45,7 @@ func test_a_valid_save_is_described_with_what_load_shows() -> void:
 	check(line.contains(Money.format(state.balance)), "balance: %s" % line)
 	check(line.contains("%d rooms" % state.room_count()), "rooms: %s" % line)
 	check(line.contains("%d people" % sim.people.size()), "people: %s" % line)
-	check(line.contains("format %d" % SaveCodec.version_for(state)), "file format: %s" % line)
+	check(line.contains("format %d" % SaveCodec.version_for(state, sim)), "file format: %s" % line)
 	check(line.contains("saved "), "when it was saved: %s" % line)
 	check_eq(FileAccess.get_sha256(path), before, "reading never changes the file")
 
@@ -81,7 +81,7 @@ func test_check_save_gives_one_machine_line_from_the_real_loader() -> void:
 	var path := _write("slot_1.rbsbsave", SaveCodec.encode(state, 1766600000, t[1]))
 	var before := FileAccess.get_sha256(path)
 	var line := SaveSummary.check_line(path, rules)
-	check_eq(line, "RBSB-CHECK-SAVE ok format=%d day=%d time=%02d:%02d" % [SaveCodec.version_for(state), state.clock.day(),
+	check_eq(line, "RBSB-CHECK-SAVE ok format=%d day=%d time=%02d:%02d" % [SaveCodec.version_for(state, t[1]), state.clock.day(),
 			state.clock.hour(), state.clock.minute()], "an openable save")
 	check_eq(FileAccess.get_sha256(path), before, "never changes the file")
 	var bad := _write("slot_2.rbsbsave", SaveCodec.encode(state, 1766600000, t[1]).replace("\"balance\"", "\"balanse\""))

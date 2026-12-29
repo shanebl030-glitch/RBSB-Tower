@@ -23,6 +23,9 @@
 ##                                   at close, normal and far zoom; the movie mode films 10x, 1x and 3x
 ##   --qa-at=HH:MM                    zoom-compare: the time of day measured (default 08:00); with it
 ##                                   the mid and close views look at the flats
+##   --qa=m1-founder | m1-founder-movie   M1: Shano's manager day on the demo people tower (Classic
+##                                   figures): stills of each task with the inspector; the movie
+##                                   follows him at 10x (--write-movie; --qa-seconds, default 60)
 ##   --qa=shaft-numbers | shaft-numbers-movie   numbered lift shafts (docs/SHAFT-FLOOR-NUMBERS.md):
 ##                                   stills by day and night at close, normal and far zoom with the
 ##                                   basements; the movie mode films the moving car (run with
@@ -206,6 +209,10 @@ func _run() -> void:
 			await _shaft_numbers(true)
 		"fs1-founder":
 			await _fs1_founder()
+		"m1-founder":
+			await _m1_founder(false)
+		"m1-founder-movie":
+			await _m1_founder(true)
 		"b3-rush":
 			await _b3_rush()
 		"b32-rush":
@@ -1043,6 +1050,74 @@ func _fs1_founder() -> void:
 		await _shot("fs1-founder-PRIVATE")
 	_expect(layer.founder_sprites == null or sprite_frames > 0, "With his set installed he is drawn with it: %s" % [report])
 	_expect(layer.founder_sprites != null or classic_frames > 0, "Without it he is his Classic figure: %s" % [report])
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
+
+
+## M1 evidence (docs/FOUNDER-MANAGER-PROPOSAL.md): Shano's manager day on the demo people tower,
+## Classic figures. Stills: each time he settles into a new task (up to eight), he is selected
+## and framed, and the inspector shows his task, where he is and why; m1-founder.json lists every
+## decision of the day with those texts. Movie mode (--write-movie at 30 fps): the camera follows
+## him from 08:58 at 10x game speed for --qa-seconds of video (default 60: about five game hours).
+func _m1_founder(movie: bool) -> void:
+	await _people_setup()
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	game._apply_settings()
+	var decisions: Array = []
+	game.sim.founder_decided.connect(func(task: int, room_id: int, reason: int, detail: Array) -> void:
+		var r := game.state.get_room(room_id)
+		decisions.append({"tick": game.sim.now(), "task": Outing.Task.keys()[task], "reason": Outing.Reason.keys()[reason],
+			"room": room_id, "room_type": r.type_id if r != null else "", "floor": r.floor_index if r != null else 0, "detail": detail}))
+	game.run_ticks(maxi(game.sim.day_start(1) + 8 * 3600 + 58 * 60 - game.sim.now(), 0))
+	var follow := func() -> void:
+		var f := game.sim.founder()
+		if f != null:
+			game.camera.centre_on(Vector2(game.view.sim_layer.x_to_world(f.x), game.view.sim_layer.floor_surface_y(f.floor) - WorldGrid.FLOOR_H * 0.4))
+	var shots: Array = []
+	if movie:
+		_frame_world(29, 2.0, 1.6)
+		var per := seconds if seconds > 0.0 else 60.0
+		var f0 := Engine.get_frames_drawn()
+		var t0 := game.sim.now()
+		game.set_speed(SimClock.Speed.FASTEST)
+		while Engine.get_frames_drawn() < f0 + int(per * 30.0):
+			follow.call()
+			var f := game.sim.founder()
+			if f != null and game.selected_person_id != f.id:
+				game.select_person(f.id)
+			await _frames(1)
+		game.set_speed(SimClock.Speed.PAUSED)
+		shots.append({"what": "following Shano at 10x", "start_frame": f0, "end_frame": Engine.get_frames_drawn(), "start_tick": t0, "end_tick": game.sim.now()})
+	else:
+		var last_key := ""
+		while game.sim.now() < game.sim.day_start(1) + 17 * 3600 + 45 * 60 and shots.size() < 8:
+			game.run_ticks(30)
+			var f := game.sim.founder()
+			var o := game.sim.founder_outing()
+			if f == null or o == null or f.state != Person.State.IN_ROOM or game.sim.now() - f.room_since < 60:
+				continue
+			var key := "%d:%d:%d" % [o.task, o.room_id, o.until]
+			if key == last_key:
+				continue
+			last_key = key
+			game.select_person(f.id)
+			_frame_world(29, 2.0, 1.4)
+			follow.call()
+			await _frames(20)
+			var text := PersonStatus.describe(game.sim, game.state, f)
+			var name := "m1-founder-%d-%s" % [shots.size() + 1, String(Outing.Task.keys()[o.task]).to_lower()]
+			if out_dir != "":
+				await _shot(name)
+			shots.append({"file": name, "tick": game.sim.now(), "inspector": text})
+		var kinds := {}
+		for d: Dictionary in decisions:
+			kinds[d["task"]] = true
+		_expect(not decisions.is_empty() and decisions[0]["task"] == "OFFICE", "his first task is office work: %s" % [decisions.slice(0, 1)])
+		_expect(kinds.has("ROUND"), "he makes inspection rounds: %s" % [kinds.keys()])
+		_expect(shots.size() >= 4, "several settled tasks were filmed (%d)" % shots.size())
+		for s: Dictionary in shots:
+			_expect(String(s["inspector"]).contains("Task: ") and String(s["inspector"]).contains("Why: "), "the inspector says his task and why: %s" % s["inspector"])
+	_write_json("%s%s.json" % ["m1-founder-movie" if movie else "m1-founder", _suffix()],
+		{"decisions": decisions, "shots": shots, "people_style": game.settings.people_style})
 	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
 
 

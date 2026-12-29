@@ -62,8 +62,9 @@ func _run_to(sim: TowerSim, day_n: int, hh: int, mm: int = 0, each_minute: Calla
 ## Every decision he makes: [tick, task, room, reason, detail].
 func _record(sim: TowerSim) -> Array:
 	var log: Array = []
+	var ref: WeakRef = weakref(sim) # (a lambda holding the sim it is connected to would never be freed)
 	sim.founder_decided.connect(func(task: int, room_id: int, reason: int, detail: Array) -> void:
-		log.append([sim.now(), task, room_id, reason, detail.duplicate()]))
+		log.append([(ref.get_ref() as TowerSim).now(), task, room_id, reason, detail.duplicate()]))
 	return log
 
 
@@ -128,6 +129,23 @@ func test_an_ordinary_day_desk_first_rounds_bounded_breaks_and_home() -> void:
 	check(sim.founder_absence_reason() != "", "an absence reason is given")
 
 
+## The allowance is the day's, whatever the time: with both breaks (and all 45 minutes) already
+## used, he takes no break at lunch or in the afternoon, and still works his day.
+func test_once_the_days_breaks_are_used_he_takes_no_more() -> void:
+	var sim := _ordinary()
+	var log := _record(sim)
+	_run_to(sim, 1, 11, 55)
+	check(sim.founder() != null, "in the building before lunch")
+	check(log.filter(func(e: Array) -> bool: return e[1] == Outing.Task.BREAK).is_empty(), "no break yet")
+	sim.founder_day.breaks = FounderDay.MAX_BREAKS
+	sim.founder_day.break_secs = FounderDay.BREAK_TOTAL
+	var from := log.size()
+	_run_to(sim, 1, 18)
+	var after := log.slice(from)
+	check(after.size() >= 3, "he carried on with his day (%d decisions)" % after.size())
+	check(after.filter(func(e: Array) -> bool: return e[1] == Outing.Task.BREAK).is_empty(), "and took no further break")
+
+
 # --- 2. a real rush queue ----------------------------------------------------------------------
 
 func test_a_real_lift_queue_is_investigated_soon_and_named_in_the_inspector() -> void:
@@ -140,9 +158,10 @@ func test_a_real_lift_queue_is_investigated_soon_and_named_in_the_inspector() ->
 	var checked := [false]
 	var text := [""]
 	var verified := [true]
+	var ref: WeakRef = weakref(sim)
 	sim.founder_decided.connect(func(task: int, _room: int, reason: int, detail: Array) -> void:
 		if task == Outing.Task.INVESTIGATE and reason == Outing.Reason.QUEUE:
-			var car: LiftCar = sim.cars.get(detail[0])
+			var car: LiftCar = (ref.get_ref() as TowerSim).cars.get(detail[0])
 			var waiting: int = (car.waiting.get(detail[1], []) as Array).size() if car != null else 0
 			if waiting < TowerSim.FOUNDER_QUEUE_ALERT:
 				verified[0] = false)
@@ -175,7 +194,7 @@ func test_a_real_lift_queue_is_investigated_soon_and_named_in_the_inspector() ->
 
 # --- 3. new construction -----------------------------------------------------------------------
 
-func test_a_room_built_during_the_day_is_among_his_next_visits() -> void:
+func test_a_room_built_during_the_day_is_his_next_visit() -> void:
 	for x in [0, 6, 12, 18, 24, 30]:
 		_b("lobby", x, 0)
 	_b("lift", 18, 0, 4)
@@ -188,15 +207,17 @@ func test_a_room_built_during_the_day_is_among_his_next_visits() -> void:
 	var sim := TowerSim.new(state)
 	sim.stage_full_occupancy()
 	var log := _record(sim)
-	_run_to(sim, 1, 11)
-	check(sim.founder() != null, "in the building at 11:00")
+	_run_to(sim, 1, 14, 10) # after lunch, before any afternoon break: nothing else is due
+	check(sim.founder() != null, "in the building at 14:10")
 	var fresh := _b("office", 27, 3)
 	var from := log.size()
 	_run_to(sim, 1, 16)
 	var next := _non_office(log.slice(from))
-	check(next.size() >= 2, "he went on with his day (%d decisions)" % next.size())
-	var ids := next.slice(0, 2).map(func(e: Array) -> int: return e[2])
-	check(ids.has(fresh.id), "the new office is one of his next two visits (%s, new %d)" % [ids, fresh.id])
+	check(not next.is_empty(), "he went on with his day (%d decisions)" % next.size())
+	if next.is_empty():
+		return
+	check_eq(next[0][2], fresh.id, "the new office is his next visit")
+	check_eq(next[0][3], Outing.Reason.NEW_ROOM, "to see the room built today")
 
 
 # --- 4. fallbacks ------------------------------------------------------------------------------
@@ -273,15 +294,69 @@ func test_a_target_demolished_on_the_way_makes_him_replan_without_stranding() ->
 	check(after.size() <= 4, "without looping (%d decisions in the hour)" % after.size())
 
 
-func test_his_desk_demolished_moves_him_to_another_office() -> void:
-	var sim := _ordinary()
-	_run_to(sim, 1, 10, 30)
+func _until(sim: TowerSim, limit_s: int, cond: Callable) -> bool:
+	var t0 := sim.now()
+	while sim.now() < t0 + limit_s:
+		sim.tick()
+		if cond.call():
+			return true
+	return false
+
+
+func test_his_desk_demolished_while_he_is_elsewhere_moves_him_to_another_office() -> void:
+	for x in [0, 6, 12, 18, 24, 30]:
+		_b("lobby", x, 0)
+	_b("lift", 18, 0, 3)
+	_b("office", 10, 1) # his desk (the lowest id, beside the lift): nothing stands on it
+	_b("office", 27, 1)
+	_b("office", 27, 2)
+	_b("cafe", 21, 1)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	_run_to(sim, 1, 9, 45)
 	var old := sim.founder_desk
 	check(old > 0, "he has a desk")
-	check(state.demolish(old).is_ok(), "demolish his desk office")
-	_run_to(sim, 1, 13)
+	var away := _until(sim, 6 * 3600, func() -> bool:
+		var f := sim.founder()
+		return f != null and f.state == Person.State.IN_ROOM and f.room_id != old)
+	check(away, "he went to another room")
+	var gone := state.demolish(old)
+	check(gone.is_ok(), "demolish his desk office: %s" % gone.message)
+	_run_to(sim, 1, 16)
 	check(sim.founder() != null, "still in the building")
 	check(sim.founder_desk != old and _type(sim.founder_desk) == "office", "a new desk in another office (%d)" % sim.founder_desk)
+
+
+## The recorded M1 rule: with no floor left under him he is stranded, leaves for the day (like a
+## visitor) and comes back the next morning to whatever desk the tower then offers.
+func test_the_room_he_stands_in_demolished_sends_him_home_until_tomorrow() -> void:
+	for x in [0, 6, 12, 18, 24, 30]:
+		_b("lobby", x, 0)
+	_b("lift", 18, 0, 3)
+	_b("office", 10, 1)
+	_b("cafe", 21, 1)
+	var sim := TowerSim.new(state)
+	sim.stage_full_occupancy()
+	_run_to(sim, 1, 11, 50)
+	var cafe := [0]
+	var in_cafe := _until(sim, 3 * 3600, func() -> bool:
+		var f := sim.founder()
+		if f != null and f.state == Person.State.IN_ROOM and _type(f.room_id) == "cafe":
+			cafe[0] = f.room_id
+			return true
+		return false)
+	check(in_cafe, "on his lunch break in the café")
+	if not in_cafe:
+		return
+	var id := sim.founder_id
+	check(state.demolish(cafe[0]).is_ok(), "demolish the café he is in")
+	_run_to(sim, 1, 15)
+	check(sim.founder() == null, "stranded: gone home for the day")
+	check(sim.founder_absence_reason().contains("tomorrow"), "the reason says he is back tomorrow")
+	_run_to(sim, 2, 10)
+	var f := sim.founder()
+	check(f != null and f.id == id, "back the next morning, the same person")
+	check_eq(sim.founder_desk, state.get_room(sim.founder_desk).id if sim.founder_desk > 0 else -1, "at a desk that exists")
 
 
 # --- 6. save and reload ------------------------------------------------------------------------
@@ -439,7 +514,7 @@ func test_the_first_format_13_save_keeps_a_verified_pre_13_copy() -> void:
 	var copies := store.pre_upgrade_copies(1, SaveStore.PRE13_TAG)
 	check_eq(copies.size(), 1, "one pre-13 copy")
 	if copies.size() == 1:
-		check_eq(FileAccess.get_file_as_bytes(dir.path_join(copies[0])), first, "byte-identical to the older save")
+		check_eq(FileAccess.get_file_as_bytes(copies[0]), first, "byte-identical to the older save")
 	TestCase.remove_tree(dir)
 
 

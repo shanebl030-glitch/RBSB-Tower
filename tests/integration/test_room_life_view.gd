@@ -62,6 +62,9 @@ func _layout(alpha: float) -> Dictionary:
 ## Where a settled person is drawn: their spot (cafés), or the place of what they are doing now
 ## in a flat or office (RL1, RoomActivity).
 func _spot_world(p: Person) -> Vector2:
+	if p.kind == Person.Kind.FOUNDER and p.spot < 0:
+		# M1: outside cafés the founder holds no spot and stands at his point.
+		return Vector2(_layer().x_to_world(p.x), _layer().floor_surface_y(p.floor))
 	var r := game.state.get_room(p.room_id)
 	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width)
 	var seg := RoomActivity.for_person(game.sim, game.state, p)

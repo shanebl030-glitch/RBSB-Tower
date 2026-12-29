@@ -681,9 +681,11 @@ func _paint_queue_counts(rec: ArtMesh, view: Rect2, zoom: float) -> void:
 ## room with anyone in it (the P2 car badge rule), the
 ## same number as the inspector's "Inside now" (TowerSim.inside_count).
 func _paint_inside_badges(rec: ArtMesh, view: Rect2, zoom: float) -> void:
-	var holders := sim.spot_holders()
-	for rid: int in holders:
-		var n := (holders[rid] as Dictionary).size()
+	var rooms: Array = sim.spot_holders().keys()
+	if sim.founder_standing_in() > 0 and not rooms.has(sim.founder_standing_in()):
+		rooms.append(sim.founder_standing_in()) # M1: he is inside, though he holds no spot
+	for rid: int in rooms:
+		var n := sim.inside_count(rid)
 		var r := state.get_room(rid)
 		if r == null or n <= 0:
 			continue
@@ -710,6 +712,8 @@ const SIT_TICKS := 1.0
 ## up, walk to the next place (starting exactly at the activity's start) and settle there, so the
 ## picture is continuous at any speed and the same after reloading.
 func room_view(p: Person) -> Variant:
+	if p.state == Person.State.IN_ROOM and p.spot < 0 and p.kind == Person.Kind.FOUNDER:
+		return _founder_standing(p)
 	if p.state != Person.State.IN_ROOM or p.spot < 0:
 		return null
 	if room_view_probe.is_valid():
@@ -780,6 +784,18 @@ func room_view(p: Person) -> Variant:
 		lying = [place[5], place[6], place[7]]
 	var typing := act == RoomActivity.DESK and sit >= 1.0
 	return [foot, facing, moving, shade, sit, seat_h, lying, typing]
+
+
+## M1: the founder in an office, flat or lobby (no spot): standing at his point (where his trip
+## ended), facing into the room, in the same frame he walks in with.
+func _founder_standing(p: Person) -> Variant:
+	var room := state.get_room(p.room_id)
+	if room == null:
+		return null
+	var foot := Vector2(x_to_world(p.x), floor_surface_y(p.floor))
+	var centre := WorldGrid.room_rect(room.bay, room.floor_index, room.width).get_center().x
+	var facing := 1.0 if centre >= foot.x else -1.0
+	return [foot, facing, false, 1.0, 0.0, 0.0, null, false]
 
 
 ## Seconds to lie down once seated on the bed (and to sit up before getting up).
@@ -1002,6 +1018,11 @@ func _sorted_room_people(view: Rect2 = Rect2()) -> Array[int]:
 				continue
 		for pid: int in (holders[rid] as Dictionary).values():
 			ids.append(pid)
+	# M1: outside cafés the founder holds no spot; he is drawn standing where his task puts him.
+	var f := sim.founder()
+	if f != null and f.state == Person.State.IN_ROOM and f.spot < 0:
+		if not view.has_area() or view.has_point(Vector2(x_to_world(f.x), floor_surface_y(f.floor))):
+			ids.append(f.id)
 	ids.sort()
 	return ids
 

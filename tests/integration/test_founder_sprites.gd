@@ -59,7 +59,8 @@ func _clean() -> void:
 ## Steps the morning he arrives (08:55-09:45) in 15 s ticks, drawing a frame each time.
 ## Returns [frames with him drawn as his sprite, frames with him drawn Classic, frames where the
 ## founder sprite count was wrong, frames he was drawn on his way in (not seated), of those the
-## frames he was drawn Classic, of those the frames he was drawn with his own sprite].
+## frames he was drawn Classic, of those the frames he was drawn with his own sprite, frames he was
+## drawn riding in a lift car].
 func _watch_arrival() -> Array:
 	game.run_ticks(8 * 3600 + 55 * 60 - game.state.clock.seconds)
 	var as_sprite := 0
@@ -68,6 +69,7 @@ func _watch_arrival() -> Array:
 	var travelling := 0
 	var travelling_classic := 0
 	var travelling_sprite := 0
+	var riding := 0
 	var layer := game.view.sim_layer
 	while game.state.clock.seconds < 9 * 3600 + 45 * 60:
 		game.run_ticks(15)
@@ -78,11 +80,15 @@ func _watch_arrival() -> Array:
 			wrong.append("t=%d: %d founder sprites, founder drawn: %s" % [game.state.clock.seconds, layer.drawn_founder_sprites, shown])
 		as_sprite += layer.drawn_founder_sprites
 		as_classic += layer.drawn_founder_classic
-		if shown and f.state != Person.State.IN_ROOM:
+		# M1: he may ride a lift to his desk. Riders are drawn by the car painter (in their slots,
+		# for everyone, never as sprites), so only walking and climbing frames are his own figure's.
+		if shown and f.state == Person.State.RIDING:
+			riding += 1
+		elif shown and f.state != Person.State.IN_ROOM:
 			travelling += 1
 			travelling_classic += layer.drawn_founder_classic
 			travelling_sprite += layer.drawn_founder_sprites
-	return [as_sprite, as_classic, wrong, travelling, travelling_classic, travelling_sprite]
+	return [as_sprite, as_classic, wrong, travelling, travelling_classic, travelling_sprite, riding]
 
 
 func test_makehuman_style_draws_shano_with_his_own_sprites_and_nobody_else() -> void:

@@ -52,6 +52,9 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	var founder_problem := _check_founder(sim)
 	if founder_problem != "":
 		return founder_problem
+	var day_problem := _founder_day(sim, d, now)
+	if day_problem != "":
+		return day_problem
 	var names_problem := _names(sim, d.get("names", null))
 	if names_problem != "":
 		return names_problem
@@ -148,6 +151,151 @@ static func _names(sim: TowerSim, raw: Variant) -> String:
 		if n.is_empty() or TowerSim.normalise_name(n) != n or TowerSim.name_problem(n) != "":
 			return "The simulation has an invalid name for person %d." % id.value
 		sim.names[id.value] = n
+	return ""
+
+
+## M1: the founder's outing and his day ("outings", "founder_day"; absent in files older than
+## format 13, when his day starts afresh: decided again a minute after loading). Exactly one
+## outing, his, while he is in the building and none otherwise; it names his room, a legal goal
+## and reason; he stands where it says, holding a café guest spot in a café and none elsewhere.
+static func _founder_day(sim: TowerSim, d: Dictionary, now: int) -> String:
+	var f := sim.founder()
+	var has_outings := d.has("outings")
+	if has_outings != d.has("founder_day"):
+		return "The simulation has an incomplete record of the founder's day."
+	if has_outings:
+		var raw: Variant = d["outings"]
+		if typeof(raw) != TYPE_ARRAY or (raw as Array).size() > 1:
+			return "The simulation has an invalid list of outings."
+		for e: Variant in raw:
+			var made: Variant = _outing(sim, e, now)
+			if made is String:
+				return made
+			var o: Outing = made
+			sim.outings[o.person_id] = o
+		if (f != null) != sim.outings.has(sim.founder_id):
+			return "The founder's outing does not match whether he is in the building."
+		var day_error := _founder_day_record(sim, d["founder_day"], now)
+		if day_error != "":
+			return day_error
+	if f == null:
+		return ""
+	var o: Outing = sim.outings.get(f.id)
+	var t := sim.rules.get_type(sim.state.get_room(f.room_id).type_id)
+	if o != null and o.room_id != f.room_id:
+		return "The founder is in a room his task doesn't name."
+	if f.state == Person.State.IN_ROOM:
+		if Vector2i(f.floor, f.x) != sim.stand_point(f):
+			return "The founder is in a room but not standing where his task says."
+		var cafe := RoomSpots.shares_spots(t)
+		if (cafe and not RoomSpots.is_legal(t, f.spot)) or (not cafe and f.spot != -1):
+			return "The founder holds an invalid spot."
+		if f.room_since > now:
+			return "The founder came into his room in the future."
+		if o == null:
+			f.next_tick = now + 60 # an older file: he decides afresh a minute after loading
+		elif o.until < 0:
+			return "The founder is in his task's room but his task has not started."
+	elif o != null and o.until >= 0:
+		return "The founder is on his way, but his task has already started."
+	return ""
+
+
+## [person id, task, room id, goal x, dwell end, reason, dwell, [detail]].
+static func _outing(sim: TowerSim, raw: Variant, now: int) -> Variant:
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() != 8:
+		return "The simulation has an invalid outing."
+	var a: Array = raw
+	var pid := _int_at(a, 0, 1, MAX_PERSON_ID)
+	var task := _int_at(a, 1, 0, Outing.Task.size() - 1)
+	var room := _int_at(a, 2, 1, MAX_PERSON_ID)
+	var gx := _int_at(a, 3, -1, sim.rules.plot_width * TransportNetwork.X_UNITS_PER_BAY)
+	var until := _int_at(a, 4, -1, now + SimClock.SECONDS_PER_DAY)
+	var reason := _int_at(a, 5, 0, Outing.Reason.size() - 1)
+	var dwell := _int_at(a, 6, 0, 4 * 3600)
+	if not (pid.ok and task.ok and room.ok and gx.ok and until.ok and reason.ok and dwell.ok):
+		return "The simulation has an outing with invalid fields."
+	if pid.value != sim.founder_id or sim.founder() == null:
+		return "The simulation has an outing for someone other than the founder."
+	var r := sim.state.get_room(room.value)
+	if r == null or not FounderDay.is_founder_room(sim.rules.get_type(r.type_id)):
+		return "The founder's outing names a room that doesn't exist or he never visits."
+	if gx.value >= 0 and not sim.network.is_walkable(r.floor_index, gx.value):
+		return "The founder's outing names a place he cannot stand."
+	if until.value >= 0 and until.value < now - SimClock.SECONDS_PER_DAY:
+		return "The founder's outing has an invalid end."
+	if typeof(a[7]) != TYPE_ARRAY or (a[7] as Array).size() > Outing.MAX_DETAIL:
+		return "The founder's outing has invalid details."
+	var detail: Array[int] = []
+	for i in (a[7] as Array).size():
+		var v := _int_at(a[7], i, -MAX_PERSON_ID, MAX_PERSON_ID)
+		if not v.ok:
+			return "The founder's outing has invalid details."
+		detail.append(v.value)
+	var o := Outing.new(pid.value, task.value as Outing.Task, room.value, reason.value as Outing.Reason, dwell.value, detail, gx.value)
+	o.until = until.value
+	return o
+
+
+static func _founder_day_record(sim: TowerSim, raw: Variant, now: int) -> String:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return "The simulation has no record of the founder's day."
+	var d: Dictionary = raw
+	var fd := sim.founder_day
+	var desk := JsonInt.to_int(d.get("desk", null))
+	var day := JsonInt.to_int(d.get("day", null))
+	var breaks := JsonInt.to_int(d.get("breaks", null))
+	var secs := JsonInt.to_int(d.get("break_secs", null))
+	var last := JsonInt.to_int(d.get("last", null))
+	var seen := JsonInt.to_int(d.get("seen", null))
+	if not (desk.ok and day.ok and breaks.ok and secs.ok and last.ok and seen.ok):
+		return "The record of the founder's day has invalid fields."
+	if desk.value != 0:
+		var dr := sim.state.get_room(desk.value)
+		var dt := sim.rules.get_type(dr.type_id) if dr != null else null
+		if not (FounderDay.is_office(dt) or FounderDay.is_lobby(dt)):
+			return "The founder's desk is not an office or a lobby."
+	if day.value < -1 or day.value > sim.state.clock.day() or breaks.value < 0 or breaks.value > FounderDay.MAX_BREAKS \
+			or secs.value < 0 or secs.value > FounderDay.BREAK_TOTAL or last.value < 0 or last.value > MAX_PERSON_ID \
+			or seen.value < 0 or seen.value > MAX_PERSON_ID:
+		return "The record of the founder's day is out of range."
+	fd.desk = desk.value
+	fd.day = day.value
+	fd.breaks = breaks.value
+	fd.break_secs = secs.value
+	fd.last = last.value
+	fd.seen = seen.value
+	var visits: Variant = d.get("visits", null)
+	if typeof(visits) != TYPE_ARRAY or (visits as Array).size() > FounderDay.MAX_VISITS:
+		return "The founder's remembered visits are invalid."
+	var prev := 0
+	for e: Variant in visits:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 2:
+			return "The founder's remembered visits are invalid."
+		var rid := _int_at(e, 0, prev + 1, MAX_PERSON_ID)
+		var at := _int_at(e, 1, 0, now)
+		if not (rid.ok and at.ok) or sim.state.get_room(rid.value) == null:
+			return "The founder's remembered visits are invalid."
+		prev = rid.value
+		fd.visits[rid.value] = at.value
+	var cools: Variant = d.get("cooldowns", null)
+	if typeof(cools) != TYPE_ARRAY or (cools as Array).size() > FounderDay.MAX_COOLDOWNS:
+		return "The founder's cooldowns are invalid."
+	var last_key := Vector3i(-1, -2, -2)
+	for e: Variant in cools:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 4:
+			return "The founder's cooldowns are invalid."
+		var k := _int_at(e, 0, 0, FounderDay.Cool.size() - 1)
+		var ka := _int_at(e, 1, -1, MAX_PERSON_ID)
+		var kb := _int_at(e, 2, -1, MAX_PERSON_ID)
+		var until := _int_at(e, 3, now + 1, now + 2 * SimClock.SECONDS_PER_DAY)
+		if not (k.ok and ka.ok and kb.ok and until.ok):
+			return "The founder's cooldowns are invalid."
+		var key := Vector3i(k.value, ka.value, kb.value)
+		if key <= last_key:
+			return "The founder's cooldowns are not in order."
+		last_key = key
+		fd.cooldowns[key] = until.value
 	return ""
 
 
@@ -403,7 +551,7 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 	var t := rules.get_type(room.type_id)
 	match p.kind:
 		Person.Kind.FOUNDER:
-			if not RoomSpots.shares_spots(t):
+			if not FounderDay.is_founder_room(t):
 				return "The founder is in a room he never spends the day in."
 			if p.state == Person.State.AWAY:
 				return "The founder is waiting outside, which never happens."
@@ -441,6 +589,9 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 			return "Person %d is not travelling but has a route." % p.id
 		if p.next_tick <= now:
 			return "Person %d has no future plans." % p.id
+		# (The founder's stand point and spot are checked once his outing is known, _founder_day.)
+		if p.kind == Person.Kind.FOUNDER:
+			return p
 		if p.state == Person.State.IN_ROOM and Vector2i(p.floor, p.x) != sim._room_point(p.room_id):
 			return "Person %d is in their room but not standing in it." % p.id
 		if p.state == Person.State.IN_ROOM and not RoomSpots.is_legal(t, p.spot):

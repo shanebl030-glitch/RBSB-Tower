@@ -375,7 +375,8 @@ func test_an_unreachable_office_stays_vacant_until_it_can_be_reached() -> void:
 	check(not sim.is_let(office.id), "a new office starts vacant")
 	check_eq(sim.move_in_time(office.id), -1, "no tenant is planned while nobody can get there")
 	sim.run(4 * 3600)
-	check(not sim.is_let(office.id) and sim.people.is_empty(), "still vacant and empty after four hours")
+	# (M1: the founder may come in to work from the lobby; he is not staff.)
+	check(not sim.is_let(office.id) and sim.population() == 0, "still vacant and empty after four hours")
 	# A lift fixes it: a tenant is planned within the move-in window and the staff arrive.
 	_b("lift", 12, 0, 2) # bays 12-14, floors G-1, next to the office
 	sim.ensure_synced()
@@ -384,9 +385,13 @@ func test_an_unreachable_office_stays_vacant_until_it_can_be_reached() -> void:
 			"move-in planned 30-120 minutes ahead (%d s)" % (at - sim.now()))
 	sim.run(at - sim.now())
 	check(sim.is_let(office.id), "let at the planned time")
-	check_eq(sim.people.size(), 6, "six staff")
+	check_eq(sim.population(), 6, "six staff")
 	sim.run(1800)
-	check_eq(sim.count_in_state(Person.State.IN_ROOM), 6, "staff let in during the working day come straight in")
+	var staff_in := 0
+	for p: Person in sim.people.values():
+		if p.is_tenant() and p.state == Person.State.IN_ROOM:
+			staff_in += 1
+	check_eq(staff_in, 6, "staff let in during the working day come straight in")
 	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
 
 

@@ -104,7 +104,7 @@ func test_names_survive_format_10_then_11_then_12_in_one_slot() -> void:
 	check(sim.state.set_floor_service(shaft.id, 3, false).is_ok(), "shaft A passes floor 3")
 	sim.sync()
 	check(store.save_slot(1, sim.state, sim).ok, "saved zoned")
-	check_eq(_version(store.slot_path(1)), SaveCodec.SCHEMA_VERSION, "a zone makes it format 12")
+	check_eq(_version(store.slot_path(1)), SaveCodec.ZONING_VERSION, "a zone makes it format 12")
 	_check_names(store.load_slot(1), expect, "format 12")
 	# The copies: pre-10 (no names: it was saved before they were given), pre-11 and pre-12 (with
 	# them). Each opens; loading the slot never picks one of them.

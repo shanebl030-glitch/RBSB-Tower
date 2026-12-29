@@ -101,8 +101,8 @@ func _on_transfer(person_id: int, car_id: int, floor: int, boarded: bool, tick: 
 	if not boarded or tick <= warmup_end:
 		return
 	var p: Person = sim.people.get(person_id)
-	if p == null:
-		return
+	if p == null or p.kind == Person.Kind.FOUNDER:
+		return # the game's own wait figures leave the founder out (F1), and so does this
 	var waited := tick - p.wait_since
 	_waits.append(waited)
 	var key := "%d:%d" % [floor, p.lift_direction()]

@@ -7,6 +7,30 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### M1: Shano's manager day (owner approval 8169883813; docs/FOUNDER-MANAGER-PROPOSAL.md)
+- Shano no longer sits in a café all day. He arrives about 09:00 whenever a lobby can be reached,
+  and goes to his desk: the lowest-id office he can reach, or the lobby when there is none.
+- Between stints at his desk (30–60 minutes) he makes **inspection rounds** of offices and
+  flats, spread over the floors, and **looks into real problems**:
+  - a lift queue of 10 or more (he goes to that landing);
+  - an empty unit that is about to be let;
+  - a café with every seat taken;
+  - a room built that day.
+  Each of these has a cooldown.
+- He takes at most two **café breaks** (lunch around 12:00–13:30, perhaps one after 15:00; 45
+  minutes in all), and works only at his desk from 16:15 until he leaves.
+- If his destination is demolished or cut off, he picks something else from where he is. With no
+  way anywhere, he goes home and returns the next day.
+- The inspector shows his task, where he is or is heading, why, and until when. In offices and
+  lobbies he stands at his point and takes nobody's desk; "Inside now" counts him.
+- Deterministic (per-day hashes, no random state), and identical across save and reload.
+- **Save format 13** from his first task on: his outing and his day (desk, breaks, remembered
+  visits, cooldowns), all validated on load. The first format 13 save of a slot keeps a verified
+  `pre-13` copy. Older saves load, and he decides afresh a minute later.
+- Still not population, not a paying guest, and not in any waiting or trip figure.
+- Tests: `test_m1_founder_day` (15 tests). F1's café-day tests are replaced by their
+  M1 counterparts. QA scenario `m1-founder` / `m1-founder-movie` (Classic figures).
+
 ### PKG2.1: optionally import a slot's backup too (owner approval 8169883813; SAFE-UPDATES-DESIGN §23.7d)
 - When a slot of the earlier beta has a healthy save **and** a healthy, different backup (the save
   before its last), the import dialog shows the backup on its own row ("Slot N: its backup

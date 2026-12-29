@@ -80,7 +80,7 @@ func test_an_unzoned_tower_keeps_the_older_formats() -> void:
 	var sim := _tower()
 	sim.run(1800)
 	var doc: Dictionary = JSON.parse_string(SaveCodec.encode(state, 1, sim))
-	check(int(doc["schema_version"]) < SaveCodec.SCHEMA_VERSION, "older format %d" % int(doc["schema_version"]))
+	check(int(doc["schema_version"]) < SaveCodec.ZONING_VERSION, "older format %d" % int(doc["schema_version"]))
 	for e: Dictionary in doc["state"]["rooms"]:
 		check(not e.has("skip"), "no zone key on room %s" % e["id"])
 
@@ -91,8 +91,8 @@ func test_a_zoned_tower_is_saved_in_format_12_and_restored_exactly() -> void:
 	_run_to(sim, 8 * 3600 + 20 * 60)
 	var text := SaveCodec.encode(state, 1, sim)
 	var doc: Dictionary = JSON.parse_string(text)
-	check_eq(int(doc["schema_version"]), SaveCodec.SCHEMA_VERSION, "format 12")
-	check_eq(SaveCodec.SCHEMA_VERSION, 12, "the newest format is 12")
+	check_eq(int(doc["schema_version"]), SaveCodec.ZONING_VERSION, "format 12")
+	check_eq(SaveCodec.ZONING_VERSION, 12, "zoning is format 12 (M1's founder day is 13)")
 	check_eq(_ints(_room_entry(doc["state"], _a().id).get("skip", [])), [5, 6, 7, 8], "A's zone stored")
 	check_eq(_ints(_room_entry(doc["state"], _b().id).get("skip", [])), [1, 2, 3, 4], "B's zone stored")
 	var res := SaveCodec.decode(text, rules)
@@ -114,13 +114,13 @@ func test_format_12_is_kept_once_a_zone_has_been_set() -> void:
 	check(state.set_floor_service(_a().id, 5, true).is_ok(), "serve again")
 	var text := SaveCodec.encode(state, 1, sim)
 	var doc: Dictionary = JSON.parse_string(text)
-	check_eq(int(doc["schema_version"]), SaveCodec.SCHEMA_VERSION, "still format 12")
+	check_eq(int(doc["schema_version"]), SaveCodec.ZONING_VERSION, "still format 12")
 	check(not _room_entry(doc["state"], _a().id).has("skip"), "no zone key when nothing is skipped")
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok, "loads: %s" % res.error)
 	if res.ok:
 		check(res.state.zoning_used, "zoning stays in use")
-		check_eq(int(JSON.parse_string(SaveCodec.encode(res.state, 1, res.sim))["schema_version"]), SaveCodec.SCHEMA_VERSION,
+		check_eq(int(JSON.parse_string(SaveCodec.encode(res.state, 1, res.sim))["schema_version"]), SaveCodec.ZONING_VERSION,
 				"and saves again as format 12")
 
 

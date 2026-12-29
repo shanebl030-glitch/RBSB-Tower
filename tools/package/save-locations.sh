@@ -89,7 +89,7 @@ rbsb_describe() {
     done
   fi
   local extra; extra="$(find "$d" -maxdepth 1 -type f ! -name 'slot_*.rbsbsave' | wc -l)"
-  [[ "$extra" -gt 0 ]] && echo "    (+ $extra backup or older-format copies: .bak, .v7-N, .pre-9-N, .pre-10-N, .pre-11-N, .pre-12-N)"
+  [[ "$extra" -gt 0 ]] && echo "    (+ $extra backup or older-format copies: .bak, .v7-N, .pre-9-N, .pre-10-N, .pre-11-N, .pre-12-N, .pre-13-N)"
   return 0
 }
 

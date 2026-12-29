@@ -72,6 +72,7 @@ func test_a_switch_in_progress_is_saved_in_format_11_and_restored_exactly() -> v
 	check(res.ok and res.sim != null, "loads: %s" % res.error)
 	if res.sim == null:
 		return
+	res.sim.founder_visits = false # the test hook is not saved (as for the original, in _tower)
 	check(res.sim.people[p.id].lift_rechosen, "still on the way to the re-chosen lift")
 	check_eq(JSON.stringify(res.sim.snapshot()), JSON.stringify(sim.snapshot()), "restores exactly")
 	var a := []

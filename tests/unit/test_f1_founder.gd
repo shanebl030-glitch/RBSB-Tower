@@ -108,8 +108,8 @@ func test_a_long_run_never_has_two_founders() -> void:
 
 
 ## The day's report describes tenants and visitors: his own trips, lift waits and rides are not
-## counted. Before 10:00 the only traveller in this tower is him, riding up to his desk: the staff
-## are staged at their desks until 17:00 and there is no café, so no visitors.
+## counted. The staff arrive 07:30-09:00 and there is no café (so no visitors): once they are all
+## seated, the only traveller is him, riding up to his desk, and the figures must not move.
 func test_his_travel_is_left_out_of_the_day_report() -> void:
 	for b in [0, 9, 15]:
 		_b("lobby", b, 0)
@@ -118,20 +118,30 @@ func test_his_travel_is_left_out_of_the_day_report() -> void:
 	var sim := TowerSim.new(state)
 	sim.stage_full_occupancy()
 	var rode := [false]
+	var ref: WeakRef = weakref(sim) # (a lambda holding the sim it is connected to would never be freed)
 	sim.transferred.connect(func(pid: int, _car: int, _fl: int, on: bool, _t: int) -> void:
-		if pid == sim.founder_id and on:
+		if pid == (ref.get_ref() as TowerSim).founder_id and on:
 			rode[0] = true)
+	var at := sim.founder_arrival_time(1)
+	sim.run(at - 1 - sim.now())
+	var seated := 0
+	for p: Person in sim.people.values():
+		if p.is_tenant() and p.state == Person.State.IN_ROOM:
+			seated += 1
+	check_eq(seated, 6, "all six staff are at their desks before he comes in")
+	check(sim.founder() == null, "and he is not in yet")
+	var b := sim.book
+	var before := [b.trips, b.waits, b.wait_total, b.rides, b.ride_total, b.timed_trips, b.replans, b.abandoned,
+			sim.waits_counted, sim.trips_completed]
+	check(before[0] > 0, "the staff's own trips are counted (%d)" % before[0])
 	_run_to(sim, 1, 9, 50)
 	var f := sim.founder()
 	if not check(f != null and f.state == Person.State.IN_ROOM, "he reached his desk"):
 		return
 	check(rode[0], "he took the lift to get there")
-	var b := sim.book
-	check_eq([b.trips, b.waits, b.wait_total, b.rides, b.ride_total, b.timed_trips, b.replans, b.abandoned],
-			[0, 0, 0, 0, 0, 0, 0, 0], "no trip, wait, ride, replan or abandonment of his in the day book")
-	check_eq(sim.waits_counted, 0, "nor in the running lift-wait totals")
-	check_eq(sim.trips_completed, 0, "nor in the trip count")
-
+	check_eq([b.trips, b.waits, b.wait_total, b.rides, b.ride_total, b.timed_trips, b.replans, b.abandoned,
+			sim.waits_counted, sim.trips_completed], before,
+			"no trip, wait, ride, replan or abandonment of his in the day book or the running totals")
 
 
 ## The same busy tower run for two days with and without him: identical accounts, occupancy

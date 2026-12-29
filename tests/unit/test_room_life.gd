@@ -46,6 +46,10 @@ func _snapshot_without_p3(sim: TowerSim) -> String:
 	snap.erase("founder_id") # F1/N1 fields, not part of P2
 	snap.erase("names")
 	snap.erase("lift_rechosen") # B3.2 field, not part of P2 (always empty here: classic dispatch)
+	# M1 fields, not part of P2 (no outings and a blank day here: the founder is kept away).
+	check_eq(snap.get("outings"), [], "no outings without the founder")
+	snap.erase("outings")
+	snap.erase("founder_day")
 	return JSON.stringify(snap)
 
 
@@ -87,6 +91,11 @@ func test_everyone_in_a_room_holds_a_distinct_legal_spot() -> void:
 				continue
 			in_rooms += 1
 			var t := rules.get_type(state.get_room(p.room_id).type_id)
+			if p.kind == Person.Kind.FOUNDER and not RoomSpots.shares_spots(t):
+				# M1: outside cafés the founder stands at his point holding no spot.
+				if p.spot != -1:
+					bad.append("the founder holds spot %d in a %s" % [p.spot, t.id])
+				continue
 			if not RoomSpots.is_legal(t, p.spot):
 				bad.append("person %d holds illegal spot %d in a %s" % [p.id, p.spot, t.id])
 			var key := "%d:%d" % [p.room_id, p.spot]
