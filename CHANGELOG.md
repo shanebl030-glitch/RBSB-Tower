@@ -7,6 +7,30 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### PKG3: Install an update from a file (beta package; James 8181541594; design §23.7f)
+- **Updates…** in the main menu and the pause menu: the installed version, build and how the game
+  is installed, and **Install from File…** (a `.deb` with its signed description `.manifest.json`
+  and signature `.sig` beside it). There is no online check (that is PKG4, off by default).
+- Enabled only in the installed beta package that carries a release key; a folder copy, or a build
+  without a key, says why instead ("Not set up yet: this build has no release key…").
+- Before anything is installed: the description must verify (RSA-3072, trusted key, canonical
+  JSON, kind `deb`, beta number = sequence), the package must be exactly the signed file (name,
+  size, SHA-256, and what `dpkg-deb` reads inside), and newer than the installed version. Then
+  **Save first** if the open tower has unsaved changes; a verified backup of all saves; the new
+  build, unpacked privately and never installed, must open every save with its own reader.
+- The game never runs as administrator: it hands the three files to a small reviewed helper
+  (`/usr/libexec/rbsb-tower-beta/install-update`) through polkit, which asks for the
+  administrator password every time. The helper copies the files into a root-owned folder,
+  checks everything again against the keys installed with the package, and runs exactly
+  `apt-get install` on its copy. The package system must then report the new version; the game
+  offers **Restart Now** or **Quit** (never carrying on over the replaced files).
+- Cancelled, refused or failed at any step: the installed game and the saves are unchanged, and the
+  dialog says which step stopped and why.
+- The package now depends on `pkexec | policykit-1`, `openssl` and `python3` (all on stock Mint).
+- Tested with throwaway TEST keys only: no real signing key exists yet (decision open: option A
+  or B in §23.7f). The polkit password dialog itself and the restart are checked on Shano's
+  machine; CI cannot show them.
+
 ### M3: Shano's own Manager's Office (James 8176090097; owner approvals 8176910414, 8178713835)
 - New room, **Manager's Office** (build menu, key 7; the strip button reads "Manager" so every
   tool still fits the 1024 px minimum window): 6 bays, floors 1-29, $60,000, $200 a day

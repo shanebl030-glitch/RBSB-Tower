@@ -148,6 +148,7 @@ class MainMenu extends ModalDialog:
 	signal quit
 
 	signal import_profile
+	signal updates
 
 	## `can_import`: this build keeps its data in the beta channel's own folder, so towers from the
 	## standalone betas can be imported (PKG2).
@@ -170,7 +171,7 @@ class MainMenu extends ModalDialog:
 		content.add_child(build)
 		content.add_child(HSeparator.new())
 		for spec: Array in [["New Game", new_game, "PrimaryButton"], ["Load Game", load_game, ""], ["Settings", settings, ""],
-				["Controls", controls, ""], ["About & Credits", about, ""], ["Quit", quit, ""]]:
+				["Updates", updates, ""], ["Controls", controls, ""], ["About & Credits", about, ""], ["Quit", quit, ""]]:
 			var sig: Signal = spec[1]
 			var b := add_button(spec[0], func() -> void: sig.emit(), spec[2])
 			b.custom_minimum_size = Vector2(300, 40)
@@ -319,6 +320,7 @@ class PauseMenu extends ModalDialog:
 	signal about
 	signal main_menu
 	signal quit
+	signal updates
 
 	func _init() -> void:
 		super()
@@ -326,12 +328,102 @@ class PauseMenu extends ModalDialog:
 		var title := add_title("Paused")
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		for spec: Array in [["Resume", resume, "PrimaryButton"], ["Save Game", save_game, ""], ["Load Game", load_game, ""],
-				["Settings", settings, ""], ["Controls", controls, ""], ["About & Credits", about, ""], ["Main Menu", main_menu, ""], ["Quit", quit, ""]]:
+				["Settings", settings, ""], ["Updates", updates, ""], ["Controls", controls, ""], ["About & Credits", about, ""],
+				["Main Menu", main_menu, ""], ["Quit", quit, ""]]:
 			var sig: Signal = spec[1]
 			var b := add_button(spec[0], func() -> void: sig.emit(), spec[2])
 			b.custom_minimum_size = Vector2(280, 38)
 			if spec[1] == about:
 				b.name = "AboutButton"
+		add_credit()
+
+
+## PKG3c: Updates. The installed version and how it is installed, and Install from File (a .deb
+## with its signed description and signature beside it). Install from File is enabled only in the
+## installed beta package with a release key; otherwise the dialog says why. There is no online
+## check here: that is PKG4, and only if Shano turns it on.
+class UpdatesDialog extends ModalDialog:
+	signal install_from_file
+
+	func _init(installed: String, build: String, mode_text: String, can_install: bool, why_not: String) -> void:
+		super()
+		name = "UpdatesDialog"
+		add_title("Updates")
+		add_text("Installed version: %s\nBuild: %s\nInstalled as: %s" % [installed, build, mode_text])
+		content.add_child(HSeparator.new())
+		var b := add_button("Install from File…", func() -> void: install_from_file.emit(), "PrimaryButton" if can_install else "")
+		b.name = "InstallFromFileButton"
+		b.custom_minimum_size = Vector2(300, 40)
+		b.disabled = not can_install
+		if not can_install:
+			add_text(why_not, "DimLabel")
+			HoverTip.set_hint(b, why_not)
+		add_text("Choose the update's .deb file. Its signed description (.manifest.json) and signature (.sig) "
+				+ "must be in the same folder. Your saves are backed up and checked with the new version first, "
+				+ "and the system asks for the administrator password; the game never runs as administrator.", "DimLabel")
+		add_button("Close", close)
+		add_credit()
+
+
+## PKG3c: what a verified update will do, before anything is done.
+class UpdateConfirmDialog extends ModalDialog:
+	signal install_requested
+
+	func _init(manifest: Dictionary, installed: String, key_id: String, save_lines: PackedStringArray) -> void:
+		super()
+		name = "UpdateConfirmDialog"
+		add_title("Install RBSB-Tower %s?" % manifest.version)
+		add_text("Installed now: %s\nNew version: %s (signed; key %s…)" % [installed, manifest.version, key_id.substr(0, 16)])
+		content.add_child(HSeparator.new())
+		add_text("What's new:", "DimLabel")
+		add_text(str(manifest.notes))
+		content.add_child(HSeparator.new())
+		var saves := "\n".join(save_lines) if not save_lines.is_empty() else "   (no saved games yet)"
+		add_text(("Before anything is installed:\n• a backup of all your saves is made and kept;\n"
+				+ "• the new version must open each save, or nothing is installed:\n%s\n"
+				+ "• the system asks for the administrator password.") % saves)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		content.add_child(row)
+		var ok := UiTheme.button("Install", "PrimaryButton")
+		ok.name = "InstallButton"
+		ok.pressed.connect(func() -> void: install_requested.emit())
+		row.add_child(ok)
+		var cancel := UiTheme.button("Cancel")
+		cancel.name = "CancelButton"
+		cancel.pressed.connect(close)
+		row.add_child(cancel)
+		add_credit()
+
+
+## PKG3c: shown while the saves are checked and the system asks for the password. No buttons: the
+## steps cannot be stopped half-way from here (cancel the password prompt instead).
+class UpdateProgressDialog extends ModalDialog:
+	func _init() -> void:
+		super()
+		name = "UpdateProgressDialog"
+		escape_closes = false
+		add_title("Installing the update…")
+		add_text("Backing up your saves and checking them with the new version, then the system asks for the "
+				+ "administrator password. To stop, cancel the password prompt.")
+
+
+## PKG3c: installed. The running game's files have been replaced, so it only offers a restart or a
+## quit; it never carries on over the new files.
+class UpdateDoneDialog extends ModalDialog:
+	signal restart_now
+	signal quit_now
+
+	func _init(version: String, snapshot_shown: String) -> void:
+		super()
+		name = "UpdateDoneDialog"
+		escape_closes = false
+		add_title("Update installed")
+		add_text("RBSB-Tower %s is installed. Restart the game to use it.\n\nA backup of your saves from just before the update is in %s." % [version, snapshot_shown])
+		var r := add_button("Restart Now", func() -> void: restart_now.emit(), "PrimaryButton")
+		r.name = "RestartNowButton"
+		var q := add_button("Quit", func() -> void: quit_now.emit())
+		q.name = "QuitButton"
 		add_credit()
 
 

@@ -369,7 +369,12 @@ func test_the_game_carries_no_updater_code_only_the_shared_core() -> void:
 	check(line.contains("updater/*"), "all of updater/ is excluded from the game")
 	check(not line.contains("src/"), "nothing in src/ is excluded")
 	var core := DirAccess.get_files_at("res://src/updater_core")
-	for f: String in ["canonical_json.gd", "save_snapshot.gd", "updater_io.gd", "updater_result.gd"]:
+	# PKG3c (§23.7f): the game itself verifies an update file, so the signature, trust, package and
+	# save-reader checks are shared core. The archive updater (journal, transactions, ustar reader,
+	# save plans and restores) is not.
+	for f: String in ["canonical_json.gd", "save_snapshot.gd", "updater_io.gd", "updater_result.gd",
+			"manifest_verifier.gd", "update_manifest.gd", "trust_state.gd", "rsa_key.gd", "save_classifier.gd",
+			"deb_manifest.gd", "deb_file_check.gd", "deb_update.gd"]:
 		check(core.has(f), "src/updater_core/%s exists" % f)
 	var excluded: PackedStringArray = []
 	for f: String in DirAccess.get_files_at("res://updater"):
@@ -377,7 +382,8 @@ func test_the_game_carries_no_updater_code_only_the_shared_core() -> void:
 			var m := RegEx.create_from_string("(?m)^class_name\\s+(\\w+)").search(FileAccess.get_file_as_string("res://updater/" + f))
 			if m != null:
 				excluded.append(m.get_string(1))
-	check(excluded.size() >= 10, "found the updater-only classes: %s" % ", ".join(excluded))
+	for cls: String in ["Journal", "JournalSteps", "SavePlan", "SaveRestore", "UpdateTransactions", "UstarReader"]:
+		check(excluded.has(cls), "the archive updater's %s stays out of the game" % cls)
 	var exported: PackedStringArray = []
 	var stack: Array[String] = ["res://src"]
 	while not stack.is_empty():

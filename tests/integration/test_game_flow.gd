@@ -155,7 +155,17 @@ func test_hud_and_menu_clicks_never_build() -> void:
 	await wait_frames(2)
 	check(game.has_modal(), "Esc opens the pause menu")
 	game.current_tool = "lobby"
-	_click(_cell_screen(23, 0))
+	# Click the dimmed world beside the menu, never one of its buttons (the menu grows as it gains
+	# entries; PKG3c added Updates).
+	var panel_rect := (game.top_modal() as ModalDialog).panel.get_global_rect()
+	var x := 23
+	var target := _cell_screen(x, 0)
+	while panel_rect.has_point(target) and x < 60:
+		x += 2
+		target = _cell_screen(x, 0)
+	check(not panel_rect.has_point(target) and game.get_viewport().get_visible_rect().has_point(target),
+			"the click lands on the dimmed world beside the menu (cell %d)" % x)
+	_click(target)
 	await wait_frames(2)
 	check_eq(game.state.room_count(), 0, "clicks behind a modal never reach the world")
 	_key(KEY_ESCAPE)

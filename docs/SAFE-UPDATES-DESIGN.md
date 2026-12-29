@@ -1828,7 +1828,7 @@ beta3. Options:
 - **B:** beta2 ships PKG3 with no real key. Install from file then stays visibly disabled
   ("Not set up yet: this build has no release key"), and beta3 is installed with `apt` as now.
 
-#### 23.7f.1 Status (PKG3a and PKG3b built; PKG3c next)
+#### 23.7f.1 Status (PKG3a, PKG3b and PKG3c built; owner-machine checks outstanding)
 
 - **PKG3a** (`eed33b7`): `DebManifest` (version 2, kind `deb`), `ManifestVerifier.verify_deb`,
   `DebFileCheck` (newer by dpkg order, regular file, signed name/size/SHA-256, `dpkg-deb -f`
@@ -1848,8 +1848,20 @@ beta3. Options:
   left after each; the signed update installs; replay and downgrade are then refused; purge
   keeps saves. Local run (Ubuntu 24.04 container): all 26 passed; four helper mutations (hash,
   owner, newer, signature) each caught.
-- **Not testable in CI:** the polkit password dialog itself (no desktop session). It is checked
-  on Shano's Mint machine with beta2.
+- **PKG3c**: `DebUpdate` (load_trust, check, install: save gate, re-check, verified snapshot,
+  the new build's reader on every slot from a private `dpkg-deb -x` copy that is removed
+  afterwards, `pkexec` hand-off, `dpkg-query` confirmation) and the Updates, confirm, progress
+  and installed dialogs (main and pause menus; Restart Now or Quit only). External commands go
+  through an injected runner in tests. 15 core tests and 6 game-scene tests; six ordering
+  mutations each caught.
+- **Shared core boundary:** because the game itself verifies the file (this design), the
+  verification closure moved from `updater/` (not exported) to `src/updater_core/` (exported):
+  `ManifestVerifier`, `UpdateManifest`, `TrustState`, `RsaKey`, `SaveClassifier`, `DebManifest`,
+  `DebFileCheck`, `DebUpdate`. The archive updater (`Journal`, `JournalSteps`, `SavePlan`,
+  `SaveRestore`, `UpdateTransactions`, `UstarReader`) stays out of the game; the guard test now
+  names both sides explicitly.
+- **Not testable in CI:** the polkit password dialog itself (no desktop session) and the restart.
+  They are checked on Shano's Mint machine with beta2.
 
 ### 23.8 Decisions for Shano
 | # | Decision | Recommendation |

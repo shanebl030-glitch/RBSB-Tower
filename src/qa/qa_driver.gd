@@ -65,6 +65,12 @@ var overlay: bool = false
 var qa_source := ""
 var qa_find: PackedStringArray = []
 var qa_import_from := ""
+## PKG3c: an update package to show (its description and signature beside it); a test install folder
+## to treat as the installed package (with its trust file); and whether to walk through the hand-off
+## with a SIMULATED runner (never the real pkexec).
+var qa_update_file := ""
+var qa_update_install := ""
+var qa_simulate_handoff := false
 var minutes: float = 30.0
 var seconds: float = 60.0
 var hide_layers: PackedStringArray = PackedStringArray()
@@ -137,6 +143,12 @@ func _ready() -> void:
 			qa_find = a.trim_prefix("--qa-find=").split(",", false)
 		elif a.begins_with("--qa-import-from="):
 			qa_import_from = a.trim_prefix("--qa-import-from=")
+		elif a.begins_with("--qa-update-file="):
+			qa_update_file = a.trim_prefix("--qa-update-file=")
+		elif a.begins_with("--qa-update-install="):
+			qa_update_install = a.trim_prefix("--qa-update-install=")
+		elif a == "--qa-simulate-handoff":
+			qa_simulate_handoff = true
 	if out_dir.is_empty():
 		out_dir = OS.get_user_data_dir().path_join("qa_out")
 	DirAccess.make_dir_recursive_absolute(out_dir)
@@ -157,6 +169,8 @@ func _run() -> void:
 			await _pkg_find()
 		"pkg-import":
 			await _pkg_import()
+		"pkg3-updates":
+			await _pkg3_updates()
 		"soak":
 			await _soak()
 		"hints":
@@ -330,6 +344,70 @@ func _pkg_import() -> void:
 						_expect(exact.size() == 1, "%s found exactly once after the import (found %d)" % [n, exact.size()])
 	_expect(UpdaterIO.sha256_file(src_save) == before, "the source save is unchanged")
 	_write_json("qa-pkg-import%s.json" % _suffix(), report)
+
+
+## PKG3c: the Updates dialog, then (with --qa-update-file) the checked update's description, then
+## (only with --qa-simulate-handoff) progress and the installed dialog through a SIMULATED runner.
+## The real pkexec is never run here; Restart Now is never pressed.
+func _pkg3_updates() -> void:
+	await _frames(10)
+	if qa_update_install != "":
+		var info := InstallInfo.new()
+		info.mode = InstallInfo.MODE_PACKAGE
+		info.channel = InstallInfo.CHANNEL_BETA
+		info.install_dir = qa_update_install
+		info.data_dir = OS.get_user_data_dir()
+		GameController.update_install_override = info
+	var installed_now := ["0.2.0~beta1"] # an array: lambdas capture locals by value
+	if qa_simulate_handoff or qa_update_install != "":
+		GameController.update_runner_override = func(cmd: String, _args: PackedStringArray) -> Dictionary:
+			if cmd == "pkexec":
+				installed_now[0] = "0.2.0~beta2"
+				return {"code": 0, "output": "Installing (simulated)"}
+			if cmd == "dpkg-query":
+				return {"code": 0, "output": "install ok installed|" + str(installed_now[0])}
+			return {"code": 127, "output": "not run in QA"}
+	GameController.restart_override = func() -> void: pass
+	var report := {"install_mode": game._install_info().mode, "build": BuildInfo.label(), "simulated_handoff": qa_simulate_handoff}
+	var ub: Button = game.modal_host.find_child("UpdatesButton", true, false)
+	_expect(ub != null, "the main menu offers Updates")
+	if ub != null:
+		_press_button(ub)
+		await _frames(5)
+	var d: Node = game.modal_host.find_child("UpdatesDialog", true, false)
+	_expect(d != null, "the Updates dialog opens")
+	var fb: Button = d.find_child("InstallFromFileButton", true, false) if d != null else null
+	report.install_from_file_enabled = fb != null and not fb.disabled
+	report.updates_text = _text_of(d).c_escape() if d != null else ""
+	if DisplayServer.get_name() != "headless":
+		await _shot("pkg3-updates-dialog")
+	if qa_update_file != "" and d != null:
+		(d as ModalDialog).close()
+		await _frames(2)
+		game.choose_update_file(qa_update_file)
+		await _frames(5)
+		var c: Node = game.modal_host.find_child("UpdateConfirmDialog", true, false)
+		report.confirm_shown = c != null
+		report.confirm_text = _text_of(game.modal_host).c_escape()
+		_expect(c != null, "the update is described before anything is done: %s" % report.confirm_text.left(300))
+		if DisplayServer.get_name() != "headless":
+			await _shot("pkg3-update-confirm")
+		if c != null and qa_simulate_handoff:
+			_press_button(c.find_child("InstallButton", true, false))
+			await _frames(2)
+			if DisplayServer.get_name() != "headless" and game.modal_host.find_child("UpdateProgressDialog", true, false) != null:
+				await _shot("pkg3-update-progress")
+			for i in 600:
+				if game.modal_host.find_child("UpdateProgressDialog", true, false) == null:
+					break
+				await _frames(1)
+			await _frames(5)
+			var shown := _text_of(game.modal_host)
+			report.result = shown.c_escape().left(600)
+			_expect(game.modal_host.find_child("UpdateDoneDialog", true, false) != null, "the simulated install completes: %s" % shown.left(300))
+			if DisplayServer.get_name() != "headless":
+				await _shot("pkg3-update-done")
+	_write_json("qa-pkg3-updates%s.json" % _suffix(), report)
 
 
 func _text_of(n: Node) -> String:

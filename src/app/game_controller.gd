@@ -22,6 +22,11 @@ var rules: GameRules
 var settings := SettingsStore.new()
 ## Tests and QA: the folder to import earlier towers from (PKG2), instead of the standalone profile.
 static var import_source_override := ""
+## Tests and QA (PKG3c): how the game is installed, the runner for pkexec and dpkg-query, and what
+## Restart Now does. Unset in the real game.
+static var update_install_override: InstallInfo = null
+static var update_runner_override: Callable = Callable()
+static var restart_override: Callable = Callable()
 var store: SaveStore
 var state: TowerState
 var history := ConstructionHistory.new()
@@ -284,6 +289,7 @@ func show_main_menu() -> void:
 	camera.set_zoom_level(0.9)
 	_main_menu = Dialogs.MainMenu.new(_has_any_save(), import_source() != "")
 	_main_menu.import_profile.connect(open_import_dialog)
+	_main_menu.updates.connect(open_updates_dialog)
 	_main_menu.new_game.connect(start_new_game)
 	_main_menu.load_game.connect(open_load_dialog)
 	_main_menu.settings.connect(open_settings)
@@ -864,6 +870,110 @@ func open_import_dialog(source: String = "") -> void:
 	d.open_in(modal_host)
 
 
+# --- updates (PKG3c) ----------------------------------------------------------------------------
+
+func _install_info() -> InstallInfo:
+	return update_install_override if update_install_override != null else InstallInfo.current()
+
+
+func _deb_updater() -> DebUpdate:
+	return DebUpdate.new(UpdaterIO.new(), update_runner_override)
+
+
+## Updates: installed version and Install from File (enabled only in the set-up beta package).
+func open_updates_dialog() -> void:
+	var info := _install_info()
+	var installed := _deb_updater().installed_version() if info.mode == InstallInfo.MODE_PACKAGE else ""
+	var why := ""
+	if info.mode != InstallInfo.MODE_PACKAGE:
+		why = "Only the installed beta package (rbsb-tower-beta) can install updates. This copy runs from a folder: extract a newer archive instead."
+	elif installed == "":
+		why = "The package system does not report rbsb-tower-beta as installed, so updates cannot be installed from here."
+	else:
+		var t := DebUpdate.load_trust(info.install_dir)
+		if not t.ok:
+			why = t.error
+	var version := str(ProjectSettings.get_setting("application/config/version", "unknown"))
+	var d := Dialogs.UpdatesDialog.new(installed if installed != "" else version, BuildInfo.label(),
+			"beta package (/opt/rbsb-tower-beta)" if info.mode == InstallInfo.MODE_PACKAGE else "folder copy", why == "", why)
+	d.install_from_file.connect(func() -> void:
+		var fd := FileDialog.new()
+		fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		fd.access = FileDialog.ACCESS_FILESYSTEM
+		fd.use_native_dialog = false
+		fd.filters = PackedStringArray(["*.deb ; RBSB-Tower update package"])
+		fd.title = "Choose the update's .deb file (its .manifest.json and .sig must be beside it)"
+		var downloads := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		fd.current_dir = downloads if downloads != "" and DirAccess.dir_exists_absolute(downloads) else OS.get_environment("HOME")
+		fd.file_selected.connect(func(path: String) -> void:
+			fd.queue_free()
+			d.close()
+			choose_update_file(path))
+		fd.canceled.connect(fd.queue_free)
+		modal_host.add_child(fd)
+		fd.popup_centered_ratio(0.7))
+	d.open_in(modal_host)
+
+
+## Checks the chosen package (changes nothing), then describes what installing it will do.
+func choose_update_file(path: String) -> void:
+	var info := _install_info()
+	var up := _deb_updater()
+	var trust := DebUpdate.load_trust(info.install_dir)
+	var plan := up.check(path, trust.value, up.installed_version()) if trust.ok else trust
+	if not plan.ok:
+		Dialogs.MessageDialog.new("Update not installed", plan.error).open_in(modal_host)
+		return
+	var lines: PackedStringArray = []
+	for i: SaveStore.SlotInfo in _slot_infos():
+		if i.exists:
+			lines.append("   Slot %d: %s" % [i.slot, ("Day %s, %d rooms" % [i.game_time, i.room_count]) if i.valid else "cannot be read now (%s)" % i.error])
+	var c := Dialogs.UpdateConfirmDialog.new(plan.value.manifest, plan.value.installed, plan.value.manifest.key_id, lines)
+	c.install_requested.connect(func() -> void:
+		c.close()
+		_run_update(up, plan.value))
+	c.open_in(modal_host)
+
+
+## The install runs on a thread (the password prompt can wait as long as the player likes) while
+## the game is paused behind a progress dialog with no buttons.
+func _run_update(up: DebUpdate, plan: Dictionary) -> void:
+	if mode == Mode.PLAYING:
+		set_speed(SimClock.Speed.PAUSED)
+	var unsaved := is_unsaved()
+	var data_root := _import_dest()
+	var progress := Dialogs.UpdateProgressDialog.new()
+	progress.open_in(modal_host)
+	var worker := Thread.new()
+	worker.start(func() -> UpdaterResult: return up.install(plan, unsaved, data_root))
+	while worker.is_alive():
+		await get_tree().process_frame
+	var r: UpdaterResult = worker.wait_to_finish()
+	progress.close()
+	if not r.ok:
+		var extra := ""
+		if r.info.get("snapshot", "") != "":
+			extra = "\n\nA backup of your saves from just before this attempt is in %s." % InstallInfo.shown(r.info.snapshot, OS.get_environment("HOME"))
+		Dialogs.MessageDialog.new("Update not installed", r.error + extra).open_in(modal_host)
+		return
+	var done := Dialogs.UpdateDoneDialog.new(r.value.version, InstallInfo.shown(r.value.snapshot, OS.get_environment("HOME")))
+	done.restart_now.connect(restart_game)
+	done.quit_now.connect(func() -> void:
+		settings.save_settings()
+		get_tree().quit())
+	done.open_in(modal_host)
+
+
+## Starts the installed game again and quits this one (its files were replaced by the update).
+func restart_game() -> void:
+	if restart_override.is_valid():
+		restart_override.call()
+		return
+	settings.save_settings()
+	OS.create_process(DebUpdate.LAUNCHER, PackedStringArray())
+	get_tree().quit()
+
+
 func open_load_dialog() -> void:
 	_confirm_discard(func() -> void:
 		var d := Dialogs.SaveLoadDialog.new(false, _slot_infos(), store.absolute_dir(), current_slot)
@@ -903,6 +1013,7 @@ func open_pause_menu() -> void:
 		m.close()
 		open_load_dialog())
 	m.settings.connect(open_settings)
+	m.updates.connect(open_updates_dialog)
 	m.controls.connect(open_help)
 	m.about.connect(open_about)
 	m.main_menu.connect(func() -> void: _confirm_discard(show_main_menu))
