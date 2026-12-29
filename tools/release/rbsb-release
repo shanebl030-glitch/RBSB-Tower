@@ -16,7 +16,8 @@
 #   rbsb-release trust-rotate TRUST.json NEW_PUBLIC.pem FROM_BETA OUT.json
 #   rbsb-release trust-revoke TRUST.json KEY_ID OUT.json
 #
-# The passphrase is typed at a terminal prompt (no echo). Tests may instead give
+# The passphrase (12 characters to 512 UTF-8 bytes; longer is refused, never truncated) is typed
+# at a terminal prompt (no echo). Tests may instead give
 # --passphrase-fd N: the passphrase is read from that open file descriptor. It is never accepted
 # as an argument, never put in an environment variable, never printed or written to a file, and it
 # reaches OpenSSL only through a pipe (-pass fd:N). The private key reaches OpenSSL the same way
@@ -39,13 +40,16 @@ import subprocess
 import sys
 import tempfile
 
-TOOL_VERSION = "1.0"
+TOOL_VERSION = "1.1"
 KEY_FILE = "release-key.enc.pem"
 PUB_FILE = "release-key.pub.pem"
 TRUST_FILE = "trust.json"
 ENC_HEADER = b"-----BEGIN ENCRYPTED PRIVATE KEY-----"
 PBKDF2_ROUNDS = 600000
 MIN_PASSPHRASE = 12
+## OpenSSL reads at most 1023 bytes of a passphrase and silently ignores the rest (measured, James
+## 8198582718). 512 UTF-8 bytes is a conservative limit, enforced before OpenSSL sees anything.
+MAX_PASSPHRASE_BYTES = 512
 MAX_KEY_FILE = 16384
 MAX_MANIFEST = 65536
 MAX_DEB = 512 * 1024 * 1024
@@ -121,9 +125,10 @@ def _has_terminal():
 
 
 def _read_fd(fd):
+    """Exactly one line from the descriptor: never cut short, never just its first line."""
     data = b""
     try:
-        while b"\n" not in data and len(data) < 4096:
+        while len(data) <= MAX_PASSPHRASE_BYTES + 2:  # room for the limit plus a line ending
             chunk = os.read(fd, 4096)
             if not chunk:
                 break
@@ -135,7 +140,15 @@ def _read_fd(fd):
             os.close(fd)
         except OSError:
             pass
-    return data.split(b"\n", 1)[0].rstrip(b"\r")
+    for ending in (b"\r\n", b"\n"):
+        if data.endswith(ending):
+            data = data[:-len(ending)]
+            break
+    if len(data) > MAX_PASSPHRASE_BYTES:
+        raise Refused("the passphrase is longer than %d bytes; nothing was done" % MAX_PASSPHRASE_BYTES)
+    if b"\n" in data or b"\r" in data:
+        raise Refused("the passphrase input must be exactly one line; nothing was done")
+    return data
 
 
 def get_passphrase(opts, new=False):
@@ -144,7 +157,8 @@ def get_passphrase(opts, new=False):
         pw = _read_fd(opts["passphrase_fd"])
     elif _has_terminal():
         if new:
-            pw = getpass.getpass("New passphrase for the release key (at least %d characters): " % MIN_PASSPHRASE).encode("utf-8")
+            pw = getpass.getpass("New passphrase for the release key (%d characters to %d bytes): "
+                                 % (MIN_PASSPHRASE, MAX_PASSPHRASE_BYTES)).encode("utf-8")
             again = getpass.getpass("Type the same passphrase again: ").encode("utf-8")
             if pw != again:
                 raise Refused("the two passphrases do not match; nothing was written")
@@ -152,7 +166,10 @@ def get_passphrase(opts, new=False):
             pw = getpass.getpass("Passphrase for the release key: ").encode("utf-8")
     else:
         raise Refused("no terminal to type the passphrase at (run this in a terminal window)")
-    if b"\n" in pw or b"\x00" in pw:
+    if len(pw) > MAX_PASSPHRASE_BYTES:
+        # Counted in UTF-8 bytes, which is what OpenSSL receives; refused, never truncated.
+        raise Refused("the passphrase is longer than %d bytes (UTF-8); nothing was done" % MAX_PASSPHRASE_BYTES)
+    if b"\n" in pw or b"\r" in pw or b"\x00" in pw:
         raise Refused("the passphrase cannot contain a line break")
     if new and len(pw.decode("utf-8", "replace")) < MIN_PASSPHRASE:
         raise Refused("the passphrase must have at least %d characters; nothing was written" % MIN_PASSPHRASE)
@@ -603,20 +620,26 @@ def cmd_sign(opts, manifest_path):
     work = tempfile.mkdtemp(prefix=".rbsb-sign-", dir=os.path.dirname(sig_path))
     try:
         tmp_sig = os.path.join(work, "signature")
-        r = openssl(["dgst", "-sha256", "-sign", "/dev/fd/{0}", "-passin", "fd:{1}", "-out", tmp_sig,
-                     os.path.abspath(manifest_path)], secrets=(key_bytes, pw + b"\n"))
+        # OpenSSL signs a private copy of exactly the bytes validated above, never the user's
+        # path, which could be changed while the confirmation waits (James 8198582718).
+        copy = os.path.join(work, "manifest.json")
+        with open(copy, "xb") as f:
+            f.write(raw)
+        r = openssl(["dgst", "-sha256", "-sign", "/dev/fd/{0}", "-passin", "fd:{1}", "-out", tmp_sig, copy],
+                    secrets=(key_bytes, pw + b"\n"))
         if r.returncode != 0 or not os.path.isfile(tmp_sig) or os.path.getsize(tmp_sig) != SIG_BYTES:
             raise Refused("OpenSSL could not sign (%s); nothing was written" % r.stderr.decode("ascii", "replace").strip())
         # Check the result against the trust file's copy of the key, exactly as the game will.
         trusted = os.path.join(work, "trusted.pem")
         with open(trusted, "w") as f:
             f.write(pem_of(base64.b64decode(entry["key"])))
+        v = openssl(["dgst", "-sha256", "-verify", trusted, "-signature", tmp_sig, copy])
+        if v.returncode != 0:
+            raise Refused("the new signature did not verify; nothing was written")
+        # The signature belongs beside the description only if that file still holds those bytes.
         with open(manifest_path, "rb") as f:
             if f.read(MAX_MANIFEST + 1) != raw:
                 raise Refused("the description changed while it was being signed; nothing was written")
-        v = openssl(["dgst", "-sha256", "-verify", trusted, "-signature", tmp_sig, os.path.abspath(manifest_path)])
-        if v.returncode != 0:
-            raise Refused("the new signature did not verify; nothing was written")
         os.chmod(tmp_sig, 0o644)
         try:
             os.link(tmp_sig, sig_path)
@@ -639,6 +662,9 @@ def cmd_verify(opts, manifest_path):
         raise Refused("%s is missing or is not one RSA-3072 signature" % sig_path)
     work = tempfile.mkdtemp(prefix=".rbsb-verify-")
     try:
+        copy = os.path.join(work, "manifest.json")  # exactly the bytes validated above
+        with open(copy, "xb") as f:
+            f.write(raw)
         signer = None
         for e in trust["keys"]:
             if e["status"] == "revoked":
@@ -646,7 +672,7 @@ def cmd_verify(opts, manifest_path):
             pem = os.path.join(work, e["key_id"][:16] + ".pem")
             with open(pem, "w") as f:
                 f.write(pem_of(base64.b64decode(e["key"])))
-            if openssl(["dgst", "-sha256", "-verify", pem, "-signature", sig_path, os.path.abspath(manifest_path)]).returncode == 0:
+            if openssl(["dgst", "-sha256", "-verify", pem, "-signature", sig_path, copy]).returncode == 0:
                 signer = e
                 break
     finally:

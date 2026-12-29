@@ -35,7 +35,10 @@ def session(args, answers, timeout=60):
                 break
             out += chunk
             while pending and pending[0][0].lower().encode() in out.split(b"\x00")[-1].lower():
-                prompt, reply = pending.pop(0)
+                prompt, reply = pending[0][0], pending[0][1]
+                if len(pending[0]) > 2:
+                    pending[0][2]()  # something done while the prompt waits (e.g. edit a file)
+                pending.pop(0)
                 out += b"\x00"  # marks the point already answered
                 os.write(fd, reply.encode() + b"\n")
         done, st = os.waitpid(pid, os.WNOHANG)
@@ -77,6 +80,11 @@ code, text = session(["keygen", k1], [("passphrase", PW), ("again", PW + "x")])
 expect("a mismatched second passphrase is refused", code == 1 and "match" in text.lower(), text)
 expect("and nothing is written", not os.path.exists(k1))
 
+klong = os.path.join(WORK, "key-long")
+code, text = session(["keygen", klong], [("passphrase", "p" * 513), ("again", "p" * 513)])
+expect("on a terminal, a 513-byte passphrase is refused with the limit named, nothing written",
+       code == 1 and "512" in text and not os.path.exists(klong), text)
+
 k2 = os.path.join(WORK, "key")
 code, text = session(["keygen", k2], [("passphrase", PW), ("again", PW)])
 expect("keygen on a terminal succeeds", code == 0 and os.path.isfile(os.path.join(k2, "release-key.enc.pem")), text)
@@ -105,4 +113,17 @@ code, text = session(args, [("yes", "yes"), ("passphrase", PW)])
 expect("typing 'yes' then the passphrase signs", code == 0 and os.path.getsize(manifest + ".sig") == 384, text)
 expect("the passphrase is not echoed while signing", PW not in text, text)
 expect("the confirmation shows the version and the package's SHA-256", m["version"] in text and m["deb"]["sha256"] in text, text)
+# A description changed while the "yes" prompt waits: refused, nothing written.
+os.remove(manifest + ".sig")
+
+
+def tamper():
+    edited = dict(m, notes="Changed while the confirmation was waiting.")
+    with open(manifest, "w") as f:
+        f.write(json.dumps(edited, sort_keys=True, separators=(",", ":")))
+
+
+code, text = session(args, [("yes", "yes", tamper), ("passphrase", PW)])
+expect("a description changed during confirmation is refused, and no signature is written",
+       code == 1 and "changed" in text.lower() and not os.path.exists(manifest + ".sig"), text)
 sys.exit(1 if failures else 0)

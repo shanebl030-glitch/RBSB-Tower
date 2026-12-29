@@ -15,8 +15,12 @@ released, and these entries describe work in progress.
 - The passphrase is typed without echo and reaches OpenSSL only through a pipe; never an argument,
   environment variable, output or file. Nothing is overwritten; failures leave no partial output.
 - `docs/RELEASE-SIGNING.md`: review and rebuild steps, key making, signing, backup, recovery,
-  rotation and revocation. 62 checks (`tools/tests/test_release_key.sh`), run in CI on four systems;
+  rotation and revocation. 79 checks (`tools/tests/test_release_key.sh`), run in CI on four systems;
   CI's PKG3 helper inputs are now signed with this tool. No production key exists: TEST keys only.
+- Tool 1.1 (James's review 8198582718): passphrases over 512 UTF-8 bytes are refused (OpenSSL
+  silently keeps only 1023 bytes), for terminal and descriptor input alike, and descriptor input
+  must be exactly one line; signing and verification read a private copy of the validated
+  description bytes, never the user's path.
 
 ### Security fix: commands never pass through a shell (found during PKG3 testing)
 - On Godot 4.7.2, `OS.execute` runs a command through `/bin/sh` with each argument inside double

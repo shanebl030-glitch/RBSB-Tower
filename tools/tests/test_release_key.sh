@@ -86,6 +86,34 @@ check "without a terminal or --passphrase-fd, keygen refuses instead of reading 
 with_pw "$PW2" keygen "$KB" >/dev/null 2>&1
 KIDB="$(run key-id "$KB/release-key.pub.pem")"
 
+# --- 1b. Passphrase length limits (James 8198582718: OpenSSL keeps only 1023 bytes) -------------
+# The limit is 512 UTF-8 bytes, checked before OpenSSL sees anything, for terminal and descriptor
+# input alike; nothing is ever truncated.
+mk() { python3 -I -c 'import sys; sys.stdout.write(eval(sys.argv[1]))' "$1"; }   # builds test strings
+P512="$(mk '"p"*511+"Z"')"; P512X="$(mk '"p"*511+"Y"')"
+with_pw "$P512" keygen "$W/k512" >/dev/null 2>&1; rc=$?
+check "a 512-byte passphrase is accepted" "[ $rc -eq 0 ]"
+check "it opens the key" "with_pw '$P512' check-key '$W/k512/release-key.enc.pem' >/dev/null 2>&1"
+check "the same passphrase with only its last byte changed is refused (nothing truncated)" "! with_pw '$P512X' check-key '$W/k512/release-key.enc.pem' >/dev/null 2>&1"
+out="$(with_pw "$(mk '"p"*513')" keygen "$W/k513" 2>&1)"; rc=$?
+check "a 513-byte passphrase is refused at keygen, nothing written, with the limit named" "[ $rc -eq 1 ] && [ ! -e '$W/k513' ] && grep -q '512' <<<\"\$out\""
+out="$(with_pw "$(mk '"p"*1024')" check-key "$W/k512/release-key.enc.pem" 2>&1)"; rc=$?
+check "an over-long passphrase is refused for check-key too, as too long (not as wrong)" "[ $rc -eq 1 ] && grep -q '512' <<<\"\$out\""
+PM="$(mk '"\u00e9"*256')"; PMX="$(mk '"\u00e9"*255+"\u00e8"')"
+with_pw "$PM" keygen "$W/kmb" >/dev/null 2>&1; rc=$?
+check "multibyte: 256 two-byte characters (512 bytes) are accepted" "[ $rc -eq 0 ] && with_pw '$PM' check-key '$W/kmb/release-key.enc.pem' >/dev/null 2>&1"
+check "multibyte: a different last character of the same byte length is refused" "! with_pw '$PMX' check-key '$W/kmb/release-key.enc.pem' >/dev/null 2>&1"
+with_pw "$(mk '"\u00e9"*256+"a"')" keygen "$W/kmb513" >/dev/null 2>&1; rc=$?
+check "multibyte: 257 characters but 513 bytes are refused (bytes are counted)" "[ $rc -eq 1 ] && [ ! -e '$W/kmb513' ]"
+with_pw "$(mk '"\u20ac"*171')" keygen "$W/keuro" >/dev/null 2>&1; rc=$?
+check "multibyte: 171 three-byte characters (513 bytes) are refused" "[ $rc -eq 1 ] && [ ! -e '$W/keuro' ]"
+out="$(run check-key "$K/release-key.enc.pem" --passphrase-fd 3 3< <(printf '%s\nextra line\n' "$PW1") 2>&1)"; rc=$?
+check "descriptor input with a second line is refused, not cut at the first line" "[ $rc -eq 1 ] && grep -qi 'one line' <<<\"\$out\""
+out="$(run check-key "$K/release-key.enc.pem" --passphrase-fd 3 3< <(mk '"q"*5000') 2>&1)"; rc=$?
+check "descriptor input of 5000 bytes is refused, not truncated" "[ $rc -eq 1 ] && grep -q '512' <<<\"\$out\""
+check "descriptor input without a final newline is accepted" "run check-key '$K/release-key.enc.pem' --passphrase-fd 3 3< <(printf '%s' '$PW1') | grep -q '$KID'"
+check "descriptor input with a Windows line ending is accepted" "run check-key '$K/release-key.enc.pem' --passphrase-fd 3 3< <(printf '%s\r\n' '$PW1') | grep -q '$KID'"
+
 # --- 2. Trust files -----------------------------------------------------------------------------
 check "the trust file holds exactly the new key, active from beta 1" "python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1])); k=t[\"keys\"]; sys.exit(not(len(k)==1 and k[0][\"key_id\"]==sys.argv[2] and k[0][\"status\"]==\"active\" and k[0][\"valid_from\"]==1))' '$K/trust.json' '$KID'"
 run trust-new "$K/release-key.pub.pem" "$W/trust-new.json" >/dev/null
@@ -185,6 +213,19 @@ chmod +x "$W/fakebin/openssl"
 m="$(fresh opensslfail 0.2.0~beta2 "$KID")"
 o="$(PATH="$W/fakebin:$PATH" python3 -I "$TOOL" sign "$m" --key "$K/release-key.enc.pem" --trust "$K/trust.json" --yes --passphrase-fd 3 3< <(printf '%s\n' "$PW1") 2>&1)"; rc=$?
 check "OpenSSL failing while signing: refused, no partial signature, no temporary files" "[ $rc -eq 1 ] && nothing_left '$m'"
+# Defence in depth (James 8198582718): OpenSSL signs and verifies a private copy of the bytes that
+# were validated, never the user's path, which could change during confirmation.
+mkdir -p "$W/logbin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexec %s "$@"\n' "$W/openssl-args.log" "$(command -v openssl)" > "$W/logbin/openssl"
+chmod +x "$W/logbin/openssl"; : > "$W/openssl-args.log"
+m="$(fresh copyonly 0.2.0~beta2 "$KID")"
+PATH="$W/logbin:$PATH" python3 -I "$TOOL" sign "$m" --key "$K/release-key.enc.pem" --trust "$K/trust.json" --yes --passphrase-fd 3 3< <(printf '%s\n' "$PW1") >/dev/null 2>&1
+PATH="$W/logbin:$PATH" python3 -I "$TOOL" verify "$m" --trust "$K/trust.json" >/dev/null 2>&1
+check "signing gives OpenSSL a private copy of the validated description, not the user's file" "grep -- ' -sign ' '$W/openssl-args.log' | grep -q '/\.rbsb-sign-[^ ]*/manifest\.json\$' && ! grep -- ' -sign ' '$W/openssl-args.log' | tr ' ' '\n' | grep -qxF '$m'"
+check "the signature check after signing also reads that private copy" "grep -- ' -verify ' '$W/openssl-args.log' | head -1 | grep -q '/\.rbsb-sign-[^ ]*/manifest\.json\$'"
+check "verify reads a private copy too" "grep -- ' -verify ' '$W/openssl-args.log' | tail -1 | grep -q '/\.rbsb-verify-[^ ]*/manifest\.json\$' && ! grep -- ' -verify ' '$W/openssl-args.log' | tr ' ' '\n' | grep -qxF '$m'"
+check "the signature made that way verifies" "[ -f '$m.sig' ] && run verify '$m' --trust '$K/trust.json' | grep -q '^VERIFIED'"
+
 # Unconfirmed: no --yes and no terminal (setsid: no controlling terminal even when run from one).
 m="$(fresh noconfirm 0.2.0~beta2 "$KID")"
 o="$(setsid -w python3 -I "$TOOL" sign "$m" --key "$K/release-key.enc.pem" --trust "$K/trust.json" --passphrase-fd 3 3< <(printf '%s\n' "$PW1") < /dev/null 2>&1)"; rc=$?

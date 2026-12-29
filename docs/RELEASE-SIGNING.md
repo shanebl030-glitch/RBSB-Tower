@@ -32,7 +32,11 @@ system's own OpenSSL. It has no build step, so the reviewed file is exactly what
 - to any network service: the tool makes no network connection.
 
 **How the passphrase and key reach OpenSSL:**
-- The passphrase is typed at a terminal prompt, without echo.
+- The passphrase is typed at a terminal prompt, without echo. It must be **12 characters to 512
+  bytes** (UTF-8; for example 256 accented letters). OpenSSL silently keeps only the first 1,023
+  bytes of a passphrase (James 8198582718), so anything longer than 512 bytes is refused, never
+  cut short. Descriptor input for tests must be exactly one line; a second line or overlong data
+  is refused.
 - It reaches OpenSSL only through a pipe (`-pass fd:N`).
 - When signing, the encrypted key also goes through a pipe (`/dev/fd/N`), so no copy of it is
   made.
@@ -50,8 +54,10 @@ system's own OpenSSL. It has no build step, so the reviewed file is exactly what
 **Nothing is overwritten and nothing is half-written:**
 - Results are built in a private temporary folder, checked, then moved into place.
 - A failure leaves nothing behind.
-- A signature is checked against the trust file's copy of the key before it appears as
-  `<description>.sig`.
+- OpenSSL signs and checks a **private copy of exactly the bytes that were validated**, never the
+  description's own path, which could be changed while the confirmation waits. The signature
+  appears as `<description>.sig` only after it verifies against the trust file's copy of the key
+  and the description on disk still holds those bytes.
 
 **Signing refuses, before any passphrase is used, when:**
 - the description is not canonical or not valid by the game's rules;
@@ -121,7 +127,7 @@ Use a terminal window on your Mint computer. You do not need to be online after 
    ```bash
    python3 -I rbsb-release self-test
    ```
-3. **Choose a passphrase:** at least 12 characters; better, five or more random words.
+3. **Choose a passphrase:** 12 characters to 512 bytes; best, five or more random words.
    - Write it on paper and keep the paper somewhere safe, **apart from** the USB sticks.
    - Never type it into email, chat, GitHub, a document or a password website.
 4. **Make the key.** You will be asked for the passphrase twice:
@@ -237,7 +243,7 @@ For example, the computer was stolen while unlocked, or someone saw the passphra
 
 ---
 
-## 6. What is tested (tools/tests/test_release_key.sh, run in CI on four systems)
+## 6. What is tested (tools/tests/test_release_key.sh: 79 checks, run in CI on four systems)
 
 **Positive:**
 - The key is made encrypted (AES-256-CBC, PBKDF2-HMAC-SHA256, 600,000 rounds), RSA-3072, with
@@ -262,6 +268,17 @@ For example, the computer was stolen while unlocked, or someone saw the passphra
 - Process: OpenSSL failing mid-signing; no confirmation; an existing signature (never
   overwritten).
 - keygen refuses an existing folder, a short passphrase, or reading a passphrase from stdin.
+- Passphrase limits:
+  - 512 bytes is accepted, and the same passphrase with only its last byte changed is refused, so
+    nothing is truncated;
+  - 513 bytes is refused at keygen (also on a real terminal) and at check-key;
+  - multibyte: 256 two-byte letters are accepted, and a different last letter is refused;
+    257 letters making 513 bytes, or 171 three-byte characters, are refused (bytes are counted);
+  - descriptor input with a second line, or 5,000 bytes, is refused;
+  - no final newline, or a Windows line ending, is accepted.
+- A description changed while the confirmation waits is refused, with nothing written.
+- OpenSSL's own arguments are logged to show that signing, the check after signing and `verify`
+  all read the private copy, never the user's file.
 - `verify` refuses a description changed after signing, the wrong trust file, or a changed
   package.
 
@@ -269,7 +286,7 @@ For example, the computer was stolen while unlocked, or someone saw the passphra
 are sampled hundreds of times. The passphrase never appears there, nor in the output, nor in any
 written file.
 
-**Mutations:** ten deliberate weakenings of the tool were each caught:
+**Mutations:** sixteen deliberate weakenings of the tool were each caught:
 - retired key allowed;
 - package hash unchecked;
 - readable key allowed;
@@ -279,7 +296,13 @@ written file.
 - weak PBKDF2;
 - rotation off by one;
 - signature written in place;
-- no confirmation.
+- no confirmation;
+- the terminal length check removed;
+- both length checks removed;
+- only the first line of descriptor input taken;
+- characters counted instead of bytes;
+- signing reading the user's path;
+- `verify` reading the user's path.
 
 **End to end:** CI's PKG3 inputs are signed with this tool and an encrypted key. The root helper
 then installs, refuses tampering, replays and downgrades on Ubuntu 22.04/24.04 and the Mint 21/22
