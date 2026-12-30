@@ -1178,16 +1178,29 @@ func _street_routes(movie: bool) -> void:
 	var frame := func(zoom: float) -> void:
 		_frame_world(27.0, 0.8, zoom)
 	if movie:
-		game.run_ticks(game.sim.day_start(1) + 11 * 3600 + 40 * 60 - game.sim.now())
-		frame.call(1.6)
+		game.run_ticks(game.sim.day_start(1) + 11 * 3600 + 30 * 60 - game.sim.now())
+		_frame_world(27.0, 1.2, 0.95) # both buildings and the whole crossing
 		await _frames(3)
 		var f0 := Engine.get_frames_drawn()
 		var t0 := game.state.clock.seconds
-		game.set_speed(SimClock.Speed.NORMAL)
+		# Who is filmed on the open pavement between the buildings (the lambda holds the game, not
+		# the simulation, and is disconnected after filming).
+		var crossers := {}
+		var g := game
+		var count := func(_t: int) -> void:
+			for p: Person in g.sim.people.values():
+				if g.sim.on_street(p) and not g.sim.network.is_walkable(p.floor, p.x):
+					crossers[p.id] = true
+		game.sim.ticked.connect(count)
+		game.set_speed(SimClock.Speed.FAST) # 3x: the whole lunch window (11:30-13:45) in 90 s
 		await _frames(45 * 60)
 		game.set_speed(SimClock.Speed.PAUSED)
+		game.sim.ticked.disconnect(count)
+		var founder := game.sim.founder()
 		_write_json("street-routes-movie%s.json" % _suffix(), {"start_frame": f0, "end_frame": Engine.get_frames_drawn(),
-			"start_tick": t0, "end_tick": game.state.clock.seconds, "people_style": "classic", "verify": Array(game.sim.verify())})
+			"start_tick": t0, "end_tick": game.state.clock.seconds, "speed": "3x", "people_style": "classic",
+			"people_filmed_crossing": crossers.size(), "founder_filmed_crossing": founder != null and crossers.has(founder.id),
+			"verify": Array(game.sim.verify())})
 		return
 	var crossed := {}
 	var on_open := func() -> Person:
