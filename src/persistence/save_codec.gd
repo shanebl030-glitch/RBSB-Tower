@@ -36,7 +36,9 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 15
+const SCHEMA_VERSION := 16
+## L1: office workers' lunch breaks ("lunches" and the lunch takings).
+const LUNCH_VERSION := 16
 ## M3: a tower with the founder's Manager's Office (a room type older builds do not know).
 const MANAGER_OFFICE_VERSION := 15
 ## M1-T: the founder's circuit counter ("stops" in "founder_day").
@@ -77,6 +79,11 @@ const LOBBY_LAYER_VERSION := 8
 ## Format 15 (M3, PR #3) adds no field: it may hold the founder's Manager's Office, a room type an
 ## M1-T build does not know (it then says the save is from a newer version). Written only while one
 ## stands; otherwise the older formats as before.
+## Format 16 (L1, PR #3) adds, to the simulation: "lunches" ({"day", "done": worker ids whose lunch
+## is over today, "active": [person id, café id, phase, until, length, eaten, rechosen, why]}),
+## to "book": "lunch_visits" ([café id, lunch guests served today]), and to each day report:
+## "lunch_guests" and "lunch_income". Written from the first lunch break on, for good; before it,
+## the older formats as before (an older file's days had no lunch guests: 0 is supplied).
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## More than any shaft's span can hold (format 12 "skip").
@@ -88,7 +95,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
 static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10, 10: _migrate_10_to_11,
-		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14, 14: _migrate_14_to_15}
+		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14, 14: _migrate_14_to_15, 15: _migrate_15_to_16}
 
 
 class DecodeResult:
@@ -120,6 +127,14 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 			# The founder has had no task yet (version_for): nothing of his day is recorded.
 			snap.erase("outings")
 			snap.erase("founder_day")
+		if version < LUNCH_VERSION:
+			# Nobody has had a lunch break yet (version_for): no record, no lunch takings.
+			snap.erase("lunches")
+			var book: Dictionary = snap["book"]
+			book.erase("lunch_visits")
+			for r: Dictionary in book["history"]:
+				for k: String in DayBook.LUNCH_REPORT_KEYS:
+					r.erase(k)
 		state_dict["sim"] = snap
 	var doc := {
 		"format": FORMAT_ID,
@@ -137,6 +152,8 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 ## (B3.2, kept for good), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
+	if sim != null and sim.has_lunches():
+		return LUNCH_VERSION
 	if has_manager_office(state):
 		return MANAGER_OFFICE_VERSION
 	if sim != null and sim.has_founder_day():
@@ -311,6 +328,9 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 					(fday as Dictionary)["stops"] = 0
 				elif not (fday as Dictionary).has("stops"):
 					return _fail(out, "The save file has no record of the founder's circuit.")
+			var lunch_problem := _lunch_keys(sim_data, version.value, state.clock.day())
+			if lunch_problem != "":
+				return _fail(out, lunch_problem)
 		var restored: Variant = TowerSim.from_snapshot(state, sim_data)
 		if restored is String:
 			return _fail(out, "The save file's people and lifts are invalid: %s" % restored)
@@ -319,6 +339,8 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 			out.sim.lift_rechoice_seen = true # format 11 is kept for good (B3.2)
 		if version.value >= OUTING_VERSION:
 			out.sim.founder_day.used = true # format 13 is kept for good (M1)
+		if version.value >= LUNCH_VERSION:
+			out.sim.lunch_seen = true # format 16 is kept for good (L1)
 	out.ok = true
 	out.state = state
 	return out
@@ -732,6 +754,37 @@ static func _migrate_12_to_13(doc: Dictionary, _rules: GameRules) -> Variant:
 ## Schema 13 -> 14 (M1-T): nothing stored changes. Format 14 adds the founder's circuit counter
 ## ("stops" in "founder_day"); decode supplies 0 (no circuit under way) for a format 13 file.
 static func _migrate_13_to_14(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
+## L1: a file older than format 16 holds no lunch record, no lunch takings and no lunch figures in
+## its day reports: an empty record and zeros are supplied. A format 16 file must hold them all.
+static func _lunch_keys(sim_data: Dictionary, version: int, today: int) -> String:
+	var bad := "The save file has an invalid structure for its format version."
+	var book: Variant = sim_data.get("book", null)
+	if typeof(book) != TYPE_DICTIONARY or typeof((book as Dictionary).get("history", null)) != TYPE_ARRAY:
+		return "" # (SimRestore reports the damaged accounts)
+	if version >= LUNCH_VERSION:
+		if not sim_data.has("lunches") or not (book as Dictionary).has("lunch_visits"):
+			return "The save file has no record of lunch breaks."
+		return ""
+	if sim_data.has("lunches") or (book as Dictionary).has("lunch_visits"):
+		return bad
+	sim_data["lunches"] = {"day": today, "done": [], "active": []} # (as a new simulation has it)
+	book["lunch_visits"] = []
+	for r: Variant in book["history"]:
+		if typeof(r) != TYPE_DICTIONARY:
+			continue # (SimRestore reports it)
+		for k: String in DayBook.LUNCH_REPORT_KEYS:
+			if (r as Dictionary).has(k):
+				return bad
+			r[k] = 0
+	return ""
+
+
+## Schema 15 -> 16 (L1): nothing stored changes. Format 16 adds the lunch record and takings, which
+## decode supplies (empty, zero) for an older file and refuses in one (by the file's own version).
+static func _migrate_15_to_16(doc: Dictionary, _rules: GameRules) -> Variant:
 	return doc.duplicate(true)
 
 

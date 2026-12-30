@@ -441,8 +441,13 @@ func test_midnight_books_rent_takings_and_upkeep_exactly() -> void:
 			rent += t.rent_per_day
 	var visitors := int(r["visitors"])
 	check(visitors > 0 and visitors <= 3 * rules.get_type("cafe").capacity, "café visitors served (%d)" % visitors)
-	var takings := visitors * rules.get_type("cafe").revenue_per_guest
-	check_eq(DayBook.sum_of(r["income"]), rent + takings, "income = rent + café takings")
+	# L1 (option A): each served lunch guest also pays the café's price once; every one of the 36
+	# staff lunches today (three cafés seat 48 lunch guests at once), and the report keeps them apart.
+	var lunch_guests := int(r["lunch_guests"])
+	check_eq(lunch_guests, 6 * 6, "every member of staff was served lunch once")
+	check_eq(int(r["lunch_income"]), lunch_guests * rules.get_type("cafe").revenue_per_guest, "lunch takings = lunch guests x price")
+	var takings := (visitors + lunch_guests) * rules.get_type("cafe").revenue_per_guest
+	check_eq(DayBook.sum_of(r["income"]), rent + takings, "income = rent + café takings (visitors and lunch guests)")
 	check_eq(int(r["income"].get("cafe", 0)), takings, "takings booked against the café")
 	check_eq(DayBook.sum_of(r["expenses"]), upkeep, "expenses = upkeep of every structure")
 	check_eq(int(r["expenses"].get("lift", 0)), rules.get_type("lift").upkeep_for(state.get_room(lift.id).height), "lift upkeep includes its floors")

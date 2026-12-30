@@ -42,6 +42,7 @@
 			"occupants": 0,
 			"guests_per_day": 40,
 			"revenue_per_guest": 30,
+			"lunch_capacity": 16,
 			"description": "Compact café with counter seating. Visitors drop in from the street during the day. Any floor, including basements."
 		},
 		{

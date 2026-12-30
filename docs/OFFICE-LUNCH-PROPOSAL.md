@@ -176,4 +176,35 @@ into the next beta: PKG3/PKG4 and the beta are not held back for it.
 - **Gate:** L1 follows its own implementation and review gate. The installer (PKG3/PKG4) and the
   first private beta are not delayed for L1.
 
+## 8. Implementation notes (L1a/L1b, for review)
+Decisions taken while building, each reversible and tunable in `src/core/sim/lunch.gd`:
+- **Workers keep their office.** `room_id` stays the office; a `Lunch` record holds the café and
+  `TowerSim.place_of()` says where a worker actually is (the café while going or eating). Drawing,
+  spots, lighting, inspectors and save validation all read `place_of`.
+- **Jammed lifts (`TOO_BUSY`, found during regression testing).** On the B3 rush tower (~660 people
+  on one shaft) lunch trips queued for hours and lunches were still under way at 18:30. Now a café
+  more than `MAX_TRIP` = 15 min away by the live route estimate is passed over, and anyone still
+  waiting for the lift on their own floor `MAX_WAIT` = 10 min after setting off gives up and lunches
+  at the desk. Every lunch on that tower is now over by 16:00. **Known limitation:** the B3 live
+  wait estimate under-reads a saturated shaft whose cars arrive full from the ground floor
+  (estimates 7–14 min against actual trips of 15–140 min measured), so many still set off and then
+  give up; the afternoon lift queue on that tower stays longer than with no lunches (181 waiting at
+  16:00 against 82). Proposed follow-up (B3, separate approval): let the estimate see full cars.
+- **Deciding ahead (`DECIDE_LEAD` = 3 min).** A worker going to a café decides 3 minutes before
+  leaving the desk (the café's place is held), so the painter, told by `TowerSim.stays_at_wake()`
+  which wake-ups are departures, walks them to the door smoothly; a desk lunch or its end never
+  starts a walk-out. 3 min covers crossing the widest room (12 bays) with margin (tested).
+- **Café inspector:** "Visitors now: N · Today: N" and "Lunch: N of 16 · Today: N", one line each,
+  so the inspector keeps its height and the Demolish button stays in view at 1024×720; the café's
+  takings are in Finances (visitor and lunch lines).
+- **Drawing continuity (found by the natural-morning continuity test).** Someone who gives up on
+  a lift queue walks from the place they were drawn in the queue instead of jumping to the landing
+  (presentation memory in `SimLayer`, nothing saved; at high speed, when they may already have
+  ridden elsewhere, there is no walk-out). Separately, a latent M1 case surfaced by the busier
+  lunchtime lifts: the founder looking into a queue arrives the moment he steps off the car, and is
+  now drawn stepping out of his slot like everyone else instead of appearing at the landing.
+- **Save format 16** (`SaveCodec.LUNCH_VERSION`): `sim.lunches` = {day, done, active}, `book.lunch_visits`,
+  and `lunch_guests`/`lunch_income` in each day report; a pre-16 file is given an empty record and
+  zeros and is refused if it holds any of them.
+
 Created By Shane BlackbuRn

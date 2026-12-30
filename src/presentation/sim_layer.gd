@@ -75,6 +75,13 @@ var _tags: Array = [] # [world position, text] gathered while painting, drawn as
 ## F2/N2: the person picked in the inspector (a quiet ring) and the one just found with Find
 ## (a pulsing ring and their name for HIGHLIGHT_SECONDS of real time). 0 = nobody.
 var selected_person_id: int = 0
+## Someone who leaves a queue without boarding (L1: a lunch-goer who gives up on the lifts) walks
+## from the place they were drawn in the queue rather than jumping to the landing: the feet each
+## waiter was drawn at last layout, and for each such leaver [from, since (tick + alpha), ticks].
+## Presentation memory only, for the sim it was made for (see _queue_memory_for).
+var _queued_at: Dictionary = {}
+var _leaving_queue: Dictionary = {}
+var _queue_memory_sim: TowerSim = null
 var highlight_id: int = 0
 var highlight_left: float = 0.0
 const HIGHLIGHT_SECONDS := 4.0
@@ -718,12 +725,14 @@ func room_view(p: Person) -> Variant:
 		return null
 	if room_view_probe.is_valid():
 		room_view_probe.call()
-	var room := state.get_room(p.room_id)
+	# L1: a worker at lunch is in the café (a guest's spot there), not at their own desk.
+	var place_id := sim.place_of(p)
+	var room := state.get_room(place_id)
 	if room == null:
 		return null
 	var seg: RoomActivity.Segment = _segment_at(p, sim.now(), room) if _has_activity(p, room) else null
 	var act := seg.act if seg != null else -1
-	var place := _place_world(p.room_id, act, p.spot)
+	var place := _place_world(place_id, act, p.spot)
 	if place.is_empty():
 		return null
 	var now := float(sim.now()) + alpha
@@ -742,7 +751,7 @@ func room_view(p: Person) -> Variant:
 		t0 = float(seg.start)
 	elif seg != null and (p.room_since < 0 or p.room_since <= seg.start):
 		var prev: RoomActivity.Segment = _segment_at(p, seg.start - 1, room)
-		var pp := _place_world(p.room_id, prev.act if prev != null else act, p.spot)
+		var pp := _place_world(place_id, prev.act if prev != null else act, p.spot)
 		if not pp.is_empty():
 			origin = pp[0]
 			origin_shade = pp[3]
@@ -760,10 +769,11 @@ func room_view(p: Person) -> Variant:
 	if seg != null and float(seg.stop) - now < SIT_TICKS + LIE_TICKS + 2.0:
 		var nxt: RoomActivity.Segment = _segment_at(p, seg.stop, room)
 		if nxt != null and nxt.act != act:
-			var np := _place_world(p.room_id, nxt.act, p.spot)
+			var np := _place_world(place_id, nxt.act, p.spot)
 			if np.is_empty() or (np[0] as Vector2) != target or int(np[4]) != int(place[4]):
 				rest = minf(rest, float(seg.stop) - now)
-	var until_out := INF if p.next_tick < 0 else float(p.next_tick) - now
+	# L1: a wake-up that keeps them here (a lunch decision, a desk lunch ending) is no departure.
+	var until_out := INF if p.next_tick < 0 or sim.stays_at_wake(p) else float(p.next_tick) - now
 	if until_out < INF:
 		rest = minf(rest, until_out - door.distance_to(target) / WALK_PX_PER_TICK)
 	# Setting off: from where they are to the door.
@@ -930,6 +940,20 @@ func exit_view(car: LiftCar, r: RoomInstance, p: Person) -> Variant:
 	return Vector3(at.x, at.y, w.z)
 
 
+## Feet of someone getting off car `lid` who is already where they stand (`to`): from their slot
+## in the car to `to` over the transfer, as exit_view does for walkers.
+func _stepping_out(lid: int, pid: int, to: Vector2) -> Vector2:
+	var car := sim.cars[lid]
+	var r := state.get_room(lid)
+	var slot := car.slots.find(pid)
+	if r == null or slot < 0 or car.bottom != r.floor_index or car.top != r.top_floor():
+		return to
+	var rect := WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height)
+	var car_rect := TransportArt.car_rect(rect.size, float(r.top_floor() - car.floor_index()))
+	var sf := TransportArt.rider_slot_foot(car_rect, slot)
+	return (rect.position + Vector2(sf.x, sf.y)).lerp(to, crossing_progress(car))
+
+
 ## Every person drawn now and their feet in world space (person id -> Vector2): queue, crossing,
 ## walkers and climbers, and riders in their slots. The painters draw exactly these; tests check
 ## them (one entry per person, and continuity from frame to frame).
@@ -959,11 +983,20 @@ func people_layout() -> Dictionary:
 func _layout_entries(view: Rect2 = Rect2()) -> Array:
 	var out: Array = []
 	var front: Array = []
+	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car
+	for lid: int in sim.cars:
+		var car := sim.cars[lid]
+		if car.step > 0 and car.crossing > 0 and not car.passengers.has(car.crossing):
+			exiting[car.crossing] = lid
 	for pid: int in _sorted_room_people(view):
 		var v: Variant = room_view(sim.people[pid])
 		if v == null:
 			continue
 		var rv: Array = v
+		if exiting.has(pid):
+			# Arrived the moment they stepped off (the founder looking into a queue at that very
+			# landing): they still step out of their slot to where they stand.
+			rv[0] = _stepping_out(exiting[pid], pid, rv[0])
 		var entry := [pid, rv[0], rv[1], rv[2], rv[3], rv[4], rv[5], rv[6], rv[7]]
 		if rv[3] < 1.0:
 			out.append(entry)
@@ -972,14 +1005,15 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 	out.append_array(front)
 	var places := queue_places()
 	_last_places = places
-	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car
-	for lid: int in sim.cars:
-		var car := sim.cars[lid]
-		if car.step > 0 and car.crossing > 0 and not car.passengers.has(car.crossing):
-			exiting[car.crossing] = lid
 	var ids: Array[int] = []
 	ids.assign(sim.people.keys())
 	ids.sort() # stable draw order
+	if _queue_memory_sim != sim:
+		_queue_memory_sim = sim
+		_queued_at.clear()
+		_leaving_queue.clear()
+	var queued_now: Dictionary = {}
+	var t_now := float(sim.now()) + alpha
 	# Queue: the back lane, slightly higher and shaded, so people walking out pass in front.
 	for pid: int in ids:
 		var p: Person = sim.people[pid]
@@ -993,6 +1027,7 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 			var pv: Vector3 = v
 			var walking := absf(pv.z - queue_side(p.lift_direction())) < 0.01
 			out.append([pid, Vector2(pv.x, pv.y - QUEUE_LANE_RISE), pv.z, walking, QUEUE_SHADE])
+			queued_now[pid] = Vector2(pv.x, pv.y - QUEUE_LANE_RISE)
 	# Boarders crossing the doors: from their place in the queue to their slot in the car.
 	for lid: int in sim.cars:
 		var car := sim.cars[lid]
@@ -1021,7 +1056,31 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 		if v == null:
 			continue
 		var pv: Vector3 = v
-		out.append([pid, Vector2(pv.x, pv.y), pv.z, true, 1.0])
+		var feet := Vector2(pv.x, pv.y)
+		var facing := pv.z
+		if not exiting.has(pid):
+			if _queued_at.has(pid) and not _leaving_queue.has(pid):
+				var from: Vector2 = _queued_at[pid]
+				# Same floor and near where they queued (at high speed several ticks pass between
+				# layouts, and someone may have ridden elsewhere in between: then no walk-out).
+				if absf(from.y - feet.y) <= QUEUE_LANE_RISE + 1.0 and absf(from.x - feet.x) <= QUEUE_START + 40.0 * QUEUE_GAP:
+					_leaving_queue[pid] = [from, t_now, maxf(1.0, from.distance_to(feet) / WALK_PX_PER_TICK)]
+			if _leaving_queue.has(pid):
+				var lq: Array = _leaving_queue[pid]
+				var k := (t_now - float(lq[1])) / float(lq[2])
+				if k >= 1.0 or k < 0.0:
+					_leaving_queue.erase(pid)
+				else:
+					var at := (lq[0] as Vector2).lerp(feet, k)
+					if absf(feet.x - at.x) > 0.01:
+						facing = signf(feet.x - at.x)
+					feet = at
+		out.append([pid, feet, facing, true, 1.0])
+	for pid: int in _leaving_queue.keys():
+		var lp: Person = sim.people.get(pid)
+		if lp == null or lp.state != Person.State.WALKING:
+			_leaving_queue.erase(pid)
+	_queued_at = queued_now
 	return out
 
 

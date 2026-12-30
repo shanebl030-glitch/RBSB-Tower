@@ -231,6 +231,10 @@ func _run() -> void:
 			await _m3_office()
 		"b3-rush":
 			await _b3_rush()
+		"l1-lunch":
+			await _l1_lunch(false)
+		"l1-lunch-movie":
+			await _l1_lunch(true)
 		"b32-rush":
 			await _b32_rush(false)
 		"b32-movie":
@@ -1098,6 +1102,155 @@ func _b3_rush() -> void:
 		"at_1000": {"boardings": s["n"], "p50": s["p50"], "p95": s["p95"], "max": s["max"],
 			"long_share": s["long_share"], "busiest_hour": s["busiest_hour"], "peaks": peaks}})
 	game.close_all_modals()
+
+
+## The L1 test tower (tests/unit/test_l1_lunch.gd): 64 bays, lobbies on G, lifts G-5 at bays 16
+## and 40; on floors 1-4 six offices (bays 0-47) and two cafés (48-59); flats and a café on 5.
+func _l1_tower() -> TowerState:
+	var rules := GameRules.load_default()
+	rules.starting_balance = GameRules.MAX_MONEY / 10
+	var state := TowerState.new(rules)
+	var next := 1
+	var put := func(t: String, x: int, f: int, h: int, n: int) -> void:
+		state.restore_room(RoomInstance.new(n, t, x, f, rules.get_type(t).width_bays, h))
+	var plan: Array = []
+	for sx: int in [16, 40]:
+		plan.append(["lift", sx, 0, 6])
+	for x in range(0, 60, 6):
+		plan.append(["lobby", x, 0, 1])
+	for f in range(1, 5):
+		for x in range(0, 48, 8):
+			plan.append(["office", x, f, 1])
+		plan.append(["cafe", 48, f, 1])
+		plan.append(["cafe", 54, f, 1])
+	for x in range(0, 48, 12):
+		plan.append(["apartment", x, 5, 1])
+	plan.append(["cafe", 48, 5, 1])
+	for e: Array in plan:
+		put.call(e[0], e[1], e[2], e[3], next)
+		next += 1
+	state.restore_counters(rules.starting_balance, 0, 0, next)
+	return state
+
+
+## L1 (docs/OFFICE-LUNCH-PROPOSAL.md): office workers' lunch breaks on the L1 test tower, Classic
+## figures. Stills: a café at 12:35 with its lunch guests and inspector, a worker's panel at lunch,
+## an office's inspector, the same floor after lunch, and next morning's Finances; the JSON holds
+## the inspector texts and the day's lunch histogram (5-minute bins). `movie`: the lunch hour at
+## 3x for --write-movie (no stills).
+func _l1_lunch(movie: bool) -> void:
+	await _start_new_game()
+	var state := _l1_tower()
+	game._begin_play(state)
+	game.set_speed(SimClock.Speed.PAUSED)
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	game._apply_settings()
+	game.sim.founder_visits = false
+	game.sim.stage_full_occupancy()
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	var bins := {} # 5-minute bin -> [set off, at the café, back, desk lunches started]
+	var ev_index := {Lunch.Event.SET_OFF: 0, Lunch.Event.AT_CAFE: 1, Lunch.Event.BACK: 2, Lunch.Event.DESK_START: 3}
+	game.sim.lunch_logged.connect(func(_pid: int, ev: int, _room: int, _why: int) -> void:
+		if not ev_index.has(ev):
+			return
+		var b := (game.sim.now() % SimClock.SECONDS_PER_DAY) / 300
+		var row: Array = bins.get(b, [0, 0, 0, 0])
+		row[ev_index[ev]] += 1
+		bins[b] = row)
+	var floor_f := 2
+	var frame := func(zoom: float) -> void:
+		_frame_world(40.0, floor_f + 0.5, zoom)
+	if movie:
+		game.run_ticks(game.sim.day_start(1) + 11 * 3600 + 40 * 60 - game.sim.now())
+		frame.call(1.3)
+		await _frames(3)
+		var f0 := Engine.get_frames_drawn()
+		var t0 := game.state.clock.seconds
+		game.set_speed(SimClock.Speed.FAST)
+		await _frames(30 * 60)
+		game.set_speed(SimClock.Speed.PAUSED)
+		_write_json("l1-lunch-movie%s.json" % _suffix(), {"start_frame": f0, "end_frame": Engine.get_frames_drawn(),
+			"start_tick": t0, "end_tick": game.state.clock.seconds, "people_style": "classic", "verify": Array(game.sim.verify())})
+		return
+	var shots: Array = []
+	var snap := func(file: String, text: String) -> void:
+		shots.append({"file": file, "tick": game.sim.now(), "inspector": text})
+	game.run_ticks(game.sim.day_start(1) + 12 * 3600 + 35 * 60 - game.sim.now())
+	# The busiest café on floor 2 at 12:35.
+	var cafe: RoomInstance = null
+	var best := -1
+	for r: RoomInstance in state.rooms():
+		if r.type_id == "cafe" and r.floor_index == floor_f and game.sim.lunch_counts().get(r.id, 0) > best:
+			best = game.sim.lunch_counts().get(r.id, 0)
+			cafe = r
+	_expect(cafe != null and best > 0, "a café on floor 2 has lunch guests at 12:35 (%d)" % best)
+	if cafe == null:
+		return
+	game.set_tool(Hud.TOOL_SELECT)
+	game.selected_room_id = cafe.id
+	game._show_selected_info()
+	_frame_world(cafe.bay + cafe.width * 0.5, floor_f + 0.5, 2.0)
+	await _frames(20)
+	var cafe_text := RoomStatus.describe(game.sim, cafe)
+	_expect(cafe_text.contains("Lunch: "), "the café inspector shows its lunch guests: %s" % cafe_text)
+	if out_dir != "":
+		await _shot("l1-lunch-1-cafe-1235")
+	snap.call("l1-lunch-1-cafe-1235", cafe_text)
+	var eater: Person = null
+	for l: Lunch in game.sim.lunches.values():
+		if l.cafe_id == cafe.id and l.phase == Lunch.Phase.EATING:
+			eater = game.sim.people[l.person_id]
+			break
+	_expect(eater != null, "someone is eating there")
+	var office: RoomInstance = null
+	if eater != null:
+		game.select_person(eater.id)
+		await _frames(20)
+		var who := PersonStatus.describe(game.sim, game.state, eater)
+		_expect(who.contains("At lunch: "), "their panel says they are at lunch: %s" % who)
+		if out_dir != "":
+			await _shot("l1-lunch-2-worker-at-lunch")
+		snap.call("l1-lunch-2-worker-at-lunch", who)
+		office = state.get_room(eater.room_id)
+	if office != null:
+		game.selected_room_id = office.id
+		game._show_selected_info()
+		_frame_world(office.bay + office.width * 0.5, office.floor_index + 0.5, 2.0)
+		await _frames(20)
+		var otext := RoomStatus.describe(game.sim, office)
+		_expect(otext.contains("at lunch"), "the office counts staff at lunch: %s" % otext)
+		if out_dir != "":
+			await _shot("l1-lunch-3-office-1235")
+		snap.call("l1-lunch-3-office-1235", otext)
+	game.run_ticks(game.sim.day_start(1) + 15 * 3600 - game.sim.now())
+	game.selected_room_id = cafe.id
+	game._show_selected_info()
+	_frame_world(cafe.bay + cafe.width * 0.5, floor_f + 0.5, 2.0)
+	await _frames(20)
+	_expect(game.sim.lunches.is_empty(), "every lunch is over by 15:00 (%d under way)" % game.sim.lunches.size())
+	if out_dir != "":
+		await _shot("l1-lunch-4-after-lunch-1500")
+	snap.call("l1-lunch-4-after-lunch-1500", RoomStatus.describe(game.sim, cafe))
+	game.run_ticks(game.sim.day_start(2) + 9 * 3600 - game.sim.now())
+	game.open_finances()
+	await _frames(10)
+	var r1 := game.sim.book.last_report()
+	_expect(int(r1.get("lunch_income", 0)) > 0, "day 1 booked lunch takings")
+	if out_dir != "":
+		await _shot("l1-lunch-5-finances-day2")
+	game.close_all_modals()
+	var hist := []
+	var keys := bins.keys()
+	keys.sort()
+	for b: int in keys:
+		hist.append(["%02d:%02d" % [b * 5 / 60, b * 5 % 60]] + bins[b])
+	_write_json("l1-lunch%s.json" % _suffix(), {"shots": shots, "people": game.sim.people.size(),
+		"day1": {"lunch_guests": r1.get("lunch_guests", 0), "lunch_income": r1.get("lunch_income", 0),
+			"visitors": r1.get("visitors", 0), "cafe_income": r1["income"].get("cafe", 0)},
+		"histogram_columns": ["bin start", "set off", "at the café", "back at the desk", "desk lunches started"],
+		"histogram": hist, "verify": Array(game.sim.verify())})
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
 
 
 func _fs1_founder() -> void:

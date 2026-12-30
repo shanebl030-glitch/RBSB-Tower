@@ -17,7 +17,11 @@ static func role(p: Person) -> String:
 
 ## "Office, Floor 3" for the person's own room (their office, home, café today).
 static func place(state: TowerState, p: Person) -> String:
-	var r := state.get_room(p.room_id)
+	return place_of_room(state, state.get_room(p.room_id))
+
+
+## "Café, Floor 3" for room `r`.
+static func place_of_room(state: TowerState, r: RoomInstance) -> String:
 	if r == null:
 		return "no room"
 	var t := state.rules.get_type(r.type_id).display_name if state.rules.has_type(r.type_id) else r.type_id
@@ -32,7 +36,15 @@ static func floor_title(floor_index: int) -> String:
 	return "Floor %d" % floor_index
 
 
-static func activity(p: Person) -> String:
+## `sim` given: an office worker's lunch break shows as "At lunch" (in the café) or "Lunch at the
+## desk" while they are in a room; on the move, how they travel as for everyone.
+static func activity(p: Person, sim: TowerSim = null) -> String:
+	if sim != null and p.state == Person.State.IN_ROOM and sim.lunches.has(p.id):
+		var l: Lunch = sim.lunches[p.id]
+		if l.phase == Lunch.Phase.EATING:
+			return "At lunch"
+		if l.phase == Lunch.Phase.AT_DESK:
+			return "Lunch at the desk"
 	match p.state:
 		Person.State.AWAY:
 			return "Out of the building"
@@ -116,6 +128,39 @@ static func reason_text(sim: TowerSim, state: TowerState, o: Outing) -> String:
 	return "Afternoon break."
 
 
+## L1: an office worker's lunch break in plain words (one line), or "" when they have none now.
+static func lunch_line(sim: TowerSim, state: TowerState, p: Person) -> String:
+	var l: Lunch = sim.lunches.get(p.id)
+	if l == null:
+		return ""
+	match l.phase:
+		Lunch.Phase.GOING:
+			return "Going to lunch: %s" % place_of_room(state, state.get_room(l.cafe_id))
+		Lunch.Phase.EATING:
+			return "At lunch: %s · until about %s" % [place_of_room(state, state.get_room(l.cafe_id)), _clock(l.until)]
+		Lunch.Phase.RETURNING:
+			return "Back from lunch: returning to the desk"
+	return "Lunch at the desk until about %s: %s" % [_clock(l.until), lunch_why(l.why)]
+
+
+## Why a worker lunches at the desk.
+static func lunch_why(why: Lunch.Why) -> String:
+	match why:
+		Lunch.Why.ALL_FULL:
+			return "every café is full."
+		Lunch.Why.NO_CAFE:
+			return "no café can be reached."
+		Lunch.Why.CAFE_LOST:
+			return "the café could no longer be reached."
+		Lunch.Why.TOO_BUSY:
+			return "the lift queues are too long to reach a café."
+	return "by choice."
+
+
+static func _clock(t: int) -> String:
+	return "%02d:%02d" % [(t % SimClock.SECONDS_PER_DAY) / 3600, (t % 3600) / 60]
+
+
 ## The inspector's details (the name is the panel's title).
 static func describe(sim: TowerSim, state: TowerState, p: Person) -> String:
 	var lines: Array[String] = []
@@ -126,6 +171,9 @@ static func describe(sim: TowerSim, state: TowerState, p: Person) -> String:
 		Person.Kind.WORKER:
 			lines.append("Office worker")
 			lines.append("Works in: %s" % place(state, p))
+			var lunch := lunch_line(sim, state, p)
+			if lunch != "":
+				lines.append(lunch)
 		Person.Kind.RESIDENT:
 			lines.append("Resident")
 			lines.append("Lives in: %s" % place(state, p))
@@ -133,7 +181,7 @@ static func describe(sim: TowerSim, state: TowerState, p: Person) -> String:
 			lines.append("Visitor (leaves after the visit, so cannot be named)")
 			lines.append("Visiting: %s" % place(state, p))
 	if not (p.kind == Person.Kind.FOUNDER and p.state == Person.State.IN_ROOM):
-		lines.append("Now: %s" % activity(p)) # (M1: in a room, his task lines say it all)
+		lines.append("Now: %s" % activity(p, sim)) # (M1: in a room, his task lines say it all)
 	if sim.can_rename(p):
 		lines.append("Name: up to %d letters, digits, spaces and ' . & -" % TowerSim.MAX_NAME_LENGTH)
 	return "\n".join(lines)
@@ -141,4 +189,4 @@ static func describe(sim: TowerSim, state: TowerState, p: Person) -> String:
 
 ## One Find result: name, role and place, so people with the same name can be told apart.
 static func result_line(sim: TowerSim, state: TowerState, p: Person) -> String:
-	return "%s — %s, %s · %s" % [sim.person_name(p), role(p), place(state, p), activity(p)]
+	return "%s — %s, %s · %s" % [sim.person_name(p), role(p), place(state, p), activity(p, sim)]

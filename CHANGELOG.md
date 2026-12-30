@@ -7,6 +7,29 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### L1: staggered office-worker lunch breaks (James 8200721284; awaiting review)
+- Every office worker in at lunchtime takes one lunch break a day, at their own time between
+  11:30 and 14:00 (a bell-shaped spread around 12:30; late arrivals soon after sitting down, until
+  13:45), for 30 to 60 minutes, back at the same desk by about 14:30 at the latest. Desks empty and
+  refill gradually; evening departures are unchanged.
+- They walk or ride to the best café with room (nearer floors first, travel time plus crowding; at
+  most 16 lunch guests per café at once, `lunch_capacity` in `data/game_rules.json`), and lunch at
+  their desk when no café can be reached, every café is full, or the lifts are jammed (a café more
+  than 15 minutes away by the live estimate, or still waiting for the lift on their own floor after
+  10 minutes). A café demolished or cut off mid-lunch sends its guests back to their desks.
+- Each served lunch guest pays the café's $30 once (option A): Finances shows café visitor and
+  lunch takings on separate lines and today's lunch guests; visitors are unchanged.
+- Inspectors: a worker shows "Going to lunch / At lunch: Café, Floor N · until about HH:MM / Back
+  from lunch / Lunch at the desk until about HH:MM: <reason>"; Find shows "At lunch"; an office
+  counts only staff at their desks and how many are at lunch; a café shows its lunch guests of its
+  16. Help has a "Lunch breaks" row. Workers at lunch are drawn in the café; empty desks go dark.
+- Save format **16**, written from the first lunch break on (for good); `slot_N.pre-16-K` keeps a
+  verified copy of the first upgraded slot's older file. Format 15 and older saves load, and their
+  workers lunch from the next lunchtime. Classic graphics only; no eating animation (B4 gate).
+- Drawing: someone leaving a lift queue without boarding walks out of their queue place, and the
+  founder stepping off a car at the very landing he is looking into steps out of his slot (both
+  were jumps of 15-31 px, found by the continuity tests with lunchtime traffic).
+
 ### Release signing, Option A: Shano's offline, passphrase-encrypted key (awaiting review)
 - `tools/release/rbsb-release`: makes, checks and uses one release key on the owner's own computer
   (RSA-3072, encrypted PKCS#8 with AES-256 and PBKDF2-SHA256 at 600,000 rounds, by the system OpenSSL);

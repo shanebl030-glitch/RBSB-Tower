@@ -12,6 +12,9 @@ signal tenants_left(room_id: int)
 ## M1: the founder chose his next task (Outing.Task), its room, why (Outing.Reason) and up to three
 ## numbers for the reason. Emitted as he sets off.
 signal founder_decided(task: int, room_id: int, reason: int, detail: Array)
+## L1: something happened in an office worker's lunch break (Lunch.Event), at room `room_id` (the
+## café, or their office), and why it is at the desk (Lunch.Why, NONE otherwise).
+signal lunch_logged(person_id: int, event: int, room_id: int, why: int)
 
 const WORKER_ARRIVE_FROM := 7 * 3600 + 1800 # 07:30, spread over 90 minutes
 const WORKER_LEAVE_FROM := 17 * 3600 # 17:00, spread over 90 minutes
@@ -97,6 +100,17 @@ var lift_switches: int = 0
 var lift_rechoice_seen: bool = false
 ## Counts accepted name changes (never saved): lets the game tell that a rename is unsaved.
 var identity_revision: int = 0
+## L1: office workers take staggered lunch breaks. Test hook, never saved: false gives the day as
+## before L1 (the comparison runs and an older build's behaviour). Play always has them (true).
+var office_lunches: bool = true
+## L1: lunch breaks under way, by worker id (saved from format 16).
+var lunches: Dictionary[int, Lunch] = {}
+## L1: workers whose lunch is over (or was given up) today, and the day that list belongs to.
+var lunched: Dictionary[int, bool] = {}
+var lunch_day: int = -1
+## L1: a worker in this tower has had a lunch break (now, or in the game it was loaded from). From
+## then on it is saved as format 16 for good (one pre-16 copy), like formats 11 and 13.
+var lunch_seen: bool = false
 ## M1: current outings by person id (only the founder has one in M1; saved from format 13).
 var outings: Dictionary[int, Outing] = {}
 ## M1: the founder's manager day: his desk, today's breaks, his memory of rooms and cooldowns.
@@ -138,6 +152,9 @@ func _init(p_state: TowerState, restoring: bool = false) -> void:
 	state = p_state
 	rules = state.rules
 	founder_day = FounderDay.new(self)
+	# L1: the day `lunched` belongs to; nobody has lunched yet. (A save older than format 16 is
+	# given the same on load, so a reload before the first lunch restores exactly.)
+	lunch_day = state.clock.day()
 	if restoring:
 		_layout_seen = state.layout_revision
 		network = TransportNetwork.new(state)
@@ -177,7 +194,7 @@ func _rebuild_after_restore() -> void:
 		if p.is_tenant():
 			_add_member(p)
 		if p.state == Person.State.IN_ROOM and p.spot >= 0:
-			_holders(p.room_id)[p.spot] = p.id
+			_holders(place_of(p))[p.spot] = p.id
 
 
 ## Integer hash used for all per-person variety (stable across runs and platforms).
@@ -211,6 +228,9 @@ func tick() -> void:
 	var t := now()
 	if new_day:
 		_close_day(day() - 1)
+	if lunch_day != day():
+		lunch_day = day()
+		lunched.clear()
 	if _next_move_in >= 0 and t >= _next_move_in:
 		_process_move_ins(t)
 	if day() != _visitor_day:
@@ -218,6 +238,8 @@ func tick() -> void:
 	_spawn_visitors(t)
 	_founder_arrives(t)
 	_wake_people(t)
+	if not lunches.is_empty() and t % Lunch.WAIT_CHECK == 0:
+		_lunch_give_up_waits(t)
 	# Walkers and climbers, in id order (joining a queue in the same tick is ordered by id).
 	var ids: Array[int] = []
 	ids.assign(_active.keys())
@@ -341,6 +363,7 @@ func _finish_trip(p: Person) -> void:
 		book.record_trip()
 		if p.trip_since >= 0:
 			book.record_trip_time(now() - p.trip_since)
+	var travelled := now() - p.trip_since if p.trip_since >= 0 else -1
 	p.trip_since = -1
 	if p.kind == Person.Kind.VISITOR and not p.leaving:
 		book.record_visit(p.room_id)
@@ -353,12 +376,16 @@ func _finish_trip(p: Person) -> void:
 		_schedule(p, _next_arrival(p))
 	else:
 		p.state = Person.State.IN_ROOM
+		var l: Lunch = lunches.get(p.id)
+		if l != null:
+			_lunch_arrived(p, l, travelled)
+			return
 		_take_spot(p)
 		p.room_since = now()
 		if p.kind == Person.Kind.FOUNDER:
 			founder_day.arrived(p) # M1: his dwell, then his next decision
 			return
-		_schedule(p, _next_leave(p))
+		_schedule(p, _worker_next_wake(p) if p.kind == Person.Kind.WORKER else _next_leave(p))
 
 
 # --- trips ------------------------------------------------------------------------------------
@@ -368,7 +395,7 @@ func _at_goal(p: Person) -> bool:
 	var here := Vector2i(p.floor, p.x)
 	if p.leaving:
 		return network.lobby_points.has(here)
-	return state.get_room(p.room_id) != null and stand_point(p) == here
+	return state.get_room(place_of(p)) != null and stand_point(p) == here
 
 ## Where people arrive in a room: its centre, or (U4) the nearest uncovered stretch when a lift
 ## shaft covers the centre (TowerState.arrival_point, shared with the drawing).
@@ -383,7 +410,16 @@ func stand_point(p: Person) -> Vector2i:
 	var o: Outing = outings.get(p.id)
 	if o != null and o.room_id == p.room_id and o.goal_x >= 0:
 		return Vector2i(state.get_room(p.room_id).floor_index, o.goal_x)
-	return _room_point(p.room_id)
+	return _room_point(place_of(p))
+
+
+## The room a person is in or heading for: (L1) the café while a lunch takes them there, else
+## their own room. A worker's office stays their room (`room_id`) throughout.
+func place_of(p: Person) -> int:
+	var l: Lunch = lunches.get(p.id)
+	if l != null and l.at_cafe_side() and not l.about_to_leave():
+		return l.cafe_id
+	return p.room_id
 
 
 ## B3.2: a route from `sources` to `targets` as it looks now: with the live wait estimate for every
@@ -446,7 +482,7 @@ func _trip_targets(p: Person) -> Array[Vector2i]:
 	var targets: Array[Vector2i] = []
 	if p.leaving:
 		targets.assign(network.lobby_points)
-	elif state.get_room(p.room_id) != null:
+	elif state.get_room(place_of(p)) != null:
 		targets.append(stand_point(p))
 	return targets
 
@@ -491,6 +527,9 @@ func _replan(p: Person) -> void:
 	for car: LiftCar in cars.values():
 		car.remove_person(p.id)
 	p.boarded_at = -1 # a ride cut short is not a completed ride
+	var lunch: Lunch = lunches.get(p.id)
+	if lunch != null and lunch.phase == Lunch.Phase.GOING and state.get_room(lunch.cafe_id) == null:
+		_lunch_lost(p, lunch, Lunch.Why.CAFE_LOST) # L1: the café went: back to the desk instead
 	var room := state.get_room(p.room_id)
 	if room == null:
 		if p.kind == Person.Kind.FOUNDER and not p.leaving:
@@ -506,6 +545,11 @@ func _replan(p: Person) -> void:
 	var here: Array[Vector2i] = [Vector2i(p.floor, p.x)]
 	p.lift_rechosen = false
 	var route := plan_route(here, targets) if network.is_walkable(p.floor, p.x) else null
+	if route == null and lunch != null and lunch.phase == Lunch.Phase.GOING:
+		# L1: the café can't be reached from here any more: back to the desk instead.
+		_lunch_lost(p, lunch, Lunch.Why.CAFE_LOST)
+		targets = [stand_point(p)] as Array[Vector2i]
+		route = plan_route(here, targets) if network.is_walkable(p.floor, p.x) else null
 	if route == null:
 		# Stranded (their floor was cut off): they leave the building the way the game allows
 		# and try again later. Counted as unreachable so the player can see the problem.
@@ -521,6 +565,7 @@ func _replan(p: Person) -> void:
 		if p.kind == Person.Kind.VISITOR or p.kind == Person.Kind.FOUNDER:
 			_remove_person(p)
 			return
+		_lunch_given_up(p)
 		p.state = Person.State.AWAY
 		_schedule(p, now() + RETRY_TICKS)
 		return
@@ -599,8 +644,348 @@ func _wake_people(t: int) -> void:
 			_depart(p, false)
 		elif p.state == Person.State.IN_ROOM and p.kind == Person.Kind.FOUNDER:
 			founder_day.wake(p)
+		elif p.state == Person.State.IN_ROOM and p.kind == Person.Kind.WORKER:
+			_worker_wake(p)
 		elif p.state == Person.State.IN_ROOM:
 			_depart(p, true)
+
+
+# --- lunch breaks (L1) -------------------------------------------------------------------------
+
+## When worker `p` would start lunch on day `d`: in the lunch window, roughly bell-shaped around
+## 12:30 (the mean of two per-person, per-day hashes), so colleagues never leave together.
+func lunch_start_time(p: Person, d: int) -> int:
+	var a := hash3(p.id, d, Lunch.SALT) % (Lunch.WINDOW_SPREAD + 1)
+	var b := hash3(p.id, d, Lunch.SALT + 1) % (Lunch.WINDOW_SPREAD + 1)
+	return day_start(d) + Lunch.WINDOW_FROM + (a + b) / 2
+
+
+## Seconds at the café (or the desk) on lunch today.
+func _lunch_length(p: Person) -> int:
+	return Lunch.LENGTH_MIN + hash3(p.id, day(), Lunch.SALT + 2) % Lunch.LENGTH_SPREAD
+
+
+## Whether worker `p` is yet to have lunch today (and lunches are on).
+func _lunch_pending(p: Person) -> bool:
+	return office_lunches and p.kind == Person.Kind.WORKER and not lunched.has(p.id) and not lunches.has(p.id)
+
+
+## A worker has just sat down at their desk (arriving, or back from being stranded): their lunch
+## if it is still to come today (at their slot; soon, if they came in after it), else going home.
+func _worker_next_wake(p: Person) -> int:
+	if _lunch_pending(p):
+		var t := now()
+		var at := lunch_start_time(p, day())
+		if at > t:
+			return at
+		var latest := day_start(day()) + Lunch.LATEST_START
+		if t < latest:
+			return mini(t + Lunch.LATE_MIN + hash3(p.id, day(), Lunch.SALT + 4) % Lunch.LATE_SPREAD, latest)
+	return _next_leave(p)
+
+
+## Whether worker `p`, in a room, stays there at their next wake-up (a lunch decision, or the end of
+## a lunch at the desk) rather than setting off: the people painter walks them to the door ahead
+## of a departure only. Read-only.
+func stays_at_wake(p: Person) -> bool:
+	if p.kind != Person.Kind.WORKER or p.state != Person.State.IN_ROOM or p.next_tick < 0:
+		return false
+	var l: Lunch = lunches.get(p.id)
+	if l != null:
+		return l.phase == Lunch.Phase.AT_DESK
+	if not _lunch_pending(p):
+		return false
+	var sod := p.next_tick - day_start(day())
+	return sod >= Lunch.WINDOW_FROM and sod <= Lunch.LATEST_START
+
+
+## A worker is woken at their desk or in the café: the end of a lunch, its start, or home time.
+func _worker_wake(p: Person) -> void:
+	var l: Lunch = lunches.get(p.id)
+	if l != null and l.about_to_leave():
+		_lunch_leave_desk(p, l)
+		return
+	if l != null and l.phase == Lunch.Phase.EATING:
+		_lunch_head_back(p, l)
+		return
+	if l != null and l.phase == Lunch.Phase.AT_DESK:
+		lunches.erase(p.id)
+		lunched[p.id] = true
+		lunch_logged.emit(p.id, Lunch.Event.DESK_END, p.room_id, int(l.why))
+		_schedule(p, _next_leave(p))
+		return
+	var sod := now() - day_start(day())
+	if l == null and _lunch_pending(p) and sod >= Lunch.WINDOW_FROM and sod <= Lunch.LATEST_START:
+		_lunch_set_off(p)
+		return
+	_depart(p, true)
+
+
+## Lunch workers heading for or eating in each café: café id -> count.
+func lunch_counts() -> Dictionary[int, int]:
+	var out: Dictionary[int, int] = {}
+	for l: Lunch in lunches.values():
+		if l.at_cafe_side():
+			out[l.cafe_id] = out.get(l.cafe_id, 0) + 1
+	return out
+
+
+## Lunch guests now eating in café `cafe_id`.
+func _lunch_eaters(cafe_id: int) -> int:
+	var n := 0
+	for l: Lunch in lunches.values():
+		if l.cafe_id == cafe_id and l.phase == Lunch.Phase.EATING:
+			n += 1
+	return n
+
+
+## The café a worker standing at `from` should go to: among cafés that take lunch guests and have
+## room (those on the way counted), the nearest by floor are route-checked (at most
+## Lunch.MAX_CANDIDATES reachable ones, bounded) and scored by travel plus crowding (everyone
+## inside, visitors too, and lunch guests on the way); ties by the hash. A café further than
+## Lunch.MAX_TRIP by the estimate (live lift waits) is passed over. Returns [café id, route,
+## Lunch.Why]: café 0 and why NO_CAFE, ALL_FULL or TOO_BUSY (only too far) when there is none.
+func _choose_cafe(p: Person, from: Vector2i, exclude: int = 0) -> Array:
+	var counts := lunch_counts()
+	var cands: Array = []
+	var full := false
+	for r: RoomInstance in state.rooms():
+		var t := rules.get_type(r.type_id)
+		if r.id == exclude or not RoomSpots.shares_spots(t) or t.lunch_capacity <= 0:
+			continue
+		if counts.get(r.id, 0) >= t.lunch_capacity:
+			full = true
+			continue
+		cands.append([absi(r.floor_index - from.x), r.id])
+	cands.sort()
+	var fn := live_wait_fn() if load_aware_lifts else Callable()
+	var best: Array = []
+	var reachable := 0
+	var too_far := 0
+	var tries := 0
+	for c: Array in cands:
+		if reachable >= Lunch.MAX_CANDIDATES or tries >= 2 * Lunch.MAX_CANDIDATES:
+			break
+		tries += 1
+		var cid: int = c[1]
+		var route := network.find_route([from] as Array[Vector2i], [_room_point(cid)] as Array[Vector2i], fn)
+		if route == null:
+			continue
+		reachable += 1
+		if route.cost > Lunch.MAX_TRIP:
+			too_far += 1
+			continue
+		var crowd: int = inside_count(cid) + counts.get(cid, 0) - _lunch_eaters(cid)
+		var score: int = route.cost + Lunch.CROWD_SECONDS * crowd
+		var tie := hash3(p.id, cid, Lunch.SALT + 3)
+		if best.is_empty() or score < best[0] or (score == best[0] and (tie < best[1] or (tie == best[1] and cid < best[2]))):
+			best = [score, tie, cid, route]
+	if not best.is_empty():
+		return [best[2], best[3], Lunch.Why.NONE]
+	if too_far > 0:
+		return [0, null, Lunch.Why.TOO_BUSY]
+	return [0, null, Lunch.Why.ALL_FULL if full and reachable == 0 and cands.is_empty() else Lunch.Why.NO_CAFE]
+
+
+## Lunchtime at the desk: a café with room is chosen (its place held) and they set off
+## Lunch.DECIDE_LEAD later, or lunch at the desk now when there is none.
+func _lunch_set_off(p: Person) -> void:
+	lunch_seen = true
+	var length := _lunch_length(p)
+	var choice := _choose_cafe(p, Vector2i(p.floor, p.x))
+	if choice[0] == 0:
+		_lunch_at_desk(p, Lunch.new(p.id, 0, Lunch.Phase.AT_DESK, length, choice[2]))
+		return
+	var l := Lunch.new(p.id, choice[0], Lunch.Phase.GOING, length)
+	l.until = now() + Lunch.DECIDE_LEAD
+	lunches[p.id] = l
+	_schedule(p, l.until)
+
+
+## The moment to leave the desk for the chosen café: off by the route as it is now; if the café can
+## no longer be reached from the desk, lunch at the desk instead.
+func _lunch_leave_desk(p: Person, l: Lunch) -> void:
+	var route := plan_route([Vector2i(p.floor, p.x)] as Array[Vector2i], [_room_point(l.cafe_id)] as Array[Vector2i]) \
+			if state.get_room(l.cafe_id) != null and network.is_walkable(p.floor, p.x) else null
+	if route == null:
+		l.why = Lunch.Why.CAFE_LOST
+		_lunch_at_desk(p, l)
+		return
+	_free_spot(p) # (at the desk: before setting off makes the café their place)
+	l.until = -1
+	lunch_logged.emit(p.id, Lunch.Event.SET_OFF, l.cafe_id, int(l.why))
+	_lunch_go(p, route)
+
+
+## Lunch at the desk for the lunch's length (they are already there).
+func _lunch_at_desk(p: Person, l: Lunch) -> void:
+	l.phase = Lunch.Phase.AT_DESK
+	l.cafe_id = 0
+	l.until = now() + l.length
+	lunches[p.id] = l
+	lunch_logged.emit(p.id, Lunch.Event.DESK_START, p.room_id, int(l.why))
+	_schedule(p, l.until)
+
+
+## Sets the worker off along `route` (to the café, or back to the desk).
+func _lunch_go(p: Person, route: TransportNetwork.Route) -> void:
+	_active.erase(p.id)
+	p.next_tick = -1
+	p.leaving = false
+	p.lift_rechosen = false
+	p.legs = route.legs.duplicate()
+	p.leg_index = 0
+	p.floor = route.start.x
+	p.x = route.start.y
+	p.trip_since = now()
+	_start_leg(p)
+
+
+## The trip of a lunch ended where it was going (`travelled`: its length, -1 if unknown).
+func _lunch_arrived(p: Person, l: Lunch, travelled: int) -> void:
+	if l.phase == Lunch.Phase.GOING:
+		var t := rules.get_type(state.get_room(l.cafe_id).type_id)
+		if _lunch_eaters(l.cafe_id) >= t.lunch_capacity:
+			# Full on arrival (only if its capacity changed on the way): one other café, once.
+			var other: Array = [0, null, Lunch.Why.ALL_FULL]
+			if not l.rechosen:
+				other = _choose_cafe(p, Vector2i(p.floor, p.x), l.cafe_id)
+			if other[0] != 0:
+				l.cafe_id = other[0]
+				l.rechosen = true
+				lunch_logged.emit(p.id, Lunch.Event.RECHOSE, l.cafe_id, int(l.why))
+				_lunch_go(p, other[1])
+			else:
+				_lunch_lost(p, l, Lunch.Why.ALL_FULL)
+				_lunch_back(p, l)
+			return
+		l.phase = Lunch.Phase.EATING
+		l.eaten = true
+		_take_spot(p)
+		p.room_since = now()
+		var back_by := day_start(day()) + Lunch.RETURN_BY - maxi(travelled, 0)
+		l.until = now() + clampi(back_by - now(), Lunch.MIN_STAY, l.length)
+		book.record_lunch(l.cafe_id)
+		lunch_logged.emit(p.id, Lunch.Event.AT_CAFE, l.cafe_id, int(l.why))
+		_schedule(p, l.until)
+		return
+	# Back at the desk.
+	_take_spot(p)
+	p.room_since = now()
+	if l.eaten:
+		lunches.erase(p.id)
+		lunched[p.id] = true
+		lunch_logged.emit(p.id, Lunch.Event.BACK, p.room_id, int(l.why))
+		_schedule(p, _next_leave(p))
+	else:
+		_lunch_at_desk(p, l)
+
+
+## The stay is over: they leave the café for their desk.
+func _lunch_head_back(p: Person, l: Lunch) -> void:
+	_free_spot(p) # (in the café: before the lunch stops making it their place)
+	var cafe := l.cafe_id
+	l.phase = Lunch.Phase.RETURNING
+	l.cafe_id = 0
+	l.until = -1
+	lunch_logged.emit(p.id, Lunch.Event.LEFT_CAFE, cafe, int(l.why))
+	_lunch_back(p, l)
+
+
+## Sets off back to the desk from where they stand; with no way back they are stranded and leave
+## the building, the way stranded workers already do (they come back in as usual).
+func _lunch_back(p: Person, l: Lunch) -> void:
+	var route := plan_route([Vector2i(p.floor, p.x)] as Array[Vector2i], [stand_point(p)] as Array[Vector2i]) \
+			if network.is_walkable(p.floor, p.x) else null
+	if route == null:
+		unreachable_rooms[p.room_id] = true
+		book.record_abandoned()
+		_lunch_given_up(p)
+		p.legs = []
+		p.leg_index = 0
+		p.trip_since = -1
+		p.state = Person.State.AWAY
+		p.spot = -1
+		p.room_since = -1
+		_schedule(p, now() + RETRY_TICKS)
+		return
+	_lunch_go(p, route)
+
+
+## The café is lost (demolished, cut off or full): they head back to their desk and lunch there.
+func _lunch_lost(p: Person, l: Lunch, why: Lunch.Why) -> void:
+	l.phase = Lunch.Phase.RETURNING
+	l.cafe_id = 0
+	l.eaten = false
+	l.until = -1
+	l.why = why
+	lunch_logged.emit(p.id, Lunch.Event.RECHOSE, p.room_id, int(why))
+
+
+## L1: anyone off to lunch still waiting for a lift on their own floor Lunch.MAX_WAIT after setting
+## off gives up: out of the queue and back to the desk, to lunch there (TOO_BUSY). In id order.
+func _lunch_give_up_waits(t: int) -> void:
+	var ids: Array[int] = []
+	ids.assign(lunches.keys())
+	ids.sort()
+	for pid: int in ids:
+		var l: Lunch = lunches[pid]
+		var p: Person = people.get(pid)
+		if p == null or l.phase != Lunch.Phase.GOING or p.state != Person.State.WAITING:
+			continue
+		var desk := state.get_room(p.room_id)
+		if desk == null or p.floor != desk.floor_index or p.trip_since < 0 or t - p.trip_since < Lunch.MAX_WAIT:
+			continue
+		_lunch_lost(p, l, Lunch.Why.TOO_BUSY)
+		_replan(p)
+
+
+## A stranded worker's lunch ends (they left the building).
+func _lunch_given_up(p: Person) -> void:
+	var l: Lunch = lunches.get(p.id)
+	if l == null:
+		return
+	lunches.erase(p.id)
+	lunched[p.id] = true
+	lunch_logged.emit(p.id, Lunch.Event.ABANDONED, p.room_id, int(l.why))
+
+
+## After a change to the tower: guests of a café that went stop where they stand and head back to
+## their desks (those eating were served; those on the way lunch at the desk).
+func _sync_lunches() -> void:
+	var ids: Array[int] = []
+	ids.assign(lunches.keys())
+	ids.sort()
+	for pid: int in ids:
+		var l: Lunch = lunches.get(pid)
+		var p: Person = people.get(pid)
+		if l == null or p == null or not l.at_cafe_side() or state.get_room(l.cafe_id) != null:
+			continue
+		if l.about_to_leave():
+			l.why = Lunch.Why.CAFE_LOST # still at the desk: they lunch there
+			_lunch_at_desk(p, l)
+			continue
+		if l.phase == Lunch.Phase.GOING:
+			_lunch_lost(p, l, Lunch.Why.CAFE_LOST) # re-planned with everyone on the move
+			continue
+		_free_spot(p)
+		var cafe := l.cafe_id
+		l.phase = Lunch.Phase.RETURNING
+		l.cafe_id = 0
+		l.until = -1
+		lunch_logged.emit(p.id, Lunch.Event.LEFT_CAFE, cafe, int(l.why))
+		# They stand where they were and re-plan with everyone on the move (sync, below).
+		p.next_tick = -1
+		p.state = Person.State.WALKING
+		p.legs = [TransportNetwork.Leg.new(TransportNetwork.LegKind.WALK, p.floor, p.floor, p.x, -1)]
+		p.leg_index = 0
+		p.trip_since = now()
+		_active[p.id] = true
+
+
+## True once this tower needs format 16 (someone has had a lunch break, now or before loading).
+func has_lunches() -> bool:
+	return lunch_seen or not lunches.is_empty()
 
 
 # --- visitors ---------------------------------------------------------------------------------
@@ -859,6 +1244,7 @@ func sync() -> void:
 	_sync_cars()
 	_apply_zones()
 	_sync_population()
+	_sync_lunches()
 	_sync_tenancy()
 	# U4: people at home or at work stand at their room's arrival point, which moves when a
 	# shaft is built over (or removed from) its centre. Drawing only: nobody re-plans.
@@ -1249,6 +1635,12 @@ func _close_day(closed_day: int) -> void:
 			r["visitors"] += v
 			if v > 0 and t.revenue_per_guest > 0:
 				_add_to(r["income"], t.id, v * t.revenue_per_guest)
+			# L1 (decision A, 8174395992): each lunch guest served pays once, like a visitor.
+			var lv: int = book.lunch_visits.get(room.id, 0)
+			r["lunch_guests"] += lv
+			if lv > 0 and t.revenue_per_guest > 0:
+				_add_to(r["income"], t.id, lv * t.revenue_per_guest)
+				r["lunch_income"] += lv * t.revenue_per_guest
 	var income := DayBook.sum_of(r["income"])
 	var expenses := DayBook.sum_of(r["expenses"])
 	var income_before := state.total_income
@@ -1300,7 +1692,38 @@ func _remove_person(p: Person) -> void:
 		if _members[p.room_id].is_empty():
 			_members.erase(p.room_id)
 	names.erase(p.id) # gone for good: their name goes with them
+	lunches.erase(p.id)
+	lunched.erase(p.id)
 	people.erase(p.id)
+
+
+## L1: every lunch belongs to an office worker in the matching state; a café lunch names a café
+## that takes lunch guests and none holds more than its capacity; nobody is both at lunch and done.
+func _verify_lunches() -> PackedStringArray:
+	var out := PackedStringArray()
+	for pid: int in lunches:
+		var l: Lunch = lunches[pid]
+		var p: Person = people.get(pid)
+		if p == null or p.kind != Person.Kind.WORKER or l.person_id != pid:
+			out.append("Lunch record %d is not for an office worker." % pid)
+			continue
+		if lunched.has(pid):
+			out.append("Worker %d is at lunch and also done with it." % pid)
+		var r := state.get_room(l.cafe_id) if l.cafe_id > 0 else null
+		if l.at_cafe_side() != (r != null) or (r != null and rules.get_type(r.type_id).lunch_capacity <= 0):
+			out.append("Worker %d's lunch names the wrong café." % pid)
+		var in_room := p.state == Person.State.IN_ROOM
+		var waits := l.phase == Lunch.Phase.EATING or l.phase == Lunch.Phase.AT_DESK or l.about_to_leave()
+		if in_room != waits or (l.until >= 0) != waits or (waits and p.next_tick != l.until):
+			out.append("Worker %d's lunch does not match where they are." % pid)
+		if l.about_to_leave() and (l.until - now() > Lunch.DECIDE_LEAD or l.eaten or l.rechosen):
+			out.append("Worker %d sets off for lunch at an invalid time." % pid)
+	var counts := lunch_counts()
+	for cid: int in counts:
+		var r := state.get_room(cid)
+		if r != null and counts[cid] > rules.get_type(r.type_id).lunch_capacity:
+			out.append("Café %d has more lunch guests than it takes." % cid)
+	return out
 
 
 # --- spots (P3.1: drawing only, no simulation decision reads them) ------------------------------
@@ -1316,7 +1739,8 @@ func _verify_spots() -> PackedStringArray:
 			if p.spot != -1 or p.room_since != -1:
 				out.append("Person %d holds a spot outside a room." % p.id)
 			continue
-		var r := state.get_room(p.room_id)
+		var place := place_of(p)
+		var r := state.get_room(place)
 		if r == null:
 			continue # reported elsewhere
 		if p.kind == Person.Kind.FOUNDER and p.spot == -1 and not RoomSpots.shares_spots(rules.get_type(r.type_id)):
@@ -1326,15 +1750,15 @@ func _verify_spots() -> PackedStringArray:
 		if not RoomSpots.is_legal(rules.get_type(r.type_id), p.spot):
 			out.append("Person %d holds an invalid spot %d." % [p.id, p.spot])
 			continue
-		var key := Vector2i(p.room_id, p.spot)
+		var key := Vector2i(place, p.spot)
 		if seen.has(key):
-			out.append("Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, p.room_id])
+			out.append("Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, place])
 		seen[key] = p.id
-		if p.is_tenant() and p.spot != own_spot(p):
+		if p.is_tenant() and place == p.room_id and p.spot != own_spot(p):
 			out.append("Person %d is not at their own spot." % p.id)
 		if p.room_since > now():
 			out.append("Person %d came into their room in the future." % p.id)
-		if _spot_holders.get(p.room_id, {}).get(p.spot, -1) != p.id:
+		if _spot_holders.get(place, {}).get(p.spot, -1) != p.id:
 			out.append("Person %d's spot is not on record." % p.id)
 	for rid: int in _spot_holders:
 		held_count += (_spot_holders[rid] as Dictionary).size()
@@ -1385,8 +1809,9 @@ func _take_spot(p: Person) -> void:
 	if p.kind == Person.Kind.FOUNDER and not RoomSpots.shares_spots(rules.get_type(state.get_room(p.room_id).type_id)):
 		p.spot = -1 # M1: outside cafés he stands at his point and holds no spot
 		return
-	var held := _holders(p.room_id)
-	if p.is_tenant():
+	var place := place_of(p)
+	var held := _holders(place)
+	if p.is_tenant() and place == p.room_id:
 		p.spot = own_spot(p)
 	else:
 		var s := 0
@@ -1400,11 +1825,12 @@ func _free_spot(p: Person) -> void:
 	if p.spot < 0:
 		p.room_since = -1
 		return
-	var held := _holders(p.room_id)
+	var place := place_of(p)
+	var held := _holders(place)
 	if held.get(p.spot, -1) == p.id:
 		held.erase(p.spot)
 	if held.is_empty():
-		_spot_holders.erase(p.room_id)
+		_spot_holders.erase(place)
 	p.spot = -1
 	p.room_since = -1
 
@@ -1469,9 +1895,20 @@ func snapshot() -> Dictionary:
 	oids.sort()
 	for oid: int in oids:
 		os.append(outings[oid].to_array())
+	# L1: SaveCodec leaves "lunches" out of files older than format 16 (written only before anyone's
+	# first lunch break).
+	var la: Array = []
+	var lids: Array[int] = []
+	lids.assign(lunches.keys())
+	lids.sort()
+	for lid: int in lids:
+		la.append(lunches[lid].to_array())
+	var done: Array[int] = []
+	done.assign(lunched.keys())
+	done.sort()
 	return {"next_person_id": next_person_id, "people": ps, "cars": cs, "tenancy": ts, "book": book.to_dict(),
 		"founder_id": founder_id, "names": ns, "lift_rechosen": rechosen, "outings": os,
-		"founder_day": founder_day.to_dict()}
+		"founder_day": founder_day.to_dict(), "lunches": {"day": lunch_day, "done": Array(done), "active": la}}
 
 
 ## M1: true once the founder has had a task: the tower is saved as format 13 from then on.
@@ -1525,6 +1962,7 @@ func average_wait() -> float:
 func verify() -> PackedStringArray:
 	var out := PackedStringArray()
 	out.append_array(_verify_spots())
+	out.append_array(_verify_lunches())
 	var placed: Dictionary[int, int] = {}
 	var crossers: Dictionary[int, bool] = {}
 	for lid: int in cars:

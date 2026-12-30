@@ -8,6 +8,8 @@ extends RefCounted
 const RULES_PATH := "res://data/game_rules.json"
 ## M3: the largest per-tower limit a room type may set.
 const MAX_PER_TOWER := 1000
+## L1: the most lunch guests a café may be given at once.
+const MAX_LUNCH_CAPACITY := 1000
 ## M3: longest build-strip label (keeps the strip inside the 1024 px minimum window).
 const MAX_SHORT_NAME := 12
 ## Rules schema 2 adds basements and economics; schema 1 (used by older test fixtures) is still
@@ -153,6 +155,12 @@ func _parse_room(entry: Dictionary) -> void:
 			if may_pass and kind != RoomType.KIND_ROOM:
 				errors.append("Room '%s': only ordinary rooms can let a lift shaft pass." % id)
 	# M3: optional per-tower limit and founder base (absent = no limit, not his base).
+	# L1: optional café lunch capacity (absent = takes no lunch guests).
+	var lunch_capacity := 0
+	if entry.has("lunch_capacity"):
+		lunch_capacity = _read_int(entry, "lunch_capacity", 0, MAX_LUNCH_CAPACITY)
+		if lunch_capacity > 0 and (kind != RoomType.KIND_ROOM or occupants > 0 or capacity <= 0):
+			errors.append("Room '%s': only a room that takes guests (a café) can take lunch guests." % id)
 	var max_per_tower := 0
 	if entry.has("max_per_tower"):
 		max_per_tower = _read_int(entry, "max_per_tower", 1, MAX_PER_TOWER)
@@ -198,6 +206,7 @@ func _parse_room(entry: Dictionary) -> void:
 	t.seconds_per_floor = seconds_per_floor
 	t.shaft_may_pass = may_pass
 	t.max_per_tower = max_per_tower
+	t.lunch_capacity = lunch_capacity
 	t.founder_base = founder_base
 	t.short_name = short_name
 	_types[id] = t

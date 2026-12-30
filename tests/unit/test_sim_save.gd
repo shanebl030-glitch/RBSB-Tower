@@ -440,6 +440,7 @@ func test_schema_4_save_upgrades_marking_legacy_and_partial_travel_figures() -> 
 	_busy_tower()
 	var sim := TowerSim.new(state)
 	sim.founder_visits = false # schema 4 builds had no founder (F1)
+	sim.office_lunches = false # nor lunch breaks (L1, format 16): a real schema-4 file has none
 	sim.stage_full_occupancy()
 	sim.run(SimClock.SECONDS_PER_DAY + 2 * 3600) # one closed day, and a morning under way
 	var doc: Dictionary = JSON.parse_string(SaveCodec.encode(state, 1, sim))

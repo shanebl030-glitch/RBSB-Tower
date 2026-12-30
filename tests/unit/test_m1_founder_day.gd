@@ -155,6 +155,10 @@ func test_a_real_lift_queue_is_investigated_soon_and_named_in_the_inspector() ->
 	rules = GameRules.load_default()
 	state = Rush.build(rules, [32] as Array[int]) # ~660 people on one shaft: real queues all day
 	var sim := TowerSim.new(state)
+	# M1's reaction, timed against the day as recorded before lunch breaks: on this saturated shaft
+	# L1's lunch trips keep the queue long into the afternoon, so he is still queuing at 16:00 (the
+	# known limitation in docs/OFFICE-LUNCH-PROPOSAL.md §8, measured there).
+	sim.office_lunches = false
 	sim.stage_full_occupancy()
 	var log := _record(sim)
 	var first_alert := [-1]
@@ -366,7 +370,9 @@ func test_the_room_he_stands_in_demolished_sends_him_home_until_tomorrow() -> vo
 
 func _same_after_reload(sim: TowerSim, what: String) -> void:
 	var text := SaveCodec.encode(state, 1, sim)
-	check_eq(int(JSON.parse_string(text)["schema_version"]), SaveCodec.CIRCUIT_VERSION, "%s: format %d (no Manager's Office)" % [what, SaveCodec.CIRCUIT_VERSION])
+	# No Manager's Office: format 14, or L1's format 16 once anyone has had a lunch break.
+	var want := SaveCodec.LUNCH_VERSION if sim.has_lunches() else SaveCodec.CIRCUIT_VERSION
+	check_eq(int(JSON.parse_string(text)["schema_version"]), want, "%s: format %d (no Manager's Office)" % [what, want])
 	var res := SaveCodec.decode(text, rules)
 	check(res.ok and res.sim != null, "%s: loads (%s)" % [what, res.error])
 	if not res.ok or res.sim == null:
@@ -422,7 +428,8 @@ func test_format_13_holds_his_day_and_rejects_forged_task_state() -> void:
 	check_eq(int(doc["schema_version"]), SaveCodec.CIRCUIT_VERSION, "format 13 once he has had a task (now 14, M1-T)")
 	check_eq(SaveCodec.OUTING_VERSION, 13, "his day arrived in format 13 (M1)")
 	check_eq(SaveCodec.CIRCUIT_VERSION, 14, "and 14 adds his circuit (M1-T)")
-	check_eq(SaveCodec.MANAGER_OFFICE_VERSION, SaveCodec.SCHEMA_VERSION, "the newest, 15, is only for his office (M3)")
+	check_eq(SaveCodec.MANAGER_OFFICE_VERSION, 15, "15 is only for his office (M3)")
+	check_eq(SaveCodec.LUNCH_VERSION, SaveCodec.SCHEMA_VERSION, "and the newest, 16, for lunch breaks (L1)")
 	var simd: Dictionary = doc["state"]["sim"]
 	check(simd.has("outings") and simd.has("founder_day"), "the outing record and his day are saved")
 	check(SaveCodec.decode(text, rules).ok, "the untouched file loads")
@@ -474,6 +481,7 @@ func test_format_13_holds_his_day_and_rejects_forged_task_state() -> void:
 
 func test_an_older_save_with_him_in_a_cafe_loads_and_he_decides_afresh() -> void:
 	var sim := _ordinary()
+	sim.office_lunches = false # a format 10 file predates lunch breaks (L1): nobody at lunch in it
 	var hit := false
 	_run_to(sim, 1, 11, 50)
 	while not hit and sim.now() < 15 * 3600:

@@ -827,6 +827,7 @@ class HelpDialog extends ModalDialog:
 				["Lift floors (zoning)", "Under Stops at, click a floor to pass it (free, undoable). Ground floor and both ends always stop; nobody cut off"],
 				["Move a stair flight", "Select it, press Move this flight ($4,000), click a new place on its floors. Only when clear; nobody cut off"],
 				["X or Delete", "Demolish tool (a connected lobby is removed as a whole)"],
+				["Lunch breaks", "Office staff take one between 11:30 and 14:00, at staggered times; a café seats up to 16 for lunch, else they eat at their desks"],
 				["Room lights", "On while someone is in; homes go dark while residents sleep. Cafés: interim hours 10:00–20:00"],
 				["Green glow on stairs", "Emergency exit signs: a separate safety lighting layer, always on"],
 				["Space (tap)", "Pause / resume time"],

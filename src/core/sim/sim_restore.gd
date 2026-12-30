@@ -36,6 +36,10 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	sim.next_person_id = next_id.value
 	sim.founder_id = fid.value
 	var now := state.clock.seconds
+	# L1: lunch records first (a worker at lunch stands in the café, checked with the people).
+	var lunch_problem := _lunch_records(sim, d.get("lunches", null), now)
+	if lunch_problem != "":
+		return lunch_problem
 
 	# People.
 	var per_room: Dictionary[int, int] = {}
@@ -52,6 +56,9 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	var founder_problem := _check_founder(sim)
 	if founder_problem != "":
 		return founder_problem
+	var lunches_problem := _check_lunches(sim)
+	if lunches_problem != "":
+		return lunches_problem
 	var day_problem := _founder_day(sim, d, now)
 	if day_problem != "":
 		return day_problem
@@ -104,6 +111,96 @@ static func restore(state: TowerState, data: Variant) -> Variant:
 	if not problems.is_empty():
 		return "The simulation failed validation: %s" % problems[0]
 	return sim
+
+
+## L1: {"day": the day "done" belongs to (-1 = none yet), "done": [worker id, ...] ascending (lunch
+## over today), "active": [[person id, café id, phase, until, length, eaten, rechosen, why], ...]
+## ascending}. Structure and ranges here; who they are and where they stand in _check_lunches.
+static func _lunch_records(sim: TowerSim, raw: Variant, now: int) -> String:
+	if typeof(raw) != TYPE_DICTIONARY or (raw as Dictionary).size() != 3:
+		return "The simulation has no valid record of lunch breaks."
+	var d: Dictionary = raw
+	var day := JsonInt.to_int(d.get("day", null))
+	if not day.ok or day.value < -1 or day.value == 0 or day.value > sim.state.clock.day():
+		return "The lunch record has an invalid day."
+	sim.lunch_day = day.value
+	if typeof(d.get("done", null)) != TYPE_ARRAY or typeof(d.get("active", null)) != TYPE_ARRAY:
+		return "The lunch record has an invalid structure."
+	if (d["done"] as Array).size() > MAX_PEOPLE or (d["active"] as Array).size() > MAX_PEOPLE:
+		return "The lunch record is too long."
+	var last := 0
+	for e: Variant in d["done"]:
+		var id := JsonInt.to_int(e)
+		if not id.ok or id.value <= last or id.value >= sim.next_person_id:
+			return "The lunch record's finished lunches are not in order."
+		last = id.value
+		sim.lunched[id.value] = true
+	last = 0
+	var longest := Lunch.LENGTH_MIN + Lunch.LENGTH_SPREAD
+	for e: Variant in d["active"]:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 8:
+			return "The lunch record has an invalid lunch."
+		var a: Array = e
+		var pid := _int_at(a, 0, 1, sim.next_person_id - 1)
+		var cafe := _int_at(a, 1, 0, MAX_PERSON_ID)
+		var phase := _int_at(a, 2, 0, Lunch.Phase.size() - 1)
+		var until := _int_at(a, 3, -1, now + longest)
+		var length := _int_at(a, 4, Lunch.LENGTH_MIN, longest)
+		var eaten := _int_at(a, 5, 0, 1)
+		var rechosen := _int_at(a, 6, 0, 1)
+		var why := _int_at(a, 7, 0, Lunch.Why.size() - 1)
+		if not (pid.ok and cafe.ok and phase.ok and until.ok and length.ok and eaten.ok and rechosen.ok and why.ok):
+			return "The lunch record has a lunch with invalid fields."
+		if pid.value <= last:
+			return "The lunch record's lunches are not in order."
+		last = pid.value
+		if sim.lunched.has(pid.value):
+			return "Worker %d is at lunch and also done with it." % pid.value
+		var l := Lunch.new(pid.value, cafe.value, phase.value as Lunch.Phase, length.value, why.value as Lunch.Why)
+		l.until = until.value
+		l.eaten = eaten.value == 1
+		l.rechosen = rechosen.value == 1
+		var r := sim.state.get_room(l.cafe_id) if l.cafe_id > 0 else null
+		var takes := r != null and sim.rules.get_type(r.type_id).lunch_capacity > 0
+		if l.at_cafe_side() != takes or (not l.at_cafe_side() and l.cafe_id != 0):
+			return "Worker %d's lunch names a room that is not a café taking lunch guests." % pid.value
+		if l.phase == Lunch.Phase.EATING and not l.eaten:
+			return "Worker %d is eating but was never served." % pid.value
+		if l.phase == Lunch.Phase.AT_DESK and l.eaten:
+			return "Worker %d lunches at the desk after eating in a café." % pid.value
+		if (l.why == Lunch.Why.NONE) != (l.phase in [Lunch.Phase.GOING, Lunch.Phase.EATING] or l.eaten):
+			return "Worker %d's lunch has an invalid reason." % pid.value
+		sim.lunches[pid.value] = l
+	if sim.lunch_day != sim.state.clock.day() and not sim.lunched.is_empty():
+		return "The lunch record's finished lunches belong to another day."
+	return ""
+
+
+## L1: each lunch is an office worker's, in the state its phase needs (travelling to or from the
+## café, or in the café or at the desk until its end, woken then); finished lunches are workers';
+## no café holds more lunch guests than it takes.
+static func _check_lunches(sim: TowerSim) -> String:
+	for pid: int in sim.lunched:
+		var p: Person = sim.people.get(pid)
+		if p == null or p.kind != Person.Kind.WORKER:
+			return "The lunch record lists person %d, who is not an office worker." % pid
+	for pid: int in sim.lunches:
+		var l: Lunch = sim.lunches[pid]
+		var p: Person = sim.people.get(pid)
+		if p == null or p.kind != Person.Kind.WORKER:
+			return "The lunch record has a lunch for person %d, who is not an office worker." % pid
+		var waits := l.phase == Lunch.Phase.EATING or l.phase == Lunch.Phase.AT_DESK or l.about_to_leave()
+		if waits != (p.state == Person.State.IN_ROOM) or p.state == Person.State.AWAY or p.leaving:
+			return "Worker %d's lunch does not match where they are." % pid
+		if waits != (l.until >= 0) or (waits and p.next_tick != l.until):
+			return "Worker %d's lunch has an invalid end." % pid
+		if l.about_to_leave() and (l.until - sim.now() > Lunch.DECIDE_LEAD or l.eaten or l.rechosen):
+			return "Worker %d sets off for lunch at an invalid time." % pid
+	var counts := sim.lunch_counts()
+	for cid: int in counts:
+		if counts[cid] > sim.rules.get_type(sim.state.get_room(cid).type_id).lunch_capacity:
+			return "Café %d has more lunch guests than it takes." % cid
+	return ""
 
 
 ## B3.2: [person id, ...] in strictly ascending id, each someone walking or on the stairs with a
@@ -331,11 +428,12 @@ static func _check_spots(sim: TowerSim) -> String:
 		var p := sim.people[pid]
 		if p.state != Person.State.IN_ROOM:
 			continue
-		var key := Vector2i(p.room_id, p.spot)
+		var place := sim.place_of(p)
+		var key := Vector2i(place, p.spot)
 		if seen.has(key):
-			return "Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, p.room_id]
+			return "Persons %d and %d share spot %d in room %d." % [seen[key], p.id, p.spot, place]
 		seen[key] = p.id
-		if p.is_tenant() and members[p.room_id].find(p.id) != p.spot:
+		if p.is_tenant() and place == p.room_id and members[p.room_id].find(p.id) != p.spot:
 			return "Person %d is not at their own spot." % p.id
 	return ""
 
@@ -384,8 +482,8 @@ static func _book(sim: TowerSim, raw: Variant) -> Variant:
 	if typeof(raw) != TYPE_DICTIONARY:
 		return "The simulation has no daily accounts."
 	var d: Dictionary = raw
-	if d.size() != 3 or typeof(d.get("visits")) != TYPE_ARRAY or typeof(d.get("today")) != TYPE_ARRAY \
-			or typeof(d.get("history")) != TYPE_ARRAY:
+	if d.size() != 4 or typeof(d.get("visits")) != TYPE_ARRAY or typeof(d.get("today")) != TYPE_ARRAY \
+			or typeof(d.get("history")) != TYPE_ARRAY or typeof(d.get("lunch_visits")) != TYPE_ARRAY:
 		return "The simulation's daily accounts have an invalid structure."
 	var book := sim.book
 	var limit := GameRules.MAX_MONEY
@@ -400,6 +498,17 @@ static func _book(sim: TowerSim, raw: Variant) -> Variant:
 			return "The daily accounts list visitors for a room that takes none."
 		last_id = rid.value
 		book.visits[rid.value] = n.value
+	last_id = 0
+	for e: Variant in d["lunch_visits"]:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 2:
+			return "The daily accounts have an invalid lunch guest entry."
+		var rid := JsonInt.to_int(e[0])
+		var n := _int_at(e, 1, 1, MAX_PEOPLE)
+		var room := sim.state.get_room(rid.value) if rid.ok else null
+		if not n.ok or room == null or rid.value <= last_id or sim.rules.get_type(room.type_id).capacity <= 0:
+			return "The daily accounts list lunch guests for a room that takes none."
+		last_id = rid.value
+		book.lunch_visits[rid.value] = n.value
 	var today: Array = d["today"]
 	if today.size() != DayBook.TODAY_KEYS.size():
 		return "The daily accounts have invalid figures for today."
@@ -489,6 +598,8 @@ static func _report(sim: TowerSim, raw: Variant) -> Variant:
 		out[k] = by
 	if out["income_booked"] > DayBook.sum_of(out["income"]) or out["expenses_booked"] + out["unpaid"] != DayBook.sum_of(out["expenses"]):
 		return "A day report does not add up."
+	if out["lunch_income"] > DayBook.sum_of(out["income"]) or (out["lunch_guests"] == 0 and out["lunch_income"] != 0):
+		return "A day report's lunch takings do not add up."
 	return out
 
 
@@ -597,9 +708,15 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 		# (The founder's stand point and spot are checked once his outing is known, _founder_day.)
 		if p.kind == Person.Kind.FOUNDER:
 			return p
-		if p.state == Person.State.IN_ROOM and Vector2i(p.floor, p.x) != sim._room_point(p.room_id):
+		# L1: a worker eating lunch stands in the café and holds a guest spot there.
+		var place_id := p.room_id
+		var lunch: Lunch = sim.lunches.get(p.id)
+		if p.kind == Person.Kind.WORKER and lunch != null and lunch.phase == Lunch.Phase.EATING:
+			place_id = lunch.cafe_id
+		var place_type := rules.get_type(sim.state.get_room(place_id).type_id)
+		if p.state == Person.State.IN_ROOM and Vector2i(p.floor, p.x) != sim._room_point(place_id):
 			return "Person %d is in their room but not standing in it." % p.id
-		if p.state == Person.State.IN_ROOM and not RoomSpots.is_legal(t, p.spot):
+		if p.state == Person.State.IN_ROOM and not RoomSpots.is_legal(place_type, p.spot):
 			return "Person %d is in their room without a valid spot." % p.id
 		return p
 	if p.next_tick != -1:

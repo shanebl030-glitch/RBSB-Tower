@@ -15,7 +15,11 @@ const REPORT_INT_KEYS: Array[String] = [
 	"day", "unpaid", "income_booked", "expenses_booked", "balance", "staff", "residents",
 	"visitors", "trips", "avg_wait", "max_wait", "move_ins", "move_outs",
 	"avg_ride", "max_ride", "avg_trip", "replans", "abandoned", "wait_basis",
+	"lunch_guests", "lunch_income",
 ]
+## L1 (format 16): office workers served lunch in the tower's cafés, and what they paid (included
+## in the café's income as well). SaveCodec supplies 0 for days closed before format 16.
+const LUNCH_REPORT_KEYS: Array[String] = ["lunch_guests", "lunch_income"]
 ## How a report's travel figures were obtained (its "wait_basis").
 ## LEGACY: a day closed before save schema 5. Its avg_wait/max_wait included the ride (they
 ## were measured to getting off), and the keys in LEGACY_UNKNOWN_KEYS were not recorded (-1).
@@ -36,6 +40,8 @@ const TODAY_KEYS: Array[String] = ["trips", "wait_total", "waits", "max_wait", "
 # --- today so far (reset when the day closes) ---
 ## Café room id -> visitors served today.
 var visits: Dictionary[int, int] = {}
+## L1: café room id -> office workers served lunch there today (kept apart from visitors).
+var lunch_visits: Dictionary[int, int] = {}
 var trips: int = 0
 var wait_total: int = 0
 var waits: int = 0
@@ -59,6 +65,10 @@ var history: Array[Dictionary] = []
 
 func record_visit(room_id: int) -> void:
 	visits[room_id] = visits.get(room_id, 0) + 1
+
+
+func record_lunch(room_id: int) -> void:
+	lunch_visits[room_id] = lunch_visits.get(room_id, 0) + 1
 
 
 func record_trip() -> void:
@@ -121,6 +131,7 @@ func close(report: Dictionary) -> void:
 	while history.size() > HISTORY_DAYS:
 		history.pop_front()
 	visits.clear()
+	lunch_visits.clear()
 	trips = 0
 	wait_total = 0
 	waits = 0
@@ -144,12 +155,12 @@ func last_report() -> Dictionary:
 ## the per-type income and expenses. Returns {} when there is no history.
 func totals(days: int) -> Dictionary:
 	var out := {"days": 0, "income_booked": 0, "expenses_booked": 0, "unpaid": 0, "visitors": 0,
-		"trips": 0, "move_ins": 0, "move_outs": 0, "income": {}, "expenses": {}}
+		"trips": 0, "move_ins": 0, "move_outs": 0, "lunch_guests": 0, "lunch_income": 0, "income": {}, "expenses": {}}
 	var from := maxi(history.size() - days, 0)
 	for i in range(from, history.size()):
 		var r := history[i]
 		out["days"] += 1
-		for k: String in ["income_booked", "expenses_booked", "unpaid", "visitors", "trips", "move_ins", "move_outs"]:
+		for k: String in ["income_booked", "expenses_booked", "unpaid", "visitors", "trips", "move_ins", "move_outs", "lunch_guests", "lunch_income"]:
 			out[k] += int(r[k])
 		for k: String in ["income", "expenses"]:
 			var by: Dictionary = out[k]
@@ -169,7 +180,13 @@ func to_dict() -> Dictionary:
 	var h: Array = []
 	for r: Dictionary in history:
 		h.append(r.duplicate(true))
-	return {"visits": v, "today": today_array(), "history": h}
+	var lv: Array = []
+	var lids: Array[int] = []
+	lids.assign(lunch_visits.keys())
+	lids.sort()
+	for id: int in lids:
+		lv.append([id, lunch_visits[id]])
+	return {"visits": v, "today": today_array(), "history": h, "lunch_visits": lv}
 
 
 ## Today's figures in save order (TODAY_KEYS).

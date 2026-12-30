@@ -50,13 +50,30 @@ func _snapshot_without_p3(sim: TowerSim) -> String:
 	check_eq(snap.get("outings"), [], "no outings without the founder")
 	snap.erase("outings")
 	snap.erase("founder_day")
+	# L1 fields, not part of P2 (no lunches here: office_lunches is off).
+	check_eq(snap["lunches"]["active"], [], "no lunches with lunch breaks off")
+	snap.erase("lunches")
+	snap["book"] = _book_without_l1(snap["book"])
 	return JSON.stringify(snap)
+
+
+## The accounts as P2 kept them: without L1's lunch takings (none here).
+func _book_without_l1(book: Dictionary) -> Dictionary:
+	var b := book.duplicate(true)
+	check_eq(b["lunch_visits"], [], "no lunch guests with lunch breaks off")
+	b.erase("lunch_visits")
+	for r: Dictionary in b["history"]:
+		check(int(r["lunch_guests"]) == 0 and int(r["lunch_income"]) == 0, "no lunch takings")
+		for k: String in DayBook.LUNCH_REPORT_KEYS:
+			r.erase(k)
+	return b
 
 
 func test_p3_1_changes_no_behaviour() -> void:
 	var sim := _mixed()
 	sim.founder_visits = false # the recorded P2 baseline predates the founder (F1)
 	sim.load_aware_lifts = false # and B3.2's load-aware lift choice: classic dispatch, as recorded
+	sim.office_lunches = false # and L1's lunch breaks
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
 	var n := [0]
@@ -67,7 +84,7 @@ func test_p3_1_changes_no_behaviour() -> void:
 	check_eq(n[0], BASE_TRANSFERS, "same number of lift transfers as P2")
 	check_eq(h.finish().hex_encode(), BASE_TRANSFER_SHA, "every lift transfer identical to P2")
 	check_eq(_snapshot_without_p3(sim).sha256_text(), BASE_SNAPSHOT_SHA, "the simulation state identical to P2 (P3.1 fields left out)")
-	check_eq(JSON.stringify(sim.snapshot()["book"]).sha256_text(), BASE_BOOK_SHA, "the accounts identical to P2")
+	check_eq(JSON.stringify(_book_without_l1(sim.snapshot()["book"])).sha256_text(), BASE_BOOK_SHA, "the accounts identical to P2")
 	check_eq(state.balance, BASE_BALANCE, "the balance identical to P2")
 	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
 
@@ -90,7 +107,10 @@ func test_everyone_in_a_room_holds_a_distinct_legal_spot() -> void:
 					bad.append("person %d (%s) holds spot %d / room_since %d outside a room" % [p.id, Person.State.keys()[p.state], p.spot, p.room_since])
 				continue
 			in_rooms += 1
-			var t := rules.get_type(state.get_room(p.room_id).type_id)
+			# L1: a worker at lunch stands in the café (sim.place_of), a guest there like visitors.
+			var place := sim.place_of(p)
+			var lunching := place != p.room_id
+			var t := rules.get_type(state.get_room(place).type_id)
 			if p.kind == Person.Kind.FOUNDER and not RoomSpots.shares_spots(t):
 				# M1: outside cafés the founder stands at his point holding no spot.
 				if p.spot != -1:
@@ -98,14 +118,16 @@ func test_everyone_in_a_room_holds_a_distinct_legal_spot() -> void:
 				continue
 			if not RoomSpots.is_legal(t, p.spot):
 				bad.append("person %d holds illegal spot %d in a %s" % [p.id, p.spot, t.id])
-			var key := "%d:%d" % [p.room_id, p.spot]
+			var key := "%d:%d" % [place, p.spot]
 			if held.has(key):
 				bad.append("persons %d and %d share spot %s" % [held[key], p.id, key])
 			held[key] = p.id
-			if p.is_tenant() and p.spot != sim.own_spot(p): # the founder (F1) shares café spots like a guest
+			if lunching and not (p.kind == Person.Kind.WORKER and RoomSpots.shares_spots(t)):
+				bad.append("person %d is in room %d, not their own %d, and not at lunch in a café" % [p.id, place, p.room_id])
+			if p.is_tenant() and not lunching and p.spot != sim.own_spot(p): # the founder (F1) shares café spots like a guest
 				bad.append("person %d is at spot %d, not their own %d" % [p.id, p.spot, sim.own_spot(p)])
-			if p.kind == Person.Kind.VISITOR:
-				guests[p.room_id] = int(guests.get(p.room_id, 0)) + 1
+			if p.kind == Person.Kind.VISITOR or lunching:
+				guests[place] = int(guests.get(place, 0)) + 1
 			if p.room_since > sim.now():
 				bad.append("person %d entered in the future" % p.id)
 		for c: int in guests.values():
@@ -146,7 +168,7 @@ func test_arrivals_mark_the_time_and_guests_take_the_lowest_free_spot() -> void:
 				guest_arrivals += 1
 				var taken: Dictionary = {}
 				for q: Person in sim.people.values():
-					if q.id != p.id and q.state == Person.State.IN_ROOM and q.room_id == p.room_id:
+					if q.id != p.id and q.state == Person.State.IN_ROOM and sim.place_of(q) == p.room_id: # (L1: lunch guests too)
 						taken[q.spot] = true
 				var lowest := 0
 				while taken.has(lowest):
@@ -191,6 +213,7 @@ func test_a_failed_departure_restarts_room_since() -> void:
 func _save_midday() -> String:
 	var sim := _mixed()
 	sim.founder_visits = false # a format 7 save: these tests rewrite it as the older P3.1 formats
+	sim.office_lunches = false # (a lunch break, L1, would make it format 16)
 	sim.run(sim.day_start(2) + 11 * 3600 - sim.now())
 	return SaveCodec.encode(state, 1, sim)
 

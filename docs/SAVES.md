@@ -65,6 +65,17 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   reads only format 8, remove the crossings and save, or copy the newest `pre-9` file over
   `slot_N.rbsbsave` with the game closed. Builds before U4 refuse a format 9 file with "made by a
   newer version" and leave it untouched.
+- **Lunch breaks (L1, in development) and format 16.** Format **16** is written from the first
+  office worker's lunch break on, and kept for good (a slot steps up once). It adds, inside `sim`:
+  `lunches` (`day`, `done`: workers whose lunch is over today, `active`: each lunch under way as
+  `[person, café, phase, until, length, eaten, rechosen, why]`), `book.lunch_visits` (`[café, lunch
+  guests served today]`) and `lunch_guests`/`lunch_income` in every day report. A file declaring 15
+  or older is refused if it holds any of them, even with a recomputed checksum; older files load
+  with no lunch under way and zero lunch takings. Before the first format 16 save replaces an older
+  valid save, a verified copy is kept as `slot_N.pre-16-K.rbsbsave` (same rules as the copies
+  above). Builds before L1 refuse a format 16 file with "made by a newer version" and leave it
+  untouched; to go back, copy the newest `pre-16` file over `slot_N.rbsbsave` with the game closed
+  (progress since that copy is lost).
 - UTF-8 JSON with `format`, `schema_version` (**7**, **8** while a lift stands inside a lobby, or **9** while a lift passes through another room), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the

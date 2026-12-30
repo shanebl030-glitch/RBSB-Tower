@@ -26,6 +26,9 @@ var occupants: int = 0
 ## Café: guests served per day at most, and money taken per guest.
 var capacity: int = 0
 var revenue_per_guest: int = 0
+## L1: cafés: office workers on their lunch break here at once at most, those on the way included
+## (0 = takes no lunch guests). Visitors are not limited by it.
+var lunch_capacity: int = 0
 ## "room", "stairs" or "lift".
 var kind: String = KIND_ROOM
 ## Storeys spanned: rooms 1, stairs 2; lifts any value in min_height..max_height.

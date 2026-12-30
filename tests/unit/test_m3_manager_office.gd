@@ -447,7 +447,7 @@ func test_saved_as_format_15_only_while_it_stands() -> void:
 	var r := state.build(MO, MO_BAY, MO_FLOOR)
 	check_eq(SaveCodec.version_for(state, sim), SaveCodec.MANAGER_OFFICE_VERSION, "format 15 with it")
 	check_eq(SaveCodec.MANAGER_OFFICE_VERSION, 15, "the new format")
-	check_eq(SaveCodec.SCHEMA_VERSION, 15, "this build reads up to 15")
+	check_eq(SaveCodec.SCHEMA_VERSION, 16, "this build reads up to 16 (L1's lunch breaks)")
 	state.demolish(r.room.id)
 	check_eq(SaveCodec.version_for(state, sim), SaveCodec.CIRCUIT_VERSION, "back to 14 once it is gone")
 
@@ -500,9 +500,9 @@ func test_tampered_and_wrong_version_files_are_refused() -> void:
 	check(not r2.ok, "two Manager's Offices are refused")
 	check(r2.error.contains("Manager's Office"), "with a clear reason: %s" % r2.error)
 	# Newer than this build.
-	var d16: Dictionary = doc.duplicate(true)
-	d16["schema_version"] = 16
-	check(SaveCodec.decode(JSON.stringify(d16), rules).error.contains("newer version"), "a newer format is refused politely")
+	var d17: Dictionary = doc.duplicate(true)
+	d17["schema_version"] = SaveCodec.SCHEMA_VERSION + 1
+	check(SaveCodec.decode(JSON.stringify(d17), rules).error.contains("newer version"), "a newer format is refused politely")
 
 
 func test_an_m1t_save_upgrades_and_keeps_a_pre15_copy() -> void:

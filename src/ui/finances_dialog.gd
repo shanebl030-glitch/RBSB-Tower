@@ -42,14 +42,15 @@ func _init(p_state: TowerState, p_sim: TowerSim, p_stats: TransportStats = null)
 		top.add_child(_note_column("Yesterday", "No day has closed yet. Rent, café takings and upkeep are booked at midnight."))
 	else:
 		top.add_child(_money_column("Yesterday (day %d)" % int(last["day"]), last["income"], last["expenses"],
-				int(last["income_booked"]), int(last["expenses_booked"]), int(last["unpaid"]), "YesterdayColumn"))
+				int(last["income_booked"]), int(last["expenses_booked"]), int(last["unpaid"]), "YesterdayColumn",
+				int(last.get("lunch_income", 0))))
 	var week := book.totals(7)
 	if int(week["days"]) == 0:
 		top.add_child(_note_column("Last 7 days", "Totals appear once a day has closed."))
 	else:
 		top.add_child(_money_column("Last %d day%s" % [int(week["days"]), "" if int(week["days"]) == 1 else "s"],
 				week["income"], week["expenses"], int(week["income_booked"]), int(week["expenses_booked"]),
-				int(week["unpaid"]), "WeekColumn"))
+				int(week["unpaid"]), "WeekColumn", int(week.get("lunch_income", 0))))
 	top.add_child(_tower_column())
 	top.add_child(_ledger_column())
 	if _stats != null:
@@ -117,13 +118,20 @@ func _note_column(title: String, text: String) -> VBoxContainer:
 
 
 func _money_column(title: String, income: Dictionary, expenses: Dictionary, income_booked: int,
-		expenses_booked: int, unpaid: int, col_name: String) -> VBoxContainer:
+		expenses_booked: int, unpaid: int, col_name: String, lunch_income: int = 0) -> VBoxContainer:
 	var col := _column(title, col_name)
 	var g := _grid(col)
 	var rules := _state.rules
 	for id: String in rules.type_ids():
 		if int(income.get(id, 0)) > 0:
 			var t := rules.get_type(id)
+			if t.lunch_capacity > 0 and lunch_income > 0:
+				# L1 (decision 8174395992, option A): office workers' lunches apart from visitors.
+				# Lunch guests are booked with the café's takings, so the visitors' share is the rest.
+				var lunch := mini(lunch_income, int(income[id]))
+				_row(g, "%s visitor takings" % t.display_name, Money.format(int(income[id]) - lunch))
+				_row(g, "%s lunch takings" % t.display_name, Money.format(lunch))
+				continue
 			var what := "takings" if t.capacity > 0 and t.occupants == 0 else "rent"
 			_row(g, "%s %s" % [t.display_name, what], Money.format(int(income[id])))
 	_row(g, "Income", Money.format(income_booked), "", UiTheme.POSITIVE)
@@ -183,6 +191,10 @@ func _tower_column() -> VBoxContainer:
 	for v: int in _sim.book.visits.values():
 		visitors += v
 	_row(g2, "Café visitors", str(visitors))
+	var lunch_guests := 0
+	for v: int in _sim.book.lunch_visits.values():
+		lunch_guests += v
+	_row(g2, "Lunch guests", str(lunch_guests))
 	_row(g2, "Trips", str(_sim.book.trips))
 	var book := _sim.book
 	# Waits are counted when people board; rides when they get off; trips when they arrive.

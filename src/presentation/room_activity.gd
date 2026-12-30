@@ -291,7 +291,7 @@ static func _worker(pid: int, spot: int, tick: int) -> Segment:
 static func for_person(sim: TowerSim, state: TowerState, p: Person) -> Segment:
 	if p.state != Person.State.IN_ROOM or p.spot < 0:
 		return null
-	var r := state.get_room(p.room_id)
+	var r := state.get_room(sim.place_of(p)) # (L1: a worker at lunch is in the café)
 	if r == null:
 		return null
 	match r.type_id:

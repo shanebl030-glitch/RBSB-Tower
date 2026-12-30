@@ -40,6 +40,7 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 		var home := 0
 		var total := 0
 		var visitors := 0
+		var at_lunch := 0
 		for p: Person in sim.people.values():
 			if p.room_id != room.id:
 				continue
@@ -50,8 +51,12 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 			if not p.is_tenant():
 				continue # the founder (F1): not one of the unit's own people
 			total += 1
-			if p.state == Person.State.IN_ROOM:
+			# L1: staff at lunch keep this office as theirs; only those at their desks count as in.
+			if p.state == Person.State.IN_ROOM and sim.place_of(p) == room.id:
 				home += 1
+			var l: Lunch = sim.lunches.get(p.id)
+			if l != null and l.phase != Lunch.Phase.AT_DESK:
+				at_lunch += 1
 		if t.occupants > 0 or t.capacity > 0:
 			var inside_line := "Inside now: %d" % sim.inside_count(room.id)
 			if t.capacity > 0 and t.occupants == 0:
@@ -68,10 +73,24 @@ static func describe(sim: TowerSim, room: RoomInstance) -> String:
 					var sleeping := RoomLighting.asleep_count(sim, room.id)
 					if sleeping > 0:
 						line += " (%d asleep)" % sleeping
+				elif at_lunch > 0:
+					line += " · %d at lunch" % at_lunch
 				lines.append(line)
 		if t.capacity > 0:
 			var served: int = sim.book.visits.get(room.id, 0)
-			lines.append("Visitors here now: %d · Served today: %d (%s)" % [visitors, served, Money.format(served * t.revenue_per_guest)])
+			if t.lunch_capacity > 0:
+				# L1: one line each for visitors and lunch guests, so the inspector keeps its height
+				# (and its buttons in view at the smallest window); the takings are in Finances.
+				lines.append("Visitors now: %d · Today: %d" % [visitors, served])
+			else:
+				lines.append("Visitors here now: %d · Served today: %d (%s)" % [visitors, served, Money.format(served * t.revenue_per_guest)])
+		if t.lunch_capacity > 0:
+			# L1: office workers' lunch guests, against the café's lunch room (decision 8174395992).
+			var eating := 0
+			for l: Lunch in sim.lunches.values():
+				if l.cafe_id == room.id and l.phase == Lunch.Phase.EATING:
+					eating += 1
+			lines.append("Lunch: %d of %d · Today: %d" % [eating, t.lunch_capacity, int(sim.book.lunch_visits.get(room.id, 0))])
 		if sim.unreachable_rooms.has(room.id):
 			lines.append("Nobody can reach this room: connect its floor to a ground-floor lobby with stairs or a lift.")
 	return "\n".join(lines)
@@ -109,8 +128,11 @@ static func live_line_choices(t: RoomType) -> Array[PackedStringArray]:
 				"Let: rent is paid at midnight.",
 				"Vacant: a tenant moves in at about day 9999, 23:59.",
 				"Vacant: no tenant will move in until it can be reached from a ground-floor lobby."]))
-			slots.append(PackedStringArray(["Residents at home: 9999 of 9999 (9999 asleep)", "Staff at work: 9999 of 9999"]))
-		if t.capacity > 0:
+			slots.append(PackedStringArray(["Residents at home: 9999 of 9999 (9999 asleep)", "Staff at work: 9999 of 9999 · 9999 at lunch"]))
+		if t.capacity > 0 and t.lunch_capacity > 0:
+			slots.append(PackedStringArray(["Visitors now: 9999 · Today: 99999"]))
+			slots.append(PackedStringArray(["Lunch: 9999 of 9999 · Today: 99999"]))
+		elif t.capacity > 0:
 			slots.append(PackedStringArray(["Visitors here now: 9999 · Served today: 99999 ($999,999,999)"]))
 		# People are only ever cut off from rooms they live, work or visit in.
 		slots.append(PackedStringArray(["Nobody can reach this room: connect its floor to a ground-floor lobby with stairs or a lift."]))

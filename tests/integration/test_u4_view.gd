@@ -100,7 +100,7 @@ func test_people_in_crossed_rooms_sit_at_relaid_places_never_under_the_shaft() -
 		for p: Person in game.sim.people.values():
 			if p.state != Person.State.IN_ROOM or p.spot < 0:
 				continue
-			var r := game.state.get_room(p.room_id)
+			var r := game.state.get_room(game.sim.place_of(p)) # L1: at lunch, the café they sit in
 			var lay := RoomLayout.for_room(game.state, r)
 			if lay == null:
 				continue
