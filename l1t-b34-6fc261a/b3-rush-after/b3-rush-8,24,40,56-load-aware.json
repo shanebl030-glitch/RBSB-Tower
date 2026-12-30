@@ -1,0 +1,185 @@
+{
+ "boardings": 2215,
+ "busiest_hour": 19,
+ "by_hour": {
+  "07": {
+   "max": 818,
+   "n": 153,
+   "p50": 169,
+   "p95": 448
+  },
+  "08": {
+   "max": 2063,
+   "n": 330,
+   "p50": 864,
+   "p95": 1504
+  },
+  "09": {
+   "max": 2176,
+   "n": 153,
+   "p50": 1744,
+   "p95": 2101
+  },
+  "10": {
+   "max": 456,
+   "n": 36,
+   "p50": 87,
+   "p95": 452
+  },
+  "11": {
+   "max": 869,
+   "n": 122,
+   "p50": 201,
+   "p95": 521
+  },
+  "12": {
+   "max": 1729,
+   "n": 164,
+   "p50": 208,
+   "p95": 892
+  },
+  "13": {
+   "max": 4156,
+   "n": 211,
+   "p50": 239,
+   "p95": 2319
+  },
+  "14": {
+   "max": 3814,
+   "n": 125,
+   "p50": 262,
+   "p95": 2534
+  },
+  "15": {
+   "max": 637,
+   "n": 58,
+   "p50": 232,
+   "p95": 536
+  },
+  "16": {
+   "max": 549,
+   "n": 52,
+   "p50": 121,
+   "p95": 410
+  },
+  "17": {
+   "max": 1616,
+   "n": 297,
+   "p50": 243,
+   "p95": 1074
+  },
+  "18": {
+   "max": 6257,
+   "n": 350,
+   "p50": 466,
+   "p95": 3370
+  },
+  "19": {
+   "max": 7303,
+   "n": 145,
+   "p50": 1713,
+   "p95": 6255
+  },
+  "20": {
+   "max": 396,
+   "n": 19,
+   "p50": 153,
+   "p95": 396
+  }
+ },
+ "dispatch": "load-aware",
+ "estimate": {
+  "abs_error_p50_s": 87,
+  "abs_error_p95_s": 1567,
+  "detail_columns": [
+   "estimate",
+   "actual",
+   "floor",
+   "dir",
+   "ahead",
+   "upstream",
+   "joined_sod",
+   "full_passbys"
+  ],
+  "estimate_to_actual_p50_for_waits_10min_plus": 1.01,
+  "mean_actual_minus_estimate_s": 167,
+  "n": 2165,
+  "share_actual_over_twice_estimate": 0.164,
+  "share_estimate_over_twice_actual": 0.03,
+  "waits_10min_plus": 812
+ },
+ "fixture": "b3-rush",
+ "harness": {
+  "abandoned": 0,
+  "boardings": 2215,
+  "completed": 2234,
+  "full_car_passbys": 173,
+  "pending_end": 0,
+  "replans": 106
+ },
+ "integrity_problems": [],
+ "landing_switches": 456,
+ "lunch": {
+  "desk_lunches_by_reason": {
+   "ALL_FULL": 280,
+   "TOO_BUSY": 120
+  },
+  "events": {
+   "AT_CAFE": 188,
+   "BACK": 188,
+   "DESK_END": 400,
+   "DESK_START": 400,
+   "LEFT_CAFE": 188,
+   "RECHOSE": 106,
+   "SET_OFF": 294
+  },
+  "set_off_then_desk": 106
+ },
+ "peak_queue_per_shaft": {
+  "bays 24-26": {
+   "at": "day 1, 18:24",
+   "queue": 51
+  },
+  "bays 40-42": {
+   "at": "day 1, 18:39",
+   "queue": 52
+  },
+  "bays 56-58": {
+   "at": "day 1, 08:58",
+   "queue": 47
+  },
+  "bays 8-10": {
+   "at": "day 1, 18:30",
+   "queue": 67
+  }
+ },
+ "people": 660,
+ "save_sha256": "952129bcb20540a5b7cad749078cf2dc88f66b2d740889a178348c7ec85e1966",
+ "shafts": [
+  8,
+  24,
+  40,
+  56
+ ],
+ "share_over_2_min": 0.753,
+ "sim_problems": [],
+ "skipped": {},
+ "split": -1,
+ "starvation": {
+  "longest_boarded_wait_s": 19424,
+  "oldest_wait_at_end_s": 0,
+  "waiting_at_16": 1,
+  "waiting_at_end": 0,
+  "waits_1h_plus": 73
+ },
+ "tick_usec_mean": 197.5,
+ "ticks": 61200,
+ "top_floor": 20,
+ "wait_s": {
+  "max": 7303,
+  "mean": 754,
+  "p50": 380,
+  "p95": 2778
+ },
+ "zoned": false
+}
