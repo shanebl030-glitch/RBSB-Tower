@@ -16,7 +16,10 @@ env:
 jobs:
   test-and-build-linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 60, not 45: with the L1 lunch tests the job took 43m56s on a green run (52648053168) and
+    # the next run (52661773205) was cut off at 45m in a late packaging step after every test
+    # had passed. The limit only guards against hangs; no step is skipped or shortened.
+    timeout-minutes: 60
     steps:
       # Test the exact commit that was pushed (for pull requests GitHub would otherwise check out a
       # temporary merge commit), so reports can name the tested revision unambiguously.
