@@ -1,0 +1,18 @@
+{
+	"crossed_the_street": 2,
+	"format": 17,
+	"people": 17,
+	"shots": [
+		{
+			"file": "street-routes-2-walker-panel",
+			"person": "Office worker\nWorks in: Office Suite, Floor 1\nGoing to lunch: Café, Ground floor\nNow: Walking\nName: up to 24 letters, digits, spaces and ' . & -",
+			"tick": 41828
+		},
+		{
+			"file": "street-routes-3-founder-crossing",
+			"person": "Founder of the tower. His name is permanent.\nTask: Inspection round\nHeading for: Office Suite, Floor 1\nWhy: Checking on the tower's rooms.\nNow: Walking",
+			"tick": 43191
+		}
+	],
+	"verify": []
+}
