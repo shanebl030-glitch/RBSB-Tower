@@ -943,7 +943,7 @@ func show_room_info(state: TowerState, room: RoomInstance, live: String = "") ->
 	_move_flight_room = room.id if t.is_stairs() else -1
 	_info_move_flight.visible = t.is_stairs()
 	if t.is_stairs():
-		var label := "Move this flight (%s)" % Money.format(rules.stair_move_fee)
+		var label := "Move this flight (from %s)" % Money.format(rules.stair_move_fee)
 		if _info_move_flight.text != label:
 			_info_move_flight.text = label
 

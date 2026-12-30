@@ -128,7 +128,7 @@ func _joins_for(r: RoomInstance) -> int:
 
 ## After `r` was added or removed: redraw the lobby sections whose joins or layout may change.
 func _refresh_joins_around(r: RoomInstance) -> void:
-	if r.type_id == TowerState.LOBBY_TYPE or state.rules.get_type(r.type_id).is_lift():
+	if r.type_id == TowerState.LOBBY_TYPE or state.rules.get_type(r.type_id).is_transport():
 		_refresh_lobbies()
 
 
@@ -151,12 +151,12 @@ func _layout_for(r: RoomInstance) -> RoomArt.LobbyLayout:
 	if r.type_id != TowerState.LOBBY_TYPE:
 		return null
 	var group := state.lobby_group(r.id)
-	if state.shafts_in_group(group).is_empty():
+	if state.shafts_in_group(group).is_empty() and not _flight_in_group(group):
 		return null
 	var l := RoomArt.LobbyLayout.new()
 	var start := -1
 	for b in range(r.bay, r.end_bay() + 1):
-		var covered := b < r.end_bay() and state.shaft_at(b, r.floor_index) != null
+		var covered := b < r.end_bay() and (state.shaft_at(b, r.floor_index) != null or state.stairs_at(b, r.floor_index) != null)
 		if covered and start == -1:
 			start = b
 		elif not covered and start != -1:
@@ -171,6 +171,15 @@ func _layout_for(r: RoomInstance) -> RoomArt.LobbyLayout:
 			l.door = g.id == r.id
 			break
 	return l
+
+
+## IS2: whether a stair flight stands inside any section of a connected lobby.
+func _flight_in_group(group: Array[RoomInstance]) -> bool:
+	for g: RoomInstance in group:
+		for b in range(g.bay, g.end_bay()):
+			if state.stairs_at(b, g.floor_index) != null:
+				return true
+	return false
 
 
 ## Joins and shared layouts of every lobby section, and the re-laid furniture of every room a
@@ -220,7 +229,8 @@ static func seed_for(r: RoomInstance) -> int:
 func _add_visual(r: RoomInstance, animate: bool) -> void:
 	var v := RoomVisual.new()
 	v.name = "Room%d" % r.id
-	(shafts_root if state.rules.get_type(r.type_id).is_lift() else rooms_root).add_child(v)
+	# Shafts and (IS2) stair flights are drawn in front of the rooms they may pass through.
+	(shafts_root if state.rules.get_type(r.type_id).is_transport() else rooms_root).add_child(v)
 	v.skip = r.skip.duplicate() # B3.3, before the first draw
 	v.setup(r.type_id, r.bay, r.floor_index, r.width, seed_for(r), r.height)
 	v.joins = _joins_for(r)
@@ -314,11 +324,18 @@ func refresh_lighting() -> void:
 		if dark:
 			darkness[r.id] = shade
 			rects[r.id] = v.world_rect()
-			if v.room_layout != null or not zone_cut.is_empty(): # U4b: the shaft in front of the room is never dimmed
-				var cut: Array[Rect2] = zone_cut
-				if v.room_layout != null:
-					for c: Vector2 in v.room_layout.cover:
-						cut.append(Rect2(v.position.x + c.x, v.position.y, c.y - c.x, v.size.y))
+			# U4b/IS2: a shaft or stair flight in front of the room is never dimmed with it.
+			var cut: Array[Rect2] = zone_cut
+			if v.room_layout != null:
+				for c: Vector2 in v.room_layout.cover:
+					cut.append(Rect2(v.position.x + c.x, v.position.y, c.y - c.x, v.size.y))
+			elif r.height == 1 and r.type_id != TowerState.LOBBY_TYPE:
+				var prev := r.bay
+				for st: Vector2i in state.free_stretches(r) + [Vector2i(r.end_bay(), 0)]:
+					if st.x > prev:
+						cut.append(Rect2(v.position.x + (prev - r.bay) * WorldGrid.BAY_W, v.position.y, (st.x - prev) * WorldGrid.BAY_W, v.size.y))
+					prev = st.x + st.y
+			if not cut.is_empty():
 				holes[r.id] = cut
 		if r.type_id == "apartment":
 			for g: Rect2 in (v.room_layout.windows() if v.room_layout != null else glass):

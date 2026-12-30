@@ -518,12 +518,12 @@ func test_a_refused_placement_names_and_outlines_every_structure_in_the_way() ->
 	check(not game.hud.cursor_tip_text().contains("Office Suite"), "the office is not named: %s" % game.hud.cursor_tip_text())
 	check(game.hud.cursor_tip_text().contains("Space is occupied by Lift Shaft"),
 			"and the tip names the one structure outlined: %s" % game.hud.cursor_tip_text())
-	# Stairs cannot stand in a lobby (D5): the lobby is the blocker.
+	# Stairs may stand in a lobby since IS1, but never in a lift shaft: the shaft is the blocker.
 	game.set_tool("stairs")
-	game._update_hover(_place_screen(46, 2, 0))
-	check(not game.view.preview.target_valid(), "stairs in a lobby are refused")
-	check(game.view.preview.blocker_rects().has(_rect_of(game.state.base_at(46, 0))), "the lobby is outlined: %s" % [game.view.preview.blocker_rects()])
-	check(game.hud.cursor_tip_text().contains("Lobby"), "and named: %s" % game.hud.cursor_tip_text())
+	game._update_hover(_place_screen(28, 2, 1))
+	check(not game.view.preview.target_valid(), "stairs in a lift shaft are refused")
+	check(game.view.preview.blocker_rects().has(_rect_of(main_lift)), "the shaft is outlined: %s" % [game.view.preview.blocker_rects()])
+	check(game.hud.cursor_tip_text().contains("Lift Shaft"), "and named: %s" % game.hud.cursor_tip_text())
 	# A valid placement outlines nothing.
 	game.set_tool("lift")
 	game._update_hover(_place_screen(45, 3, 0))

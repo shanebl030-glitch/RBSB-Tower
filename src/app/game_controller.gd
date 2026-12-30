@@ -710,7 +710,7 @@ func begin_flight_move(room_id: int) -> void:
 	_flight_check_key = []
 	view.shaft_handles.hide_handles()
 	hud.toast("Move the flight: click a new place on floors %s–%s (%s). Esc cancels." % [
-			Floors.label(room.floor_index), Floors.label(room.top_floor()), Money.format(rules.stair_move_fee)], ToastStack.Kind.INFO)
+			Floors.label(room.floor_index), Floors.label(room.top_floor()), "from " + Money.format(rules.stair_move_fee)], ToastStack.Kind.INFO)
 
 
 func cancel_flight_move(message: String = "Moving the flight cancelled. Nothing was charged.") -> void:
@@ -761,7 +761,9 @@ func _preview_flight_move(screen_pos: Vector2, world_pos: Vector2) -> void:
 		_flight_check = state.check_move_stairs(moving_flight_id, bay) if bay != room.bay else null
 	var busy := sim.people_on_flight(moving_flight_id) if sim != null else 0
 	var t := rules.get_type(room.type_id)
-	var fee := rules.stair_move_fee
+	var target := RoomInstance.new(room.id, room.type_id, bay, room.floor_index, room.width, room.height)
+	var fee := state.move_stairs_fee(target)
+	var through := state.rooms_crossed_by(target, TowerState._only(room.id))
 	var in_way: Array[Rect2] = []
 	var ok := _flight_check != null and _flight_check.is_ok() and busy == 0
 	var lines: PackedStringArray = []
@@ -778,6 +780,8 @@ func _preview_flight_move(screen_pos: Vector2, world_pos: Vector2) -> void:
 		if not _flight_check.is_ok():
 			lines.append(_flight_check.message)
 		elif busy == 0:
+			if not through.is_empty():
+				lines.append(_stairs_through_lines(through))
 			lines.append("Balance after: %s" % Money.format(state.balance - fee))
 			lines.append("Everyone who can reach a room now still can; routes re-plan.")
 		else:
@@ -786,6 +790,14 @@ func _preview_flight_move(screen_pos: Vector2, world_pos: Vector2) -> void:
 		lines.append("%d %s on or crossing the stairs: try again when the flight is clear." % [busy, "person is" if busy == 1 else "people are"])
 	view.preview.show_build(room.type_id, bay, room.floor_index, room.width, ok, room.height, in_way)
 	hud.show_cursor_tip(screen_pos, "\n".join(lines), ok)
+
+
+## IS2: the rooms a flight passes through, each with what it keeps, and the retrofit fee.
+func _stairs_through_lines(crossed: Array[RoomInstance]) -> String:
+	var lines: PackedStringArray = ["Passes through (+%s retrofit each):" % Money.format(rules.stair_retrofit_fee)]
+	for r: RoomInstance in crossed:
+		lines.append("  %s, floor %s: %s" % [rules.get_type(r.type_id).display_name, Floors.label(r.floor_index), state.keeps_text(r)])
+	return "\n".join(lines)
 
 
 ## The lift span chosen by dragging from `anchor_floor` to `current_floor`: Vector2i(bottom, height).
@@ -1852,9 +1864,16 @@ func _update_hover(screen_pos: Vector2) -> void:
 		for r: RoomInstance in check.blockers:
 			in_way.append(WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height))
 		var lift_facts := _lift_facts(t, p, check) if t.is_lift() else {}
+		var crossed: Array[RoomInstance] = []
+		if t.is_stairs():
+			crossed = state.rooms_crossed_by(RoomInstance.new(-1, current_tool, p.x, p.y, t.width_bays, p.z))
+			var marks: Array[Rect2] = []
+			for r: RoomInstance in crossed:
+				marks.append(WorldGrid.room_rect(r.bay, r.floor_index, r.width, r.height))
+			lift_facts["passes"] = marks
 		view.preview.show_build(current_tool, p.x, p.y, t.width_bays, check.is_ok(), p.z, in_way,
 				lift_facts.get("passes", [] as Array[Rect2]), lift_facts.get("columns", [] as Array[Rect2]))
-		var cost := t.cost_for(p.z)
+		var cost := state.build_cost(current_tool, p.z, crossed.size())
 		var title := t.display_name
 		if t.is_transport():
 			title += "  %s–%s (%d floors)" % [Floors.label(p.y), Floors.label(p.y + p.z - 1), p.z]
@@ -1867,6 +1886,8 @@ func _update_hover(screen_pos: Vector2) -> void:
 			tip += "\n" + shared
 		for line: String in lift_facts.get("ok_lines", []):
 			tip += "\n" + line
+		if not crossed.is_empty() and check.is_ok():
+			tip += "\n" + _stairs_through_lines(crossed)
 		if t.is_lift() and _lift_anchor_floor == NO_DRAG:
 			tip += "\nPress and drag up or down to choose the floors."
 		if check.is_ok():
@@ -1879,7 +1900,7 @@ func _update_hover(screen_pos: Vector2) -> void:
 					var where := "floor %s" % Floors.label(r.floor_index) if r.height == 1 \
 							else "floors %s–%s" % [Floors.label(r.floor_index), Floors.label(r.top_floor())]
 					named.append("%s (%s)" % [rules.get_type(r.type_id).display_name, where])
-				refusal += "\nIn the way: " + ", ".join(named)
+				refusal += ("\nWould lose places: " if check.code == ActionResult.Code.ROOM_LOSES_PLACES else "\nIn the way: ") + ", ".join(named)
 				if check.blockers.size() > 3:
 					refusal += " and %d more" % (check.blockers.size() - 3)
 			for line: String in lift_facts.get("refused_lines", []):
