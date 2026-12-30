@@ -28,6 +28,9 @@ signal speed_selected(speed: int)
 ## F2/N2: a new name typed for the person shown in the inspector ("" clears it).
 signal person_rename_requested(person_id: int, text: String)
 signal find_pressed
+## Follow Person: the person panel's Follow / Stop following button, and the chip's Stop.
+signal follow_toggled(person_id: int)
+signal follow_stop_pressed
 
 const TOOL_SELECT := "select"
 const TOOL_DEMOLISH := "demolish"
@@ -87,6 +90,11 @@ var _info_demolish: Button
 var _person_row: VBoxContainer
 var person_name_edit: LineEdit
 var _person_error: Label
+var _person_follow: Button
+## Follow Person: who is followed now (0: nobody); sets the panel button's text.
+var following_id: int = 0
+var _follow_chip: PanelContainer
+var _follow_label: Label
 ## The person the inspector shows (0 = a room or nothing), and whose name the field was filled
 ## with: a refresh never overwrites what the player is typing.
 var shown_person_id: int = 0
@@ -158,9 +166,52 @@ func setup(p_rules: GameRules) -> void:
 	toasts.name = "Toasts"
 	toast_area.add_child(toasts)
 	toasts.attach_to(toast_area)
+	_build_follow_chip(_world_area)
 	_build_right_column(middle_row)
 	_build_bottom_strip(column)
 	_build_overlays()
+
+
+## Follow Person chip, centred at the top of the view area: "Following <name>" (or why they are
+## not shown) and a Stop button. Hidden while nobody is followed.
+func _build_follow_chip(area: Control) -> void:
+	var holder := _ignore(CenterContainer.new())
+	holder.name = "FollowChipHolder"
+	holder.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	holder.offset_top = 10
+	area.add_child(holder)
+	_follow_chip = PanelContainer.new()
+	_follow_chip.name = "FollowChip"
+	_follow_chip.theme_type_variation = "TopBar"
+	_follow_chip.visible = false
+	holder.add_child(_follow_chip)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_follow_chip.add_child(row)
+	_follow_label = UiTheme.label("")
+	_follow_label.name = "FollowChipLabel"
+	_follow_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_follow_label)
+	var stop := UiTheme.button("Stop")
+	stop.name = "FollowStopButton"
+	stop.focus_mode = Control.FOCUS_NONE
+	stop.pressed.connect(func() -> void: follow_stop_pressed.emit())
+	row.add_child(stop)
+
+
+## Shows the chip with `text`, or hides it when `text` is "". `pid` is who is followed (0: nobody).
+func set_following(pid: int, text: String) -> void:
+	following_id = pid
+	if _follow_chip != null:
+		_follow_chip.visible = text != ""
+		if _follow_label.text != text:
+			_follow_label.text = text
+	_refresh_follow_button()
+
+
+func _refresh_follow_button() -> void:
+	if _person_follow != null:
+		_person_follow.text = "Stop following" if following_id != 0 and following_id == shown_person_id else "Follow"
 
 
 ## The part of the window where the tower is shown (viewport coordinates).
@@ -468,6 +519,14 @@ func _build_info_panel(parent: Control) -> void:
 	_person_error.visible = false
 	_person_row.add_child(_person_error)
 	col.add_child(_person_row)
+	_person_follow = UiTheme.button("Follow")
+	_person_follow.name = "PersonFollowButton"
+	_person_follow.focus_mode = Control.FOCUS_NONE
+	_person_follow.visible = false
+	_person_follow.pressed.connect(func() -> void:
+		if shown_person_id != 0:
+			follow_toggled.emit(shown_person_id))
+	col.add_child(_person_follow)
 	_links = VBoxContainer.new()
 	_links.name = "InspectorLinks"
 	_links.add_theme_constant_override("separation", 4)
@@ -691,6 +750,8 @@ func show_person_info(sim: TowerSim, state: TowerState, p: Person) -> void:
 		_person_error.visible = false
 	_set_info_text(sim.person_name(p), PersonStatus.describe(sim, state, p), false)
 	var editable := sim.can_rename(p)
+	_person_follow.visible = true
+	_refresh_follow_button()
 	_person_row.visible = editable
 	person_name_edit.editable = editable
 	if fresh:
@@ -714,6 +775,7 @@ func _hide_person() -> void:
 		return
 	shown_person_id = 0
 	_person_row.visible = false
+	_person_follow.visible = false
 	_person_error.visible = false
 	if person_name_edit.has_focus():
 		person_name_edit.release_focus()
@@ -1097,6 +1159,8 @@ func toast(message: String, kind: ToastStack.Kind = ToastStack.Kind.INFO) -> voi
 func is_pointer_over_ui(screen_pos: Vector2) -> bool:
 	if not is_visible_in_tree():
 		return false
+	if _follow_chip != null and _follow_chip.is_visible_in_tree() and _follow_chip.get_global_rect().has_point(screen_pos):
+		return true # the Follow chip floats over the view
 	return not world_rect().has_point(screen_pos)
 
 

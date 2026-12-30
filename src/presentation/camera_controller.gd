@@ -8,6 +8,10 @@
 class_name CameraController
 extends Camera2D
 
+## Emitted when the player moves the view by hand (drag, touchpad, touch or keys); Follow
+## Person stops then. Scripted moves (centre_on, zoom) do not emit it.
+signal panned
+
 const MIN_ZOOM := 0.25
 const MAX_ZOOM := 3.0
 const ZOOM_STEP := 1.15
@@ -94,6 +98,8 @@ func pan_by(screen_delta: Vector2, pointer: Vector2) -> void:
 	position -= screen_delta / zoom.x
 	_clamp()
 	_rebase_anchor(pointer)
+	if screen_delta != Vector2.ZERO:
+		panned.emit()
 
 
 ## Re-anchors a zoom in progress at `screen` with whatever world point is there now.
@@ -209,6 +215,7 @@ func _process(delta: float) -> void:
 			position += dir.normalized() * PAN_SPEED * delta / zoom.x
 			# A zoom in progress keeps easing about the same screen point, over the moved view.
 			_rebase_anchor(_zoom_anchor_screen if _anchored else _get_view_rect().get_center())
+			panned.emit()
 	var current := zoom.x
 	if not is_equal_approx(current, _target_zoom):
 		var next := lerpf(current, _target_zoom, 1.0 - exp(-14.0 * delta))

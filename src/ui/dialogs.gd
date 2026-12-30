@@ -67,6 +67,11 @@ class FindDialog extends ModalDialog:
 		add_title("Find")
 		var shano := add_button("Find Shano", _on_shano, "PrimaryButton")
 		shano.name = "FindShanoButton"
+		_follow_check = CheckBox.new()
+		_follow_check.name = "FindFollowCheck"
+		_follow_check.text = "Follow the person I choose (the view stays on them)"
+		_follow_check.visible = false
+		content.add_child(_follow_check)
 		content.add_child(HSeparator.new())
 		add_text("Or search by name (office workers and residents you have named, and Shano):", "DimLabel", 460)
 		_query = LineEdit.new()
@@ -99,6 +104,14 @@ class FindDialog extends ModalDialog:
 		add_credit()
 
 	var _scroll: ScrollContainer
+	var _follow_check: CheckBox
+
+	## Follow Person: shows the "Follow the person I choose" tick, set to `on`; `changed` gets
+	## every change (the game remembers it).
+	func set_follow_choice(on: bool, changed: Callable) -> void:
+		_follow_check.button_pressed = on
+		_follow_check.visible = true
+		_follow_check.toggled.connect(func(v: bool) -> void: changed.call(v))
 
 	func _on_shano() -> void:
 		var why: String = _show_founder.call()
@@ -855,6 +868,7 @@ class HelpDialog extends ModalDialog:
 				["Ctrl+S / Ctrl+O", "Save / load"],
 				["B", "Finances: accounts, occupancy and traffic"],
 				["Ctrl+F / Find", "Find Shano (the view goes to him) or anyone you have named"],
+				["Follow", "Person panel or Find: the view stays on them as they move. Stop, Esc, Home or a pan stops it"],
 				["Click a person", "Select tool: who they are and what they are doing; name office workers and residents"],
 				["G", "Toggle construction grid"],
 				["F11", "Toggle fullscreen"],

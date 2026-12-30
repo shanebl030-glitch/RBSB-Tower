@@ -207,6 +207,7 @@ func _build_scene() -> void:
 	world.add_child(camera)
 	camera.make_current()
 	view.camera = camera
+	camera.panned.connect(func() -> void: stop_following())
 	backdrop.camera = camera
 	backdrop.time_source = func() -> int: return state.clock.seconds if state != null else 12 * 3600
 	ui_layer = CanvasLayer.new()
@@ -259,6 +260,14 @@ func _connect_hud() -> void:
 	hud.menu_pressed.connect(open_pause_menu)
 	hud.finances_pressed.connect(open_finances)
 	hud.find_pressed.connect(open_find_dialog)
+	hud.follow_toggled.connect(func(pid: int) -> void:
+		if follow.person_id == pid:
+			stop_following()
+		else:
+			var why := start_following(pid)
+			if why != "":
+				hud.toast(why, ToastStack.Kind.WARNING))
+	hud.follow_stop_pressed.connect(func() -> void: stop_following())
 	hud.person_rename_requested.connect(func(pid: int, text: String) -> void: rename_person(pid, text))
 	hud.select_room_pressed.connect(func(room_id: int) -> void:
 		if state != null and state.get_room(room_id) != null:
@@ -332,6 +341,7 @@ func _begin_play(p_state: TowerState, p_sim: TowerSim = null) -> void:
 
 func _bind_state(p_state: TowerState, playing: bool, p_sim: TowerSim = null) -> void:
 	_handle_room = -1 # a handle drag never carries over to another tower
+	stop_following() # following never carries over to another tower
 	if state != null and state.changed.is_connected(_on_state_changed):
 		state.changed.disconnect(_on_state_changed)
 	state = p_state
@@ -461,6 +471,8 @@ func focus_person(pid: int) -> bool:
 	var feet: Variant = view.sim_layer.people_layout().get(pid, null)
 	if feet == null:
 		return false
+	if follow.is_following() and follow.person_id != pid:
+		stop_following() # the view goes to someone else
 	if camera.target_zoom() < FOCUS_ZOOM:
 		camera.set_zoom_level(FOCUS_ZOOM)
 		camera.zoom = Vector2(FOCUS_ZOOM, FOCUS_ZOOM) # no easing: the found person is shown at once
@@ -469,6 +481,81 @@ func focus_person(pid: int) -> bool:
 	select_person(pid)
 	view.sim_layer.highlight(pid)
 	return true
+
+
+# --- Follow Person (approved 8211901247; docs/FOLLOW-PERSON-PROPOSAL.md) ----------------------
+# Presentation only: nothing here is read by the simulation or written to a save.
+
+## Who the view follows, and how it eases to them.
+var follow: CameraFollow = CameraFollow.new()
+## Find's "Follow the person I choose" tick, remembered while the game runs.
+var find_follows: bool = false
+var _follow_name: String = ""
+var _follow_sim: TowerSim = null
+
+
+## Starts keeping the view on person `pid` (by id, so a rename changes nothing). The zoom is
+## kept. Returns "" or why not.
+func start_following(pid: int) -> String:
+	if sim == null:
+		return "There is no tower open."
+	var p: Person = sim.people.get(pid)
+	if p == null:
+		return "That person is not in the tower."
+	follow.start(pid)
+	_follow_sim = sim
+	_follow_name = sim.person_name(p)
+	_update_follow(0.0)
+	return ""
+
+
+## Stops following, with a short `message` when it was not the player's own doing. The view
+## stays where it is.
+func stop_following(message: String = "") -> void:
+	if not follow.is_following():
+		return
+	follow.stop()
+	_follow_sim = null
+	hud.set_following(0, "")
+	if message != "":
+		hud.toast(message, ToastStack.Kind.INFO)
+
+
+## Each frame: eases the view to the followed person's drawn position, holds it while they are
+## not drawn, and stops when they are no longer part of the tower.
+func _update_follow(delta: float) -> void:
+	if not follow.is_following():
+		return
+	if sim == null or sim != _follow_sim:
+		stop_following()
+		return
+	var pid := follow.person_id
+	var p: Person = sim.people.get(pid)
+	if p == null and pid != sim.founder_id:
+		# Their room was demolished, or a visitor went home: they are not coming back.
+		stop_following("%s is no longer in the tower; following stopped." % _follow_name)
+		return
+	var target: Variant = null
+	var text := ""
+	if p == null or p.state == Person.State.AWAY:
+		# Off site (Shano and workers after their day): hold where they were last shown.
+		text = "%s has left the building" % _follow_name
+	else:
+		_follow_name = sim.person_name(p)
+		var feet: Variant = view.sim_layer.people_layout().get(pid, null)
+		if feet != null:
+			target = (feet as Vector2) + Vector2(0, -view.sim_layer.look(p).height * 0.5)
+			text = "Following %s" % _follow_name
+		else:
+			text = "Following %s (not shown at the moment)" % _follow_name
+	hud.set_following(pid, text)
+	if target == null:
+		follow.step(null, Vector2.ZERO, delta)
+		return
+	var centre := camera.view_world_rect().get_center()
+	var next := follow.step(target, centre, delta)
+	if next.distance_squared_to(centre) > 0.0001:
+		camera.centre_on(next)
 
 
 ## The zoom Find brings the view to at least (people drawn in detail).
@@ -492,10 +579,27 @@ func open_find_dialog() -> void:
 		return
 	view.preview.hide_preview()
 	hud.hide_cursor_tip()
-	Dialogs.FindDialog.new(sim, state, show_founder, func(pid: int) -> void:
-		if not focus_person(pid):
+	var dialog := Dialogs.FindDialog.new(sim, state, _find_founder, func(pid: int) -> void:
+		if find_follows:
+			focus_person(pid) # at once if they are drawn; following then holds or eases from there
+			var why := start_following(pid)
+			if why != "":
+				hud.toast(why, ToastStack.Kind.WARNING)
+			else:
+				select_person(pid)
+		elif not focus_person(pid):
 			hud.toast("%s cannot be shown right now." % (sim.person_name(sim.people[pid]) if sim.people.has(pid) else "That person"),
-					ToastStack.Kind.WARNING)).open_in(modal_host)
+					ToastStack.Kind.WARNING))
+	dialog.set_follow_choice(find_follows, func(on: bool) -> void: find_follows = on)
+	dialog.open_in(modal_host)
+
+
+## Find Shano: shows him, and follows him when Find's "Follow" tick is on.
+func _find_founder() -> String:
+	var why := show_founder()
+	if why == "" and find_follows:
+		why = start_following(sim.founder_id)
+	return why
 
 
 # --- time -------------------------------------------------------------------------------------
@@ -1639,6 +1743,8 @@ func _handle_key(event: InputEvent) -> void:
 		elif _lift_anchor_floor != NO_DRAG:
 			_lift_anchor_floor = NO_DRAG
 			hud.toast("Lift shaft placement cancelled.", ToastStack.Kind.INFO)
+		elif follow.is_following():
+			stop_following() # the person stays selected; the next Esc deselects
 		elif current_tool != Hud.TOOL_SELECT or selected_room_id != -1 or selected_person_id != 0:
 			selected_room_id = -1
 			_set_person(0)
@@ -1668,6 +1774,7 @@ func _handle_key(event: InputEvent) -> void:
 	elif event.is_action_pressed("show_help"):
 		open_help()
 	elif event.is_action_pressed("reset_view"):
+		stop_following()
 		camera.reset_view()
 	elif event.is_action_pressed("zoom_in"):
 		camera.zoom_by(CameraController.ZOOM_STEP, get_viewport().get_visible_rect().size * 0.5)
@@ -1695,6 +1802,7 @@ func _process(delta: float) -> void:
 	if _handle_room != -1 and has_modal():
 		_cancel_shaft_drag("")
 	advance_time(delta)
+	_update_follow(delta)
 	hud.set_clock(state.clock)
 	hud.set_unsaved(is_unsaved())
 	# Live figures in the inspector (people in a room, the lift's car), a few times a second.

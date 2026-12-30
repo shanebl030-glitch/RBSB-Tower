@@ -7,6 +7,17 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Follow Person (approved 8211901247; for review)
+- A **Follow** button in a person's panel, and a "Follow the person I choose" tick in Find
+  (Find Shano too), keep the view on that person as they walk, climb stairs, ride lifts and cross
+  between buildings. The view glides to them (no snapping) and keeps your zoom; zooming still works.
+- A chip at the top of the view reads "Following <name>" with a Stop button. Stop, Esc, Home,
+  panning by hand, or Find someone else stops following. The person stays selected.
+- Off site (Shano after his day, workers at home): the view holds where they were last seen and
+  the chip says they have left the building; it glides back when they return. If they leave the
+  tower for good (their room demolished, a visitor gone home) following stops with a short note.
+- Presentation only: the simulation and save files are unchanged (tested byte-identical).
+
 ### ST1–ST2: street routes between separate buildings (approved 8211901247; for review)
 - People (Shano included) now walk between separate buildings: down to a ground-floor lobby, out
   of its entrance, along the street and in through the other building's entrance. No teleporting:

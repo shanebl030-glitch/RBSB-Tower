@@ -1,4 +1,4 @@
-# Follow Person (proposal, for review)
+# Follow Person (approved 8211901247; implemented, for review)
 
 Owner request (James, PR #3 comment 8210081979): follow Shano, or any named person, around the
 tower with the camera. A small camera/UX feature, reviewed on its own.
@@ -46,5 +46,26 @@ Presentation only; the simulation and saves are untouched.
 
 Proposed order: after the street-route fix (so following across buildings works) and before the
 B4 animation gates. About one review cycle.
+
+## 5. As built
+
+Matches §1–§4 with these choices (all reversible):
+- `CameraFollow` (src/presentation/camera_follow.gd) keeps an offset from the person that decays
+  exponentially (rate 8/s, at most 2,400 world px/s), so the view glides in when following starts
+  or when they come back, then stays exactly on them however fast they move. It aims at the middle
+  of the figure, as Find does.
+- Find has one **"Follow the person I choose"** tick (remembered while the game runs) instead of a
+  Follow button on every result row; it applies to the results and to Find Shano. Find without the
+  tick, Home, or any hand pan stops following.
+- Esc first stops following (the person stays selected); the next Esc deselects as before.
+- People who are in the tower but not drawn at that moment (rare) hold the view, and the chip says
+  so. Visitors and workers removed with their room stop following with a toast; Shano going home
+  holds (his id comes back next morning).
+
+Tests: tests/unit/test_fp1_camera_follow.gd (5), tests/integration/test_fp2_follow_person.gd (9),
+incl. a whole Shano day through to the next morning (lift, room, walking, off site, return), a
+pavement crossing between two buildings, and a save byte-identical with and without following.
+Mutation checks: no pan stop, no Esc stop, no removed-person stop, and snapping instead of easing
+each fail a test.
 
 Created By Shane BlackbuRn
