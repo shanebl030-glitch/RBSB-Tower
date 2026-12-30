@@ -37,6 +37,10 @@ var refund_percent: int = 0
 ## ("economy.stair_move_fee", default 4000), 0..MAX_MONEY.
 var stair_move_fee: int = DEFAULT_STAIR_MOVE_FEE
 const DEFAULT_STAIR_MOVE_FEE := 4000
+## IS1 (approved 8211901247): the retrofit fee for each room a stair flight is built (or moved)
+## through, on top of its price. Optional ("economy.stair_retrofit_fee", default 2000).
+var stair_retrofit_fee: int = DEFAULT_STAIR_RETROFIT_FEE
+const DEFAULT_STAIR_RETROFIT_FEE := 2000
 var _types: Dictionary[String, RoomType] = {}
 var _type_order: Array[String] = []
 
@@ -86,6 +90,7 @@ func parse_dict(data: Dictionary) -> void:
 	starting_balance = _read_int(economy, "starting_balance", 0, MAX_MONEY)
 	refund_percent = _read_int(economy, "demolition_refund_percent", 0, 100)
 	stair_move_fee = _read_int(economy, "stair_move_fee", 0, MAX_MONEY) if economy.has("stair_move_fee") else DEFAULT_STAIR_MOVE_FEE
+	stair_retrofit_fee = _read_int(economy, "stair_retrofit_fee", 0, MAX_MONEY) if economy.has("stair_retrofit_fee") else DEFAULT_STAIR_RETROFIT_FEE
 	if not data.has("rooms") or typeof(data["rooms"]) != TYPE_ARRAY:
 		errors.append("'rooms' must be an array.")
 		return
@@ -154,6 +159,14 @@ func _parse_room(entry: Dictionary) -> void:
 			may_pass = entry["shaft_may_pass"]
 			if may_pass and kind != RoomType.KIND_ROOM:
 				errors.append("Room '%s': only ordinary rooms can let a lift shaft pass." % id)
+	var stairs_pass := false
+	if entry.has("stairs_may_pass"):
+		if typeof(entry["stairs_may_pass"]) != TYPE_BOOL:
+			errors.append("Room '%s': stairs_may_pass must be true or false." % id)
+		else:
+			stairs_pass = entry["stairs_may_pass"]
+			if stairs_pass and kind != RoomType.KIND_ROOM:
+				errors.append("Room '%s': only ordinary rooms can let a stair flight pass." % id)
 	# M3: optional per-tower limit and founder base (absent = no limit, not his base).
 	# L1: optional café lunch capacity (absent = takes no lunch guests).
 	var lunch_capacity := 0
@@ -205,6 +218,7 @@ func _parse_room(entry: Dictionary) -> void:
 	t.car_capacity = car_capacity
 	t.seconds_per_floor = seconds_per_floor
 	t.shaft_may_pass = may_pass
+	t.stairs_may_pass = stairs_pass
 	t.max_per_tower = max_per_tower
 	t.lunch_capacity = lunch_capacity
 	t.founder_base = founder_base

@@ -430,7 +430,8 @@ func test_format_13_holds_his_day_and_rejects_forged_task_state() -> void:
 	check_eq(SaveCodec.CIRCUIT_VERSION, 14, "and 14 adds his circuit (M1-T)")
 	check_eq(SaveCodec.MANAGER_OFFICE_VERSION, 15, "15 is only for his office (M3)")
 	check_eq(SaveCodec.LUNCH_VERSION, 16, "then 16 for lunch breaks (L1)")
-	check_eq(SaveCodec.STREET_VERSION, SaveCodec.SCHEMA_VERSION, "and the newest, 17, for street routes (ST1)")
+	check_eq(SaveCodec.STREET_VERSION, 17, "17 for street routes (ST1)")
+	check_eq(SaveCodec.INTERIOR_STAIRS_VERSION, SaveCodec.SCHEMA_VERSION, "and the newest, 18, for interior stairs (IS1)")
 	var simd: Dictionary = doc["state"]["sim"]
 	check(simd.has("outings") and simd.has("founder_day"), "the outing record and his day are saved")
 	check(SaveCodec.decode(text, rules).ok, "the untouched file loads")

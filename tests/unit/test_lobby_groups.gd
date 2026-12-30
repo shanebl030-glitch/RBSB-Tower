@@ -203,13 +203,16 @@ func test_a_refund_past_the_money_limit_refuses_the_whole_lobby_before_any_chang
 	check_eq(_lobby_count(), 2, "both sections still there")
 
 
-func test_stairs_cannot_stand_inside_a_lobby_and_neighbours_are_never_removed_with_it() -> void:
-	# L3 with U3 (owner decisions U3-A to U3-E): a lift shaft may now stand inside a lobby (and then
-	# blocks its demolition: see test_u3_layers); stairs still cannot, and a shaft or stairs
-	# beside a lobby is a separate group that lobby demolition never touches.
+func test_stairs_may_stand_inside_a_lobby_and_neighbours_are_never_removed_with_it() -> void:
+	# L3 with U3 (owner decisions U3-A to U3-E): a lift shaft may stand inside a lobby (and then
+	# blocks its demolition: see test_u3_layers); since IS1 (8211901247) stairs may too, outside its
+	# entrance run, for the retrofit fee. A shaft or stairs beside a lobby is a separate group that
+	# lobby demolition never touches.
 	_b("lobby", 0, 0)
 	_b("lobby", 6, 0)
-	check_eq(state.check_build("stairs", 3, 0, 2).code, ActionResult.Code.OVERLAP, "stairs cannot be built inside the lobby")
+	var inside := state.check_build("stairs", 3, 0, 2)
+	check(inside.is_ok(), "stairs can be built inside the lobby (IS1): %s" % inside.message)
+	check_eq(inside.money_delta, -(rules.get_type("stairs").cost_for(2) + rules.stair_retrofit_fee), "with the retrofit fee for the lobby")
 	check(state.check_build("lift", 3, 0, 3).is_ok(), "a lift can (U3)")
 	var lift := _b("lift", 12, 0, 4)
 	var stairs := _b("stairs", 15, 0, 2)

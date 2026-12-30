@@ -43,6 +43,9 @@ var seconds_per_floor: int = 0
 ## U4: a lift shaft may pass through this room (its interior is drawn around the shaft; the
 ## room itself never changes). Off unless the rules opt in; stairs and lifts never do.
 var shaft_may_pass: bool = false
+## IS1: a stair flight may be retrofitted through this room, which keeps every place (its
+## interior is drawn around the flight). Off unless the rules opt in; stairs and lifts never do.
+var stairs_may_pass: bool = false
 ## M3: at most this many in one tower (0 = no limit).
 var max_per_tower: int = 0
 ## M3: the founder's own base (his desk while it stands and can be reached).

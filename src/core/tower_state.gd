@@ -53,6 +53,9 @@ var zoning_used: bool = false
 var _rooms: Dictionary[int, RoomInstance] = {}
 var _cells: Dictionary[Vector2i, int] = {} # base layer: (bay, floor) -> room id (everything but lifts)
 var _shaft_cells: Dictionary[Vector2i, int] = {} # shaft layer: (bay, floor) -> lift shaft id
+## IS1: stair layer, (bay, floor) -> flight id. A flight shares cells only with rooms that let it
+## pass (stairs_may_pass); where no room shares them it is still the cell's base occupant.
+var _stair_cells: Dictionary[Vector2i, int] = {}
 var _next_id: int = 1
 ## U4 §6.2: grandfathered lift pairs closer than rules.lift_min_gap_bays, found when an older
 ## save was loaded. Vector2i(lower id, higher id) -> Vector2i(first floor, last floor) of the
@@ -93,16 +96,29 @@ func rooms() -> Array[RoomInstance]:
 	return list
 
 
-## The structure a pointer on this cell targets: the shaft where one stands (U3-D), else the base
-## occupant (null when empty).
+## The structure a pointer on this cell targets: the shaft where one stands (U3-D), else a stair
+## flight (IS1: it stands in front of a room it passes through), else the room (null when empty).
 func room_at(bay: int, floor_index: int) -> RoomInstance:
 	var shaft := shaft_at(bay, floor_index)
-	return shaft if shaft != null else base_at(bay, floor_index)
+	if shaft != null:
+		return shaft
+	var flight := stairs_at(bay, floor_index)
+	return flight if flight != null else base_at(bay, floor_index)
 
 
-## The base-layer occupant (any structure but a lift shaft), or null.
+## The base-layer occupant (any structure but a lift shaft): the room on this cell, else the stair
+## flight on it, or null.
 func base_at(bay: int, floor_index: int) -> RoomInstance:
-	var id: int = _cells.get(Vector2i(bay, floor_index), -1)
+	var key := Vector2i(bay, floor_index)
+	var id: int = _cells.get(key, -1)
+	if id == -1:
+		id = _stair_cells.get(key, -1)
+	return _rooms[id] if id != -1 else null
+
+
+## IS1: the stair flight on this cell, or null.
+func stairs_at(bay: int, floor_index: int) -> RoomInstance:
+	var id: int = _stair_cells.get(Vector2i(bay, floor_index), -1)
 	return _rooms[id] if id != -1 else null
 
 
@@ -112,12 +128,14 @@ func shaft_at(bay: int, floor_index: int) -> RoomInstance:
 	return _rooms[id] if id != -1 else null
 
 
-## Every structure on this cell: the base occupant first, then the shaft.
+## Every structure on this cell: the room first, then a stair flight, then the shaft.
 func rooms_at(bay: int, floor_index: int) -> Array[RoomInstance]:
 	var out: Array[RoomInstance] = []
-	var base := base_at(bay, floor_index)
-	if base != null:
-		out.append(base)
+	var key := Vector2i(bay, floor_index)
+	for layer: Dictionary[Vector2i, int] in [_cells, _stair_cells]:
+		var id: int = layer.get(key, -1)
+		if id != -1:
+			out.append(_rooms[id])
 	var shaft := shaft_at(bay, floor_index)
 	if shaft != null:
 		out.append(shaft)
@@ -126,7 +144,15 @@ func rooms_at(bay: int, floor_index: int) -> Array[RoomInstance]:
 
 func is_occupied(bay: int, floor_index: int) -> bool:
 	var key := Vector2i(bay, floor_index)
-	return _cells.has(key) or _shaft_cells.has(key)
+	return _cells.has(key) or _shaft_cells.has(key) or _stair_cells.has(key)
+
+
+## IS1: true when a stair flight shares a cell with a room (the save then needs format 18).
+func has_stairs_crossing() -> bool:
+	for c: Vector2i in _stair_cells:
+		if _cells.has(c):
+			return true
+	return false
 
 
 ## True when a shaft passes through any room other than a lobby (the save then needs format 9).
@@ -312,12 +338,17 @@ func _entrance_of(section: RoomInstance, removing: Dictionary, adding: Array[Roo
 	return best
 
 
+## Whether a lift shaft or (IS1) a stair flight covers the cell on the layout after removing
+## `removing` and adding `adding`. Rooms are laid out around both, and a lobby's entrance needs
+## bays neither covers.
 func _covered_by_shaft(bay: int, floor_index: int, removing: Dictionary, adding: Array[RoomInstance]) -> bool:
-	var id: int = _shaft_cells.get(Vector2i(bay, floor_index), -1)
-	if id != -1 and not removing.has(id):
-		return true
+	var key := Vector2i(bay, floor_index)
+	for layer: Dictionary[Vector2i, int] in [_shaft_cells, _stair_cells]:
+		var id: int = layer.get(key, -1)
+		if id != -1 and not removing.has(id):
+			return true
 	for r: RoomInstance in adding:
-		if rules.get_type(r.type_id).is_lift() and r.spans_floor(floor_index) and bay >= r.bay and bay < r.end_bay():
+		if rules.get_type(r.type_id).is_transport() and r.spans_floor(floor_index) and bay >= r.bay and bay < r.end_bay():
 			return true
 	return false
 
@@ -350,7 +381,7 @@ func free_stretches(room: RoomInstance) -> Array[Vector2i]:
 	var runs: Array[Vector2i] = []
 	var start := -1
 	for b in range(room.bay, room.end_bay() + 1):
-		var free := b < room.end_bay() and shaft_at(b, room.floor_index) == null
+		var free := b < room.end_bay() and not _covered_by_shaft(b, room.floor_index, {}, [] as Array[RoomInstance])
 		if free and start == -1:
 			start = b
 		elif not free and start != -1:
@@ -657,12 +688,14 @@ func _occupants_in_way(type_id: String, bay: int, floor_index: int, top: int, ig
 	for f in range(floor_index, top + 1):
 		for b in range(bay, bay + t.width_bays):
 			var key := Vector2i(b, f)
-			for id: int in [_cells.get(key, -1), _shaft_cells.get(key, -1)]:
+			for id: int in [_cells.get(key, -1), _shaft_cells.get(key, -1), _stair_cells.get(key, -1)]:
 				if id == -1 or id == ignore_id or seen.has(id):
 					continue
 				var r: RoomInstance = _rooms[id]
 				if allow_layers and t.is_lift() and rules.get_type(r.type_id).shaft_may_pass:
 					continue # a lift may pass through this room
+				if allow_layers and t.is_stairs() and rules.get_type(r.type_id).stairs_may_pass:
+					continue # IS1: a flight may pass through this room
 				if allow_layers and t.shaft_may_pass and rules.get_type(r.type_id).is_lift():
 					continue # this room may be laid around a lift
 				seen[id] = true
@@ -800,7 +833,10 @@ func _held_by_other(c: Vector2i, removing: Dictionary[int, bool]) -> bool:
 	if base != -1 and not removing.has(base):
 		return true
 	var shaft: int = _shaft_cells.get(c, -1)
-	return shaft != -1 and not removing.has(shaft)
+	if shaft != -1 and not removing.has(shaft):
+		return true
+	var flight: int = _stair_cells.get(c, -1)
+	return flight != -1 and not removing.has(flight)
 
 
 static func _only(id: int) -> Dictionary[int, bool]:
@@ -825,7 +861,8 @@ func check_build(type_id: String, bay: int, floor_index: int, height: int = 0) -
 	var t := rules.get_type(type_id)
 	if t != null and height <= 0:
 		height = t.default_height()
-	var geometry := _check_geometry(type_id, bay, floor_index, height)
+	# IS1: only a flight is retrofitted through rooms; a new room is never built over a flight.
+	var geometry := _check_geometry(type_id, bay, floor_index, height, -1, true, t != null and t.is_stairs())
 	if not geometry.is_ok():
 		return geometry
 	var limit_reached := _limit_check(t)
@@ -844,14 +881,150 @@ func check_build(type_id: String, bay: int, floor_index: int, height: int = 0) -
 		var space := _floor_space_check({}, planned)
 		if not space.is_ok():
 			return space
-	var cost := t.cost_for(height)
+	var crossed: Array[RoomInstance] = []
+	if t.is_stairs():
+		crossed = rooms_crossed_by(planned[0])
+		var fit := _stairs_through_check(planned[0], {}, crossed)
+		if not fit.is_ok():
+			return fit
+	var cost := build_cost(type_id, height, crossed.size())
 	if balance < cost:
 		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS,
 				"Not enough money: %s needs %s, you have %s." % [t.display_name, Money.format(cost), Money.format(balance)])
 	var limit := _account_limit(-cost, cost, 0)
 	if not limit.is_ok():
 		return limit
-	return ActionResult.success("%s: %s" % [t.display_name, Money.format(cost)], -cost)
+	var ok := ActionResult.success("%s: %s" % [t.display_name, Money.format(cost)], -cost)
+	if not crossed.is_empty():
+		ok.message = "%s: %s (%s + %s retrofit for each room it passes through: %s)" % [t.display_name, Money.format(cost),
+				Money.format(t.cost_for(height)), Money.format(rules.stair_retrofit_fee), _describe_list(crossed)]
+		ok.rooms = crossed
+	return ok
+
+
+## IS1: the price of a structure; a stair flight pays the retrofit fee for each room it passes
+## through on top of its own price.
+func build_cost(type_id: String, height: int, rooms_crossed: int) -> int:
+	var t := rules.get_type(type_id)
+	return t.cost_for(height) + (rooms_crossed * rules.stair_retrofit_fee if t.is_stairs() else 0)
+
+
+## IS1: the distinct rooms (base layer) a stair flight placed as `flight` would share cells with,
+## ordered by floor then bay. Rooms in `removing` are left out.
+func rooms_crossed_by(flight: RoomInstance, removing: Dictionary = {}) -> Array[RoomInstance]:
+	var out: Array[RoomInstance] = []
+	var seen: Dictionary[int, bool] = {}
+	for f in range(flight.floor_index, flight.top_floor() + 1):
+		for b in range(flight.bay, flight.end_bay()):
+			var id: int = _cells.get(Vector2i(b, f), -1)
+			if id != -1 and id != flight.id and not removing.has(id) and not seen.has(id):
+				seen[id] = true
+				out.append(_rooms[id])
+	out.sort_custom(func(a: RoomInstance, c: RoomInstance) -> bool:
+		return a.floor_index < c.floor_index or (a.floor_index == c.floor_index and a.bay < c.bay))
+	return out
+
+
+## IS1 (§5 items 3-4): a flight `flight` passing through `crossed` must leave every one of them
+## all its places at the normal furniture scale (compared with now: a room a lift already
+## squeezes may take a flight that costs it nothing more), its access, and a lobby its entrance.
+## `removing`: structures taken away first (the flight's old place when it moves).
+func _stairs_through_check(flight: RoomInstance, removing: Dictionary, crossed: Array[RoomInstance]) -> ActionResult:
+	if crossed.is_empty():
+		return ActionResult.success("")
+	var adding: Array[RoomInstance] = [flight]
+	for r: RoomInstance in crossed:
+		if r.type_id == LOBBY_TYPE:
+			var blocked := _entrance_check(removing, adding)
+			if not blocked.is_ok():
+				return blocked
+			break
+	var reasons: Array[String] = []
+	var losing: Array[RoomInstance] = []
+	for r: RoomInstance in crossed:
+		if r.type_id == LOBBY_TYPE:
+			continue
+		var before := places_kept(r, removing, [] as Array[RoomInstance])
+		var after := places_kept(r, removing, adding)
+		var no_access := _entrance_of(r, removing, adding, 1).z < 0
+		if after.x < before.x or no_access:
+			losing.append(r)
+			reasons.append(_lost_places_text(r, after, no_access))
+	if losing.is_empty():
+		return ActionResult.success("")
+	var res := ActionResult.failure(ActionResult.Code.ROOM_LOSES_PLACES,
+			"The stairs would cost %s places: %s. Choose bays that leave %s room." % [
+				"a room its" if losing.size() == 1 else "rooms their", "; ".join(reasons), "it" if losing.size() == 1 else "them"])
+	res.blockers = losing
+	return res
+
+
+## IS1: restoring `adding` (history) around flights that stand in their space now must leave each
+## of them every place, as a new flight would require. Checked on a copy; nothing changes.
+func _flights_keep_places(adding: Array[RoomInstance]) -> ActionResult:
+	var flights: Dictionary[int, bool] = {}
+	for a: RoomInstance in adding:
+		if rules.get_type(a.type_id).is_transport():
+			continue
+		for f in range(a.floor_index, a.top_floor() + 1):
+			for b in range(a.bay, a.end_bay()):
+				var id: int = _stair_cells.get(Vector2i(b, f), -1)
+				if id != -1:
+					flights[id] = true
+	if flights.is_empty():
+		return ActionResult.success("")
+	var after := layout_copy()
+	for a: RoomInstance in adding:
+		after._insert(a.copy())
+	for id: int in flights:
+		var flight: RoomInstance = after._rooms[id]
+		var res := after._stairs_through_check(flight, _only(id), after.rooms_crossed_by(flight))
+		if not res.is_ok():
+			res.message = "Cannot undo: " + res.message
+			var mine: Array[RoomInstance] = []
+			for r: RoomInstance in res.blockers:
+				mine.append(_rooms[r.id] if _rooms.has(r.id) else r)
+			res.blockers = mine
+			return res
+	return ActionResult.success("")
+
+
+## IS1: Vector2i(places that fit at the normal scale, places the room has) on the layout after
+## removing `removing` and adding `adding` (RoomFit; lobbies have none).
+func places_kept(r: RoomInstance, removing: Dictionary, adding: Array[RoomInstance]) -> Vector2i:
+	var covered: Array[bool] = []
+	for b in range(r.bay, r.end_bay()):
+		covered.append(_covered_by_shaft(b, r.floor_index, removing, adding))
+	return RoomFit.places_kept(r.type_id, r.width, covered)
+
+
+## IS2: what a room a flight passes through keeps, for the preview ("keeps all 6 desks").
+func keeps_text(r: RoomInstance) -> String:
+	var n := places_kept(r, {}, [] as Array[RoomInstance]).y
+	match r.type_id:
+		LOBBY_TYPE:
+			return "keeps its entrance"
+		"office":
+			return "keeps all %d desks" % n
+		"cafe":
+			return "keeps all %d seats" % n
+		"manager_office":
+			return "keeps Shano's desk"
+	return "keeps all %d home places" % n
+
+
+func _lost_places_text(r: RoomInstance, kept: Vector2i, no_access: bool) -> String:
+	var where := "%s, floor %d (bays %d–%d)" % [rules.get_type(r.type_id).display_name, r.floor_index, r.bay, r.end_bay() - 1]
+	if no_access:
+		return "%s would have no floor left to enter by" % where
+	match r.type_id:
+		"office":
+			return "%s: room for %d of its %d desks" % [where, kept.x, kept.y]
+		"cafe":
+			return "%s: room for %d of its %d seats" % [where, kept.x, kept.y]
+		"manager_office":
+			return "%s would lose its desk" % where
+	return "%s: room for %d of its %d home places" % [where, kept.x, kept.y]
 
 
 ## M3: a type limited to N per tower (the Manager's Office: one) is refused once N stand, with
@@ -884,8 +1057,9 @@ func _account_limit(balance_delta: int, spent_delta: int, refunded_delta: int) -
 	return ActionResult.success("")
 
 
+## `stairs_layer`: flights and rooms may share cells (false for saves older than format 18).
 func _check_geometry(type_id: String, bay: int, floor_index: int, height: int = 1, ignore_id: int = -1,
-		allow_layers: bool = true) -> ActionResult:
+		allow_layers: bool = true, stairs_layer: bool = true) -> ActionResult:
 	var t := rules.get_type(type_id)
 	if t == null:
 		return ActionResult.failure(ActionResult.Code.UNKNOWN_TYPE, "Unknown room type '%s'." % type_id)
@@ -903,18 +1077,35 @@ func _check_geometry(type_id: String, bay: int, floor_index: int, height: int = 
 			var key := Vector2i(b, f)
 			var base_id: int = _cells.get(key, -1)
 			var shaft_id: int = _shaft_cells.get(key, -1)
+			var stair_id: int = _stair_cells.get(key, -1)
 			base_id = -1 if base_id == ignore_id else base_id
 			shaft_id = -1 if shaft_id == ignore_id else shaft_id
-			if base_id == -1 and shaft_id == -1:
+			stair_id = -1 if stair_id == ignore_id else stair_id
+			if base_id == -1 and shaft_id == -1 and stair_id == -1:
 				continue
-			# U3/U4: the one shared cell allowed is a lift shaft over a room that lets shafts pass
-			# (lobby, café, office, flat), in either build order. Stairs and shafts never share.
-			var shared_ok := allow_layers and ((t.is_lift() and shaft_id == -1 and rules.get_type(_rooms[base_id].type_id).shaft_may_pass)
-					or (t.shaft_may_pass and base_id == -1))
+			# U3/U4: a lift shaft may share a cell with a room that lets shafts pass (lobby, café,
+			# office, flat), in either build order. IS1: a stair flight likewise with a room that
+			# lets stairs pass (in either order here; check_build refuses a new room over a
+			# flight). Stairs and shafts, and two flights, never share.
+			var shared_ok := false
+			if allow_layers:
+				if t.is_lift():
+					shared_ok = shaft_id == -1 and stair_id == -1 and rules.get_type(_rooms[base_id].type_id).shaft_may_pass
+				elif t.is_stairs():
+					shared_ok = stairs_layer and stair_id == -1 and shaft_id == -1 and rules.get_type(_rooms[base_id].type_id).stairs_may_pass
+				else:
+					shared_ok = base_id == -1 and (shaft_id == -1 or t.shaft_may_pass) and (stair_id == -1 or (stairs_layer and t.stairs_may_pass))
 			if not shared_ok:
-				var occupant: RoomInstance = _rooms[base_id if base_id != -1 else shaft_id]
-				if t.is_lift() and shaft_id != -1:
-					occupant = _rooms[shaft_id]
+				var order: Array[int] = [base_id, stair_id, shaft_id]
+				if t.is_lift():
+					order = [shaft_id, stair_id, base_id]
+				elif t.is_stairs():
+					order = [stair_id, shaft_id, base_id]
+				var occupant: RoomInstance = null
+				for id: int in order:
+					if id != -1:
+						occupant = _rooms[id]
+						break
 				var refused := ActionResult.failure(ActionResult.Code.OVERLAP,
 						"Space is occupied by %s." % rules.get_type(occupant.type_id).display_name)
 				refused.blockers = _occupants_in_way(type_id, bay, floor_index, top, ignore_id, allow_layers)
@@ -957,7 +1148,7 @@ func build(type_id: String, bay: int, floor_index: int, height: int = 0) -> Acti
 	var t := rules.get_type(type_id)
 	if height <= 0:
 		height = t.default_height()
-	var cost := t.cost_for(height)
+	var cost := -check.money_delta
 	var room := RoomInstance.new(_next_id, type_id, bay, floor_index, t.width_bays, height)
 	_next_id += 1
 	_insert(room)
@@ -1046,6 +1237,9 @@ func revert_demolish_group(rooms: Array[RoomInstance], refund: int, pairs: Varia
 	var space := _floor_space_check({}, rooms)
 	if not space.is_ok():
 		return space
+	var around := _flights_keep_places(rooms)
+	if not around.is_ok():
+		return around
 	if balance < refund or total_refunded < refund:
 		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS, "Cannot undo: balance cannot cover the refund.")
 	var restored: Array[RoomInstance] = []
@@ -1073,11 +1267,13 @@ func reapply_build(room: RoomInstance, cost: int) -> ActionResult:
 	if _rooms.has(room.id):
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: room id already in use.")
 	var t := rules.get_type(room.type_id)
-	if t == null or t.width_bays != room.width or t.cost_for(room.height) != cost:
+	if t == null or t.width_bays != room.width:
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: room definition changed.")
 	var check := check_build(room.type_id, room.bay, room.floor_index, room.height)
 	if not check.is_ok():
 		return check
+	if -check.money_delta != cost:
+		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Cannot redo: room definition changed.")
 	var restored := room.copy()
 	_insert(restored)
 	_next_id = maxi(_next_id, restored.id + 1)
@@ -1442,6 +1638,13 @@ func _stairs_move_conflicts(current: RoomInstance, target: RoomInstance) -> Acti
 		reasons.append("%s rest%s on the flight where it stands." % [_describe_list(resting), "s" if resting.size() == 1 else ""])
 		blockers.append_array(resting)
 	if in_way.is_empty():
+		# IS1: through rooms only as a new flight may go (places, access, entrances).
+		var through := _stairs_through_check(target, _only(current.id), rooms_crossed_by(target, _only(current.id)))
+		if not through.is_ok():
+			codes.append(through.code)
+			reasons.append(through.message)
+			blockers.append_array(through.blockers)
+	if in_way.is_empty():
 		cut = cut_off_by(current, target)
 		if not cut.is_empty():
 			codes.append(ActionResult.Code.CUTS_OFF)
@@ -1472,7 +1675,7 @@ func check_move_stairs(room_id: int, new_bay: int) -> ActionResult:
 	var conflicts := _stairs_move_conflicts(room, target)
 	if not conflicts.is_ok():
 		return conflicts
-	var fee := rules.stair_move_fee
+	var fee := move_stairs_fee(target)
 	if balance < fee:
 		return ActionResult.failure(ActionResult.Code.INSUFFICIENT_FUNDS,
 				"Not enough money: moving the flight costs %s, you have %s." % [Money.format(fee), Money.format(balance)])
@@ -1482,6 +1685,11 @@ func check_move_stairs(room_id: int, new_bay: int) -> ActionResult:
 	return ActionResult.success("Move %s: %s" % [t.display_name, Money.format(fee)], -fee, target)
 
 
+## IS1: the move fee plus the retrofit fee for each room the flight passes through at `target`.
+func move_stairs_fee(target: RoomInstance) -> int:
+	return rules.stair_move_fee + rooms_crossed_by(target, _only(target.id)).size() * rules.stair_retrofit_fee
+
+
 ## Moves the flight (see check_move_stairs). `room` is the flight after the move, `previous`
 ## before it, and `spent` the fee booked (for exact undo).
 func move_stairs(room_id: int, new_bay: int) -> ActionResult:
@@ -1489,11 +1697,12 @@ func move_stairs(room_id: int, new_bay: int) -> ActionResult:
 	if not check.is_ok():
 		return check
 	var before := get_room(room_id).copy()
-	var res := apply_stairs_move(before, check.room, rules.stair_move_fee)
+	var fee := -check.money_delta
+	var res := apply_stairs_move(before, check.room, fee)
 	if res.is_ok():
 		res.message = "Moved %s to bays %d–%d (floors %s–%s) for %s." % [rules.get_type(before.type_id).display_name,
 				new_bay, new_bay + before.width - 1, Floors.label(before.floor_index), Floors.label(before.top_floor()),
-				Money.format(rules.stair_move_fee)]
+				Money.format(fee)]
 	return res
 
 
@@ -1533,7 +1742,8 @@ func apply_stairs_move(current: RoomInstance, target: RoomInstance, spent_delta:
 ## Rooms must be restored in floor order so support can be verified.
 ## `allow_layers` is false for saves older than format 8, which can never hold a shared cell.
 ## The entrance rule is checked once the whole layout is in place (verify_integrity).
-func restore_room(room: RoomInstance, allow_layers: bool = true) -> ActionResult:
+## `stairs_layer`: a flight may share cells with a room (format 18 and later).
+func restore_room(room: RoomInstance, allow_layers: bool = true, stairs_layer: bool = true) -> ActionResult:
 	if room.id < 1 or _rooms.has(room.id):
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Duplicate or invalid room id %d." % room.id)
 	var t := rules.get_type(room.type_id)
@@ -1543,7 +1753,7 @@ func restore_room(room: RoomInstance, allow_layers: bool = true) -> ActionResult
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Room %d has the wrong width." % room.id)
 	if not t.allows_height(room.height):
 		return ActionResult.failure(ActionResult.Code.INVALID_STATE, "Room %d has an invalid height." % room.id)
-	var geometry := _check_geometry(room.type_id, room.bay, room.floor_index, room.height, -1, allow_layers)
+	var geometry := _check_geometry(room.type_id, room.bay, room.floor_index, room.height, -1, allow_layers, stairs_layer)
 	if not geometry.is_ok():
 		return geometry
 	_insert(room.copy())
@@ -1592,7 +1802,10 @@ func ledger_balanced() -> bool:
 # --- internals ------------------------------------------------------------------------------
 
 func _layer(room: RoomInstance) -> Dictionary[Vector2i, int]:
-	return _shaft_cells if rules.get_type(room.type_id).is_lift() else _cells
+	var t := rules.get_type(room.type_id)
+	if t.is_lift():
+		return _shaft_cells
+	return _stair_cells if t.is_stairs() else _cells
 
 
 ## Adds a room to its own layer only; the other layer is never touched.
@@ -1639,22 +1852,25 @@ func verify_integrity() -> PackedStringArray:
 		problems.append("Negative balance.")
 	var base_count := 0
 	var shaft_count := 0
+	var stair_count := 0
 	for r: RoomInstance in _rooms.values():
 		var t := rules.get_type(r.type_id)
 		if t == null or not t.allows_height(r.height):
 			problems.append("Room %d has an invalid type or height." % r.id)
 			continue
-		var own := _shaft_cells if t.is_lift() else _cells
-		var other := _cells if t.is_lift() else _shaft_cells
+		var own := _layer(r)
 		if t.is_lift():
 			shaft_count += r.width * r.height
+		elif t.is_stairs():
+			stair_count += r.width * r.height
 		else:
 			base_count += r.width * r.height
 		for c: Vector2i in _cells_of(r):
 			if own.get(c, -1) != r.id:
 				problems.append("Cell map mismatch for room %d." % r.id)
-			if other.get(c, -1) == r.id:
-				problems.append("Room %d is in the wrong layer." % r.id)
+			for other: Dictionary[Vector2i, int] in [_cells, _shaft_cells, _stair_cells]:
+				if other != own and other.get(c, -1) == r.id:
+					problems.append("Room %d is in the wrong layer." % r.id)
 		var sf := support_floor_for_span(r.floor_index, r.top_floor())
 		if sf != NO_SUPPORT_NEEDED:
 			for b in range(r.bay, r.end_bay()):
@@ -1671,8 +1887,30 @@ func verify_integrity() -> PackedStringArray:
 		var lt := rules.get_type(tid)
 		if lt != null and lt.max_per_tower > 0 and per_type[tid] > lt.max_per_tower:
 			problems.append(("There is more than one %s." if lt.max_per_tower == 1 else "There are too many of %s.") % lt.display_name)
-	if base_count != _cells.size() or shaft_count != _shaft_cells.size():
+	if base_count != _cells.size() or shaft_count != _shaft_cells.size() or stair_count != _stair_cells.size():
 		problems.append("Cell count mismatch (overlap or stale cells).")
+	for c: Vector2i in _stair_cells:
+		if _shaft_cells.has(c):
+			problems.append("A stair flight shares a cell with a lift shaft.")
+			break
+		if _cells.has(c):
+			var base: RoomInstance = _rooms.get(_cells[c], null)
+			if base == null or not rules.get_type(base.type_id).stairs_may_pass:
+				problems.append("A stair flight shares a cell with something stairs may not pass.")
+				break
+	# IS1: every flight inside rooms leaves each of them all the places it would have without it.
+	for r: RoomInstance in _rooms.values():
+		var rt := rules.get_type(r.type_id)
+		if rt == null or not rt.is_stairs():
+			continue
+		var crossed := rooms_crossed_by(r)
+		if crossed.is_empty():
+			continue
+		var without := _only(r.id)
+		var why := _stairs_through_check(r, without, crossed)
+		if not why.is_ok():
+			problems.append(why.message)
+			break
 	for c: Vector2i in _shaft_cells:
 		if _cells.has(c):
 			var base: RoomInstance = _rooms.get(_cells[c], null)

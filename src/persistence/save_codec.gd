@@ -36,7 +36,9 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 17
+const SCHEMA_VERSION := 18
+## IS1: a stair flight passes through a room (older builds would misread the shared cells).
+const INTERIOR_STAIRS_VERSION := 18
 ## ST1: a tower with a street between separate buildings (routes may hold STREET legs).
 const STREET_VERSION := 17
 ## L1: office workers' lunch breaks ("lunches" and the lunch takings).
@@ -103,7 +105,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Each migration upgrades by exactly one version.
 static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10, 10: _migrate_10_to_11,
 		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14, 14: _migrate_14_to_15, 15: _migrate_15_to_16,
-		16: _migrate_16_to_17}
+		16: _migrate_16_to_17, 17: _migrate_17_to_18}
 
 
 class DecodeResult:
@@ -160,6 +162,8 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 ## (B3.2, kept for good), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
+	if state.has_stairs_crossing():
+		return INTERIOR_STAIRS_VERSION
 	if TransportNetwork.has_street(state):
 		return STREET_VERSION
 	if sim != null and sim.has_lunches():
@@ -722,6 +726,8 @@ static func _build_state(data: Dictionary, rules: GameRules, declared: int = SCH
 			income.value, expenses.value, clock_s.value)
 	if declared >= ZONING_VERSION:
 		state.zoning_used = true # format 12 is kept for good (B3.3)
+	if declared < INTERIOR_STAIRS_VERSION and state.has_stairs_crossing():
+		return "The save file contains an invalid room layout: Stairs pass through a room, which this save format cannot hold."
 	if declared < ROOM_CROSSING_VERSION and state.has_room_crossing():
 		return "The save file contains an invalid room layout: a lift shaft passes through a room, which this save format cannot hold."
 	if declared >= ROOM_CROSSING_VERSION:
@@ -814,6 +820,12 @@ static func _has_street_leg(sim_data: Dictionary) -> bool:
 ## Schema 16 -> 17 (ST1): nothing stored changes. Format 17 may hold STREET legs, which an older
 ## file may not (decode refuses them by the file's own version).
 static func _migrate_16_to_17(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
+## Schema 17 -> 18 (IS1): nothing stored changes. Format 18 only allows a stair flight to share
+## cells with a room, which _build_state refuses in an older file (by the file's own version).
+static func _migrate_17_to_18(doc: Dictionary, _rules: GameRules) -> Variant:
 	return doc.duplicate(true)
 
 

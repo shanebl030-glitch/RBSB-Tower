@@ -84,12 +84,12 @@ func test_a_legal_move_keeps_the_flight_and_charges_4000_once() -> void:
 func test_refusals_name_the_conflict_and_change_nothing() -> void:
 	var flight := _tower()[0]
 	var before := _state_json()
-	var office_1 := state.room_at(20, 1)
-	var office_2 := state.room_at(20, 2)
+	var shaft := state.shaft_at(9, 1)
 	var cases: Array = [
 		["same place", 36, ActionResult.Code.INVALID_STATE],
 		["off the plot", 63, ActionResult.Code.OUT_OF_BOUNDS],
-		["through offices", 20, ActionResult.Code.OVERLAP],
+		# Through offices is allowed since IS1 (test_is1b_stairs_moves_saves); never through a shaft.
+		["into the lift shaft", 9, ActionResult.Code.OVERLAP],
 		["over nothing", 44, ActionResult.Code.UNSUPPORTED],
 		["cuts off floor 2", 38, ActionResult.Code.CUTS_OFF],
 	]
@@ -100,8 +100,8 @@ func test_refusals_name_the_conflict_and_change_nothing() -> void:
 		check_eq(r.money_delta, 0, "%s: nothing charged" % c[0])
 		check(r.message != "", "%s: a reason is given" % c[0])
 		check_eq(_state_json(), before, "%s: nothing changed" % c[0])
-	check_eq(_ids(state.check_move_stairs(flight.id, 20).blockers), _ids([office_1, office_2] as Array[RoomInstance]),
-			"the overlap names both offices in the way")
+	check_eq(_ids(state.check_move_stairs(flight.id, 9).blockers), _ids([shaft] as Array[RoomInstance]),
+			"the overlap names the shaft in the way")
 	check_eq(history.undo_count(), 4 * 2 + 7 + 2, "no history entry for a refusal")
 
 

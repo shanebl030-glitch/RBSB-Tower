@@ -367,7 +367,7 @@ func test_a_save_on_the_pavement_plays_on_exactly_as_if_never_saved() -> void:
 func test_two_buildings_save_as_format_17_and_one_building_as_before() -> void:
 	var sim := _sim()
 	check_eq(SaveCodec.version_for(state, sim), SaveCodec.STREET_VERSION, "a tower with a street: format 17")
-	check_eq(SaveCodec.SCHEMA_VERSION, SaveCodec.STREET_VERSION, "format 17 is the newest")
+	check_eq(SaveCodec.SCHEMA_VERSION, SaveCodec.STREET_VERSION + 1, "format 17 was the newest until IS1's interior stairs (18)")
 	var one := _sim(false)
 	check(SaveCodec.version_for(state, one) < SaveCodec.STREET_VERSION, "one building: the older format, readable by beta 5")
 

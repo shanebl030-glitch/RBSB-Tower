@@ -33,6 +33,9 @@ enum Code {
 	CUTS_OFF,
 	## U4d: someone is on (or crossing) the stair flight; it can move once it is clear.
 	FLIGHT_BUSY,
+	## IS1: a stair flight would cost a room some of its places (desks, seats, home places, the
+	## Manager's desk); refused rather than lose any.
+	ROOM_LOSES_PLACES,
 }
 
 var code: Code = Code.OK

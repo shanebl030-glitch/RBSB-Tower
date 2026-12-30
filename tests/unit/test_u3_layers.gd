@@ -113,7 +113,7 @@ func test_a_shaft_shares_cells_only_with_rooms_that_let_it_pass() -> void:
 	var before := _state_json()
 	check(state.check_build("lift", 21, 0, 3).is_ok(), "a lift over a café is allowed (U4)")
 	check(state.check_build("cafe", 38, 0).is_ok(), "a café over a lift is allowed (U4)")
-	_expect_refused(state.build("stairs", 2, 0, 2), ActionResult.Code.OVERLAP, before, "stairs inside a lobby")
+	check(state.check_build("stairs", 2, 0, 2).is_ok(), "stairs inside a lobby are allowed outside its entrance (IS1)")
 	_expect_refused(state.build("stairs", 41, 0, 2), ActionResult.Code.OVERLAP, before, "stairs over a lift")
 	_expect_refused(state.build("lift", 41, 0, 3), ActionResult.Code.OVERLAP, before, "a lift over a lift")
 	_expect_refused(state.build("lobby", 0, 0), ActionResult.Code.OVERLAP, before, "a lobby over a lobby")
