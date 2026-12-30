@@ -426,3 +426,103 @@ Car speed, capacity (16), door and transfer timings and the 15 s dwell are uncha
 deferred). Queue drawing is unchanged, the founder follows the same rules, and tools/b3_rush.gd
 gained --top, --zoned and --split. Next: B3.4 (dwell) waits for its own decision. The next
 roadmap step after this review is early plot expansion (8138991701).
+
+## 9. B3.4 as delivered: the wait estimate sees full cars (approved 8209922145, for review)
+
+**The problem (found in L1).** On a saturated shaft the live estimate read 7-14 minutes while the
+trips it was describing took 15-140. It assumed the car reaches your floor with room, but on the
+way it takes people from the floors it reaches first, so it arrives full and passes you.
+
+**What changed** (`src/core/sim/lift_estimate.gd`):
+- **Upstream carfuls.** People queued on the floors the car reaches before yours, going your way
+  and riding past your floor, take its room first. If they more than fill it, it arrives with no
+  room and the people it left behind board ahead of you on the next trip too. Each carful costs a
+  round trip (`upstream`, `extra_trips` in the breakdown).
+- **The front-of-queue floor.** A snapshot cannot see people who join upstream later and fill the
+  next cars too (on the evening rush a median of 5 full cars passed each badly under-read waiter,
+  though only 4 were queued upstream when they joined). So when the front of your landing's queue
+  has already waited longer than a whole round trip, the estimate is at least that long
+  (`front_waited`).
+- **Where it is used.** The shaft inspector's "Est. wait" line and the lunch café choice (a café
+  further than `Lunch.MAX_TRIP` by the estimate is passed over). **Everyday route choice keeps the
+  B3.2 model exactly** (`full_cars = false`, checked identical to the B3.2 code at 29,400 landing
+  readings across the three towers below). A first version used the full-car estimate for route
+  choice as well; it made waits worse on the four-shaft tower (p95 2,586 to 3,367 s, waits over
+  an hour 64 to 103, landing switches 426 to 624), so it was withdrawn there.
+- No save change: everything it reads (queues, cars, each person's `wait_since`) is already saved.
+
+**Measured** (`tools/b3_rush.gd`, ~660 people, 07:00 to midnight on day 1, deterministic; before =
+commit 610200c with the same measuring tool; "estimate" compares the inspector's reading when each
+person joined a queue with the wait they actually had):
+
+| Tower | Measure | Before (610200c) | After (B3.4) |
+|---|---|---:|---:|
+| one shaft (jammed) | lunch set-offs | 184 | 149 |
+| one shaft (jammed) | café lunches | 77 | 42 |
+| one shaft (jammed) | desk lunches | 315 | 361 |
+| one shaft (jammed) | set off, then gave up (desk) | 107 | 107 |
+| one shaft (jammed) | people waiting for a lift at 16:00 | 192 | 163 |
+| one shaft (jammed) | people still waiting at midnight | 220 | 156 |
+| one shaft (jammed) | lift wait p50 / p95 (s) | 9401 / 24352 | 10953 / 23663 |
+| one shaft (jammed) | longest boarded wait (s) | 27714 | 26596 |
+| one shaft (jammed) | waits of an hour or more | 1139 | 1202 |
+| one shaft (jammed) | landing switches | 0 | 0 |
+| one shaft (jammed) | estimate: actual over 2x reading | 25.6% | 20.6% |
+| one shaft (jammed) | estimate: reading over 2x actual | 0.6% | 8.1% |
+| one shaft (jammed) | estimate: mean under-read (s) | 2741 | 909 |
+| one shaft (jammed) | sim problems | 0 | 0 |
+| two shafts | lunch set-offs | 402 | 360 |
+| two shafts | café lunches | 122 | 120 |
+| two shafts | desk lunches | 466 | 468 |
+| two shafts | set off, then gave up (desk) | 280 | 240 |
+| two shafts | people waiting for a lift at 16:00 | 1 | 1 |
+| two shafts | people still waiting at midnight | 0 | 0 |
+| two shafts | lift wait p50 / p95 (s) | 996 / 11548 | 965 / 11346 |
+| two shafts | longest boarded wait (s) | 23327 | 21829 |
+| two shafts | waits of an hour or more | 781 | 762 |
+| two shafts | landing switches | 397 | 389 |
+| two shafts | estimate: actual over 2x reading | 27.3% | 21.1% |
+| two shafts | estimate: reading over 2x actual | 1.7% | 4.5% |
+| two shafts | estimate: mean under-read (s) | 1476 | 750 |
+| two shafts | sim problems | 0 | 0 |
+| four shafts | lunch set-offs | 297 | 294 |
+| four shafts | café lunches | 187 | 188 |
+| four shafts | desk lunches | 401 | 400 |
+| four shafts | set off, then gave up (desk) | 110 | 106 |
+| four shafts | people waiting for a lift at 16:00 | 2 | 1 |
+| four shafts | people still waiting at midnight | 0 | 0 |
+| four shafts | lift wait p50 / p95 (s) | 372 / 2586 | 380 / 2778 |
+| four shafts | longest boarded wait (s) | 21800 | 19424 |
+| four shafts | waits of an hour or more | 64 | 73 |
+| four shafts | landing switches | 426 | 456 |
+| four shafts | estimate: actual over 2x reading | 22.5% | 16.4% |
+| four shafts | estimate: reading over 2x actual | 0.2% | 3.0% |
+| four shafts | estimate: mean under-read (s) | 319 | 167 |
+| four shafts | sim problems | 0 | 0 |
+
+On the ordinary 144-worker L1 QA tower (`l1-lunch`), whose cars never arrive full, the whole
+result file is byte-identical before and after (peak 74 of 144 away at lunch, 144 café lunches).
+
+**What the measurements show.**
+- The estimate is much closer: the average under-read fell by about half on the two- and
+  four-shaft towers and by two thirds on the jammed one. Readings over twice the actual wait rose
+  (0.2-1.7% to 3.0-8.1%), the price of the front-of-queue floor once a queue starts to clear.
+- Lunch decisions on jammed towers improve: fewer set off into a jam and give up (two shafts: 280
+  to 240), and the one-shaft tower ends the day with 156 people still queued instead of 220.
+- It cannot fix capacity: the jammed towers are still jammed (one shaft: median wait about three
+  hours before and after). The four-shaft tower's tail is slightly worse (p95 2,586 to 2,778 s,
+  hour-plus waits 64 to 73) from the changed lunch traffic alone, since its route choice is
+  unchanged; its longest single wait fell (21,800 to 19,424 s).
+- **Starvation:** nobody starves because of the change. Queues stay first come, first served; the
+  longest waits are the morning lobby queues on the jammed towers (the one-shaft tower's people
+  left queued at midnight are 660 people on one shaft: 220 before, 156 after). A probe every 10
+  minutes through the day found long front-of-queue waits only where whole queues were long,
+  never one person left behind.
+- **Save/load:** a jammed tower saved at 12:30 and loaded plays on identically to 14:30 (every
+  boarding, exit and lunch decision tick for tick, and the same end state):
+  `tests/integration/test_b34_save_replay.gd`.
+
+**Tests (written first, each seen failing):** `test_b3_lift_estimate` (a car coming down full;
+people leaving before your floor; a car leaving the lobby full; a car finishing its sweep; the
+front-of-queue floor; `full_cars = false` is the B3.2 model) and `test_b34_save_replay` (save/load
+replay; only the lunch choice counts full cars).

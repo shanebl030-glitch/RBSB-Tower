@@ -54,7 +54,8 @@ func test_the_morning_rush_names_the_longest_queue_its_estimate_and_why() -> voi
 			most = n
 			worst = f
 	check(most > car.capacity, "the rush queues more than a carful: %d" % most)
-	var est := LiftEstimate.wait_for(car, sim.people, worst, 1)
+	# B3.4: the inspector's reading counts full cars, the front-of-queue wait included (needs now).
+	var est := LiftEstimate.wait_for(car, sim.people, worst, 1, -1, sim.now())
 	var text := RoomStatus.describe(sim, lift)
 	check(text.contains("Full cars at %s: est. %s" % [Floors.label(worst), RoomStatus.about(est)]),
 			"the longest queue's estimate, labelled, with the reason in plain words: %s" % text)

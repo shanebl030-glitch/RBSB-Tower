@@ -185,7 +185,7 @@ static func _queue_lines(sim: TowerSim, car: LiftCar, lines: PackedStringArray) 
 	if best_n == 0:
 		lines.append("Nobody is waiting.")
 		return
-	var b := LiftEstimate.breakdown(car, sim.people, best_f, best_dir)
+	var b := LiftEstimate.breakdown(car, sim.people, best_f, best_dir, -1, sim.now())
 	var where := Floors.label(best_f)
 	var wait := about(int(b["wait"]))
 	if int(b["wait"]) <= TransportStats.LONG_WAIT_TICKS:

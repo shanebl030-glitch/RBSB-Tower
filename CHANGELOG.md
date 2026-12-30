@@ -7,6 +7,15 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### B3.4: the lift wait estimate sees full cars (approved 8209922145)
+- The shaft inspector's estimated wait, and the lunch café choice, now allow for cars that arrive
+  full because people on the floors they reach first got on, and for queues whose front has
+  already waited longer than a round trip. Everyday route choice is unchanged (B3.2).
+- Measured on the b3-rush towers: the average under-read fell by half to two thirds; on the
+  jammed one-shaft tower 156 people are still queued at midnight instead of 220, and on the
+  two-shaft tower 240 workers set off for lunch and gave up instead of 280. Ordinary towers are
+  unchanged. No save change.
+
 ### L1 tuning: lunch set-offs spread over 11:30–13:30 (approved 8209922145)
 - Lunch slots are now spread evenly over 11:30–13:30 instead of bunched around 12:30 (the first
   L1 averaged two hashes, a bell). On the 144-worker QA tower the most staff away at once fell

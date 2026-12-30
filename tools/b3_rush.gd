@@ -93,6 +93,7 @@ static func measure(shafts: Array[int], ticks: int, load_aware: bool = true, top
 	var stats := TransportStats.new(sim)
 	var first_day := sim.day()
 	var m = Measure.new(sim, sim.now())
+	var extra := Extra.new(sim)
 	var t0 := Time.get_ticks_usec()
 	m.run(ticks)
 	var usec := Time.get_ticks_usec() - t0
@@ -116,9 +117,131 @@ static func measure(shafts: Array[int], ticks: int, load_aware: bool = true, top
 		"by_hour": hours, "peak_queue_per_shaft": peaks,
 		"harness": {"boardings": h["boardings"], "completed": h["completed"], "abandoned": h["abandoned"],
 			"replans": h["replans"], "pending_end": h["pending_end"], "full_car_passbys": h["full_car_passbys"]},
+		"estimate": extra.estimate_report(), "lunch": extra.lunch_report(), "starvation": extra.starvation_report(),
 		"save_sha256": SaveCodec.encode(state, 1, sim).sha256_text(),
 		"tick_usec_mean": snappedf(float(usec) / maxi(ticks, 1), 0.1),
 	}
+
+
+## B3.4 measurements (approved 8209922145), taken from the simulation's own signals; read-only.
+## - estimate: for each lift queue join, LiftEstimate at that moment (with the people then ahead)
+##   against the wait actually spent until boarding.
+## - lunch: L1 outcomes (set off, café, desk lunches by reason).
+## - starvation: the longest single wait, waits over an hour, people waiting at 16:00 and at the end.
+class Extra:
+	var sim: TowerSim
+	var joined: Dictionary = {} # pid -> [join tick, estimate]
+	var pairs: Array = [] # [estimate, actual]
+	var lunch: Dictionary = {}
+	var desk_why: Dictionary = {}
+	var set_off: Dictionary = {}
+	var gave_up := 0
+	var waiting_at_16 := -1
+	var longest := 0
+
+	func _init(p_sim: TowerSim) -> void:
+		sim = p_sim
+		sim.ticked.connect(_on_tick)
+		sim.transferred.connect(_on_transfer)
+		sim.lunch_logged.connect(_on_lunch)
+
+	func _on_tick(tick: int) -> void:
+		for car: LiftCar in sim.cars.values():
+			for f: int in car.waiting:
+				var q: Array = car.waiting[f]
+				for i in q.size():
+					var pid: int = q[i]
+					var p: Person = sim.people.get(pid)
+					if p == null:
+						continue
+					var j: Array = joined.get(pid, [])
+					if j.is_empty() or int(j[2]) != p.wait_since:
+						var ahead := 0
+						for k in i:
+							var o: Person = sim.people.get(q[k])
+							if o != null and o.lift_direction() == p.lift_direction():
+								ahead += 1
+						var bd := LiftEstimate.breakdown(car, sim.people, f, p.lift_direction(), ahead, tick)
+						joined[pid] = [tick, int(bd["wait"]), p.wait_since, f, p.lift_direction(), ahead, int(bd.get("upstream", -1)), car.lift_id, 0]
+		# Full cars passing a floor where someone is waiting to go their way (counted per waiter).
+		for car: LiftCar in sim.cars.values():
+			if car.dir == 0 or car.passengers.size() < car.capacity or car.at_floor() == false:
+				continue
+			var fl := car.floor_index()
+			for pid: int in car.waiting.get(fl, []):
+				var p: Person = sim.people.get(pid)
+				if p != null and p.lift_direction() == car.dir and joined.has(pid) and car.door == LiftCar.Door.CLOSED:
+					joined[pid][8] = int(joined[pid][8]) + 1
+		if (tick - sim.day_start(sim.day())) == 16 * 3600:
+			waiting_at_16 = 0
+			for p: Person in sim.people.values():
+				if p.state == Person.State.WAITING:
+					waiting_at_16 += 1
+
+	func _on_transfer(pid: int, _car: int, _floor: int, boarded: bool, tick: int) -> void:
+		if not boarded or not joined.has(pid):
+			return
+		var j: Array = joined[pid]
+		joined.erase(pid)
+		var actual := tick - int(j[0])
+		longest = maxi(longest, actual)
+		pairs.append([int(j[1]), actual, int(j[3]), int(j[4]), int(j[5]), int(j[6]), int(j[0]) - sim.day_start(sim.day()), int(j[8])])
+
+	func _on_lunch(pid: int, ev: int, _room: int, why: int) -> void:
+		var k: String = Lunch.Event.keys()[ev]
+		if ev == Lunch.Event.SET_OFF:
+			set_off[pid] = true
+		elif ev == Lunch.Event.DESK_START and set_off.has(pid):
+			gave_up += 1
+		lunch[k] = int(lunch.get(k, 0)) + 1
+		if ev == Lunch.Event.DESK_START:
+			var w: String = Lunch.Why.keys()[why]
+			desk_why[w] = int(desk_why.get(w, 0)) + 1
+
+	func estimate_report() -> Dictionary:
+		if pairs.is_empty():
+			return {"n": 0}
+		var errs: Array[float] = []
+		var under2 := 0
+		var over2 := 0
+		var signed := 0.0
+		for pr: Array in pairs:
+			var e := float(pr[0])
+			var a := float(pr[1])
+			errs.append(absf(a - e))
+			signed += a - e
+			if a > 2.0 * maxf(e, 30.0):
+				under2 += 1
+			if e > 2.0 * maxf(a, 30.0):
+				over2 += 1
+		errs.sort()
+		var big := pairs.filter(func(pr: Array) -> bool: return int(pr[1]) >= 600)
+		var big_ratio: Array[float] = []
+		for pr: Array in big:
+			big_ratio.append(float(pr[0]) / float(pr[1]))
+		big_ratio.sort()
+		return {"n": pairs.size(), "abs_error_p50_s": int(errs[errs.size() / 2]), "abs_error_p95_s": int(errs[errs.size() * 95 / 100]),
+			"mean_actual_minus_estimate_s": int(signed / pairs.size()),
+			"share_actual_over_twice_estimate": snappedf(float(under2) / pairs.size(), 0.001),
+			"share_estimate_over_twice_actual": snappedf(float(over2) / pairs.size(), 0.001),
+			"waits_10min_plus": big.size(),
+			"estimate_to_actual_p50_for_waits_10min_plus": snappedf(big_ratio[big_ratio.size() / 2], 0.01) if not big_ratio.is_empty() else 0.0,
+			"detail_columns": ["estimate", "actual", "floor", "dir", "ahead", "upstream", "joined_sod", "full_passbys"],
+			"detail": pairs if OS.get_environment("B3_RUSH_DETAIL") == "1" else []}
+
+	func lunch_report() -> Dictionary:
+		return {"events": lunch, "desk_lunches_by_reason": desk_why, "set_off_then_desk": gave_up}
+
+	func starvation_report() -> Dictionary:
+		var still := 0
+		var oldest := 0
+		for p: Person in sim.people.values():
+			if p.state == Person.State.WAITING:
+				still += 1
+				oldest = maxi(oldest, sim.now() - p.wait_since)
+		var over_hour := pairs.filter(func(pr: Array) -> bool: return int(pr[1]) >= 3600).size()
+		return {"longest_boarded_wait_s": longest, "waits_1h_plus": over_hour, "waiting_at_16": waiting_at_16,
+			"waiting_at_end": still, "oldest_wait_at_end_s": oldest}
 
 
 static func _skips(state: TowerState) -> Dictionary:

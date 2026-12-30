@@ -190,6 +190,11 @@ Decisions taken while building, each reversible and tunable in `src/core/sim/lun
   (estimates 7–14 min against actual trips of 15–140 min measured), so many still set off and then
   give up; the afternoon lift queue on that tower stays longer than with no lunches (181 waiting at
   16:00 against 82). Proposed follow-up (B3, separate approval): let the estimate see full cars.
+  **Update (B3.4, approved 8209922145):** the café choice now uses an estimate that sees full cars
+  (docs/B3-TRANSPORT-PROPOSAL.md section 9). On the one-shaft rush tower lunch set-offs fell from
+  184 to 149 and the people waiting for the lift at 16:00 from 192 to 163; on the two-shaft tower,
+  those who set off and then gave up fell from 280 to 240. (The 181/82 figures above predate the
+  L1 tuning; 192 is the same measure on the same tower just before B3.4.)
 - **Deciding ahead (`DECIDE_LEAD` = 3 min).** A worker going to a café decides 3 minutes before
   leaving the desk (the café's place is held), so the painter, told by `TowerSim.stays_at_wake()`
   which wake-ups are departures, walks them to the door smoothly; a desk lunch or its end never

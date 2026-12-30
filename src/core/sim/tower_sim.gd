@@ -432,14 +432,18 @@ func plan_route(sources: Array[Vector2i], targets: Array[Vector2i]) -> Transport
 
 ## B3.2: Callable(link id, from floor, to floor) -> the estimated wait for someone joining that
 ## shaft's queue now (LiftEstimate), each answer remembered for the life of the Callable (one plan).
-func live_wait_fn() -> Callable:
+## `full_cars` (B3.4): count cars arriving full (people queued upstream, and how long the front of
+## the landing queue has waited). Used where a trip is weighed against a time limit (the lunch café
+## choice). Everyday route choice keeps the B3.2 model: with full cars counted there, b3-rush got
+## worse (four shafts: p95 wait 2,586 -> 3,367 s, waits over an hour 64 -> 103; B3.4 notes).
+func live_wait_fn(full_cars: bool = false) -> Callable:
 	var memo := {}
 	return func(link_id: int, from_floor: int, to_floor: int) -> int:
 		var key := Vector3i(link_id, from_floor, signi(to_floor - from_floor))
 		if memo.has(key):
 			return memo[key]
 		var car: LiftCar = cars.get(link_id)
-		var w := TransportNetwork.LIFT_WAIT_ESTIMATE if car == null else LiftEstimate.wait_for(car, people, from_floor, key.z)
+		var w := TransportNetwork.LIFT_WAIT_ESTIMATE if car == null else LiftEstimate.wait_for(car, people, from_floor, key.z, -1, now() if full_cars else -1, full_cars)
 		memo[key] = w
 		return w
 
@@ -759,7 +763,7 @@ func _choose_cafe(p: Person, from: Vector2i, exclude: int = 0) -> Array:
 			continue
 		cands.append([absi(r.floor_index - from.x), r.id])
 	cands.sort()
-	var fn := live_wait_fn() if load_aware_lifts else Callable()
+	var fn := live_wait_fn(true) if load_aware_lifts else Callable()
 	var best: Array = []
 	var reachable := 0
 	var too_far := 0
