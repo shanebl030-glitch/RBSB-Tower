@@ -376,7 +376,7 @@ func _go(p: Person, o: Outing, sources: Array[Vector2i]) -> bool:
 	var r := sim.state.get_room(o.room_id)
 	if r == null:
 		return false
-	var route := sim.plan_route(sources, [goal_point(o)] as Array[Vector2i])
+	var route := sim.plan_route(sources, [goal_point(o)] as Array[Vector2i], sim.on_street(p))
 	if route == null:
 		return false
 	_commit(p, o)

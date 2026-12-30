@@ -7,14 +7,19 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
-### ST1: street routes between separate buildings (approved 8211901247; simulation, for review)
+### ST1–ST2: street routes between separate buildings (approved 8211901247; for review)
 - People (Shano included) now walk between separate buildings: down to a ground-floor lobby, out
   of its entrance, along the street and in through the other building's entrance. No teleporting:
   a building with no ground-floor entrance is still unreachable. One-building towers are unchanged.
 - Someone on the street when an entrance is demolished re-plans from where they stand.
 - Save format 17 while a tower has a street (separate buildings with entrances); a verified
   pre-17 copy is kept. Older builds refuse format 17; one-building towers keep the older format.
-- The street walk is not yet drawn specially (ST2): walkers move along the ground line.
+- ST2: people on the street walk along a pavement drawn between the buildings, stepping down out
+  of one lobby entrance and up into the other, in the sky's light (dimmer at night). Find centres
+  on them there. Someone re-planned while on the pavement goes in by an entrance, never through
+  the front of a building.
+- Stair climbers in every tower are now drawn on a continuous path onto and off the flight (they
+  used to jump 18 px when stepping on).
 
 ### Founder desk target measured over three days (owner decision 8211901247)
 - The founder's 30–45% desk target is now judged over at least three days, with every day at

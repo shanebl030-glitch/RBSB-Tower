@@ -137,6 +137,14 @@ func door_at(x: int) -> int:
 	return _doors.get(x, -1)
 
 
+## ST1: the x of every street door, ascending (empty without a street).
+func door_xs() -> Array[int]:
+	var out: Array[int] = []
+	out.assign(_doors.keys())
+	out.sort()
+	return out
+
+
 ## ST1: whether someone on the street may stand at (floor, x): the ground floor, inside the plot.
 func is_street_point(floor_index: int, x: int) -> bool:
 	return not _doors.is_empty() and floor_index == GROUND and x >= 0 and x < _street_width
@@ -309,13 +317,17 @@ func reachable_segments() -> Dictionary[int, bool]:
 ## `lift_wait` (B3.2): Callable(link id, from floor, to floor) -> ticks, the live wait to use for
 ## each lift leg in place of LIFT_WAIT_ESTIMATE. Routes found with it depend on the moment, so
 ## they are never cached; without it, routes are cached exactly as before.
-func find_route(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Callable = Callable()) -> Route:
+##
+## ST2: `from_street`: the sources are people already out on the street (walking a STREET leg).
+## They go along it to an entrance and in there, even where the ground floor of a building is
+## beside them (they are on the pavement in front of it, not inside it).
+func find_route(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Callable = Callable(), from_street: bool = false) -> Route:
 	if lift_wait.is_valid():
-		return _search(sources, targets, lift_wait)
-	var key := [sources, targets]
+		return _search(sources, targets, lift_wait, from_street)
+	var key := [sources, targets, from_street]
 	if _cache.has(key):
 		return _cache[key]
-	var route := _search(sources, targets)
+	var route := _search(sources, targets, Callable(), from_street)
 	_cache[key] = route
 	return route
 
@@ -340,13 +352,15 @@ func legs_cost(start: Vector2i, legs: Array[Leg], from_index: int, lift_wait: Ca
 	return total
 
 
-func _search(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Callable = Callable()) -> Route:
+func _search(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Callable = Callable(), from_street: bool = false) -> Route:
 	var best: Route = null
-	# Direct walks (same segment) first.
+	# ST2: with no street left (no entrances joined by it), someone who was on it simply walks on.
+	from_street = from_street and not _doors.is_empty()
+	# Direct walks (same segment) first; never from the street (in by an entrance first).
 	for si in sources.size():
 		var s := sources[si]
 		var seg := segment_of(s.x, s.y)
-		if seg < 0:
+		if seg < 0 or from_street:
 			continue
 		for t: Vector2i in targets:
 			if segment_of(t.x, t.y) == seg:
@@ -380,8 +394,10 @@ func _search(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Call
 		var s := sources[si]
 		var seg := segment_of(s.x, s.y)
 		var seeds: PackedInt32Array = _stops_in_segment.get(seg, PackedInt32Array())
-		if seg < 0 and is_street_point(s.x, s.y):
+		if (seg < 0 or from_street) and is_street_point(s.x, s.y):
 			seeds = _door_stops() # ST1: out on the street: along it to any entrance
+		elif from_street:
+			seeds = PackedInt32Array()
 		for idx in seeds:
 			var c := walk_ticks(s.y, _stops[idx].x)
 			if c < dist[idx]:
@@ -402,7 +418,7 @@ func _search(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Call
 			if segment_of(t.x, t.y) == useg:
 				var total := d + walk_ticks(_stops[u].x, t.y)
 				if best == null or total < best.cost:
-					best = _reconstruct(u, prev, origin, sources, t, total)
+					best = _reconstruct(u, prev, origin, sources, t, total, from_street)
 		for e: Array in _edges[u]:
 			var v: int = e[0]
 			var nd: int = d + e[1]
@@ -423,7 +439,7 @@ func _search(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Call
 
 
 func _reconstruct(last: int, prev: PackedInt32Array, origin: PackedInt32Array, sources: Array[Vector2i],
-		target: Vector2i, total: int) -> Route:
+		target: Vector2i, total: int, from_street: bool = false) -> Route:
 	var chain: Array[int] = []
 	var cur := last
 	while cur != -1:
@@ -439,9 +455,10 @@ func _reconstruct(last: int, prev: PackedInt32Array, origin: PackedInt32Array, s
 	var i := 0
 	while i < chain.size():
 		var s := _stops[chain[i]]
-		if i == 0 and s.is_door and not is_walkable(here_floor, here_x):
-			# ST1: starting out on the street: along it to this entrance.
-			legs.append(Leg.new(LegKind.STREET, GROUND, GROUND, s.x, s.link_id))
+		if i == 0 and s.is_door and (from_street or not is_walkable(here_floor, here_x)):
+			# ST1: starting out on the street: along it to this entrance (already there: in).
+			if s.x != here_x:
+				legs.append(Leg.new(LegKind.STREET, GROUND, GROUND, s.x, s.link_id))
 		elif s.x != here_x or s.floor != here_floor:
 			legs.append(Leg.new(LegKind.WALK, s.floor, s.floor, s.x))
 		here_floor = s.floor

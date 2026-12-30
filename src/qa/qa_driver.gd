@@ -231,6 +231,10 @@ func _run() -> void:
 			await _m3_office()
 		"b3-rush":
 			await _b3_rush()
+		"street-routes":
+			await _street_routes(false)
+		"street-routes-movie":
+			await _street_routes(true)
 		"l1-lunch":
 			await _l1_lunch(false)
 		"l1-lunch-movie":
@@ -1138,6 +1142,112 @@ func _l1_tower() -> TowerState:
 ## an office's inspector, the same floor after lunch, and next morning's Finances; the JSON holds
 ## the inspector texts and the day's lunch histogram (5-minute bins). `movie`: the lunch hour at
 ## 3x for --write-movie (no stills).
+## ST1-ST3: the synthetic two-building tower of test_st1_street_routes (built with the player's
+## build rules): left building with the Manager's Office, an office and cafés (one in B1); a 12-bay
+## gap; right building with lobbies and office R, and no café. Never the owner's save.
+func _street_tower() -> TowerState:
+	var rules := GameRules.load_default()
+	rules.starting_balance = GameRules.MAX_MONEY / 10
+	var state := TowerState.new(rules)
+	state.restore_counters(rules.starting_balance, 0, 0, 1)
+	for e: Array in [["lobby", 0, 0], ["stairs", 6, -1], ["cafe", 8, 0], ["lobby", 14, 0], ["stairs", 20, 0],
+			["cafe", 8, -1], ["office", 12, 1], ["manager_office", 6, 1],
+			["lobby", 34, 0], ["stairs", 40, 0], ["lobby", 42, 0], ["lobby", 48, 0], ["office", 42, 1]]:
+		var r := state.build(e[0], e[1], e[2])
+		_expect(r.is_ok(), "street tower: %s at %d/%d: %s" % [e[0], e[1], e[2], r.message])
+	return state
+
+
+## ST1-ST3: people walking between the two buildings along the street. Stills: someone on the open
+## pavement at lunchtime (Classic people), Shano crossing, the founder's panel; JSON: how many
+## crossed, the founder's visits to the other building, and consistency. Movie: 11:40-13:10.
+## The middle of the open ground between the two buildings of _street_tower (x units).
+const MID_GAP := Vector2i(250, 300)
+
+
+func _street_routes(movie: bool) -> void:
+	await _start_new_game()
+	var state := _street_tower()
+	game._begin_play(state)
+	game.set_speed(SimClock.Speed.PAUSED)
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	game._apply_settings()
+	game.sim.stage_full_occupancy()
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	var frame := func(zoom: float) -> void:
+		_frame_world(27.0, 0.8, zoom)
+	if movie:
+		game.run_ticks(game.sim.day_start(1) + 11 * 3600 + 40 * 60 - game.sim.now())
+		frame.call(1.6)
+		await _frames(3)
+		var f0 := Engine.get_frames_drawn()
+		var t0 := game.state.clock.seconds
+		game.set_speed(SimClock.Speed.NORMAL)
+		await _frames(45 * 60)
+		game.set_speed(SimClock.Speed.PAUSED)
+		_write_json("street-routes-movie%s.json" % _suffix(), {"start_frame": f0, "end_frame": Engine.get_frames_drawn(),
+			"start_tick": t0, "end_tick": game.state.clock.seconds, "people_style": "classic", "verify": Array(game.sim.verify())})
+		return
+	var crossed := {}
+	var on_open := func() -> Person:
+		var ids: Array = game.sim.people.keys()
+		ids.sort()
+		for pid: int in ids:
+			var p: Person = game.sim.people[pid]
+			if game.sim.on_street(p):
+				crossed[pid] = true
+				if p.x >= MID_GAP.x and p.x <= MID_GAP.y:
+					return p
+		return null
+	game.run_ticks(game.sim.day_start(1) + 11 * 3600 + 30 * 60 - game.sim.now())
+	var walker: Array = [null]
+	var found := _tick_until(func() -> bool:
+		walker[0] = on_open.call()
+		return walker[0] != null, 3 * 3600)
+	_expect(found, "someone walks the open pavement between the buildings at lunchtime (mid-way)")
+	var shots: Array = []
+	if found:
+		var p: Person = walker[0]
+		frame.call(2.2)
+		await _frames(20)
+		if out_dir != "":
+			await _shot("street-routes-1-pavement")
+		_frame_world(27.0, 1.2, 0.95) # both buildings, the gap and the pavement between them
+		await _frames(20)
+		if out_dir != "":
+			await _shot("street-routes-1b-both-buildings")
+		frame.call(2.2)
+		await _frames(5)
+		game.select_person(p.id)
+		await _frames(20)
+		var who := PersonStatus.describe(game.sim, game.state, p)
+		if out_dir != "":
+			await _shot("street-routes-2-walker-panel")
+		shots.append({"file": "street-routes-2-walker-panel", "tick": game.sim.now(), "person": who})
+		game.close_all_modals()
+	# Shano on the street, any time over two days.
+	var founder_out := _tick_until(func() -> bool:
+		on_open.call()
+		var f := game.sim.founder()
+		return f != null and game.sim.on_street(f) and f.x >= MID_GAP.x and f.x <= MID_GAP.y, 2 * SimClock.SECONDS_PER_DAY - game.sim.now() % SimClock.SECONDS_PER_DAY)
+	_expect(founder_out, "Shano crosses between the buildings (seen mid-way)")
+	if founder_out:
+		var f := game.sim.founder()
+		game.select_person(f.id)
+		frame.call(2.2)
+		await _frames(20)
+		var ftext := PersonStatus.describe(game.sim, game.state, f)
+		if out_dir != "":
+			await _shot("street-routes-3-founder-crossing")
+		shots.append({"file": "street-routes-3-founder-crossing", "tick": game.sim.now(), "person": ftext})
+		game.close_all_modals()
+	_write_json("street-routes%s.json" % _suffix(), {"shots": shots, "people": game.sim.people.size(),
+		"crossed_the_street": crossed.size(), "format": SaveCodec.version_for(game.state, game.sim),
+		"verify": Array(game.sim.verify())})
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
+
+
 func _l1_lunch(movie: bool) -> void:
 	await _start_new_game()
 	var state := _l1_tower()

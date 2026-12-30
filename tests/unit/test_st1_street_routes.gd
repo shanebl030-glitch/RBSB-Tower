@@ -272,6 +272,34 @@ func test_demolishing_the_entrance_ahead_replans_from_the_pavement() -> void:
 	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
 
 
+## ST2 (found by the two-building drawing test): someone on the pavement in front of a building,
+## heading for its entrance, is re-planned by unrelated building work. They stay out on the street
+## and go in by the entrance, never straight through the front of the building where they stand.
+func test_a_replan_on_the_pavement_in_front_of_a_building_goes_in_by_an_entrance() -> void:
+	var sim := _sim()
+	var walker: Array = [null]
+	_to(sim, 1, 11, 30)
+	var found := _until(sim, 4 * 3600, func() -> bool:
+		walker[0] = _someone_on_street(sim, func(p: Person) -> bool:
+			return sim.network.is_walkable(p.floor, p.x) and sim.network.door_at(p.x) < 0 and absf(p.x - p.current_leg().x) > 10 \
+					and sim.network.segment_of(p.floor, p.x) == sim.network.segment_of(p.floor, p.current_leg().x))
+		return walker[0] != null)
+	check(found, "someone on the pavement in front of the building they are going into, short of its entrance")
+	if not found:
+		return
+	var p: Person = walker[0]
+	var door := p.current_leg().x
+	var goal := sim.place_of(p)
+	check(state.build("cafe", 42, -1).is_ok(), "unrelated building work (a basement café)")
+	sim.sync()
+	check(sim.on_street(p), "still out on the street after the re-plan")
+	check_eq(p.current_leg().kind, TransportNetwork.LegKind.STREET, "walking along it")
+	check(sim.network.door_at(p.current_leg().x) >= 0, "to an entrance (was going to %d, now %d)" % [door, p.current_leg().x])
+	check(_until(sim, 1800, func() -> bool: return p.state == Person.State.IN_ROOM or p.state == Person.State.AWAY), "and gets there")
+	check(p.state == Person.State.IN_ROOM and sim.place_of(p) == goal, "in the room they were going to")
+	check(sim.verify().is_empty(), "consistent: %s" % [sim.verify()])
+
+
 func test_demolishing_the_entrance_behind_does_not_strand_anyone() -> void:
 	var sim := _sim()
 	var door_d := state.entrance_point(state.get_room(ids["D"]))

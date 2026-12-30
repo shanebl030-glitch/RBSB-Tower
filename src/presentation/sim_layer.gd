@@ -508,19 +508,22 @@ func person_view(p: Person, queue_slot: int = 0) -> Variant:
 			var next := p.leg_index + 1
 			if next < p.legs.size() and p.legs[next].kind == TransportNetwork.LegKind.LIFT and dx != 0:
 				wx = _lift_approach(wx, x_to_world(leg.x), queue_side(signi(p.legs[next].to_floor - p.legs[next].floor)))
+			if leg.kind == TransportNetwork.LegKind.STREET:
+				return Vector3(wx, lerpf(floor_surface_y(TransportNetwork.GROUND), PAVEMENT_Y, street_out(p, x)), 1.0 if dx >= 0 else -1.0)
 			return Vector3(wx, floor_surface_y(p.floor), 1.0 if dx >= 0 else -1.0)
 		Person.State.ON_STAIRS:
 			if leg == null:
 				return null
 			var k := 1.0 - clampf((p.timer - alpha) / TransportNetwork.STAIR_TICKS_PER_FLOOR, 0.0, 1.0)
-			var wx := x_to_world(lerpf(p.x, leg.x, k))
 			var lo := mini(p.floor, leg.to_floor)
+			var going_up := leg.to_floor > p.floor
 			# Feet on the flight: TransportArt draws it rising from x0 (left, lower floor) to x1
-			# (right, upper floor) across the stairwell.
+			# (right, upper floor) across the stairwell (ST2: on a continuous path, see below).
 			var flight := TransportArt.stairs_flight_x(state.get_room(leg.link_id))
-			var up := clampf(inverse_lerp(flight.x, flight.y, wx), 0.0, 1.0) if flight.y > flight.x else k
-			var y := lerpf(floor_surface_y(lo), floor_surface_y(lo + 1), up)
-			return Vector3(wx, y, 1.0 if leg.x >= p.x else -1.0)
+			var lower_x := x_to_world(p.x if going_up else leg.x)
+			var upper_x := x_to_world(leg.x if going_up else p.x)
+			var at := stairs_path_point(lower_x, upper_x, flight, floor_surface_y(lo), floor_surface_y(lo + 1), k if going_up else 1.0 - k)
+			return Vector3(at.x, at.y, 1.0 if leg.x >= p.x else -1.0)
 		Person.State.WAITING:
 			# Their place in the queue (see queue_places), on the side for their direction.
 			return _queue_view(p, float(queue_slot))
@@ -551,6 +554,71 @@ static func queue_side(direction: int) -> float:
 
 
 ## World pixels a person walks per tick.
+## ST2: where someone is drawn on a stair flight, `up` of the way (0..1) from the lower floor to
+## the upper one. The simulation's landing points lie a little inside the drawn flight, so the path
+## runs from the lower landing point (lower_x, lo_y) to the foot of the flight, up the treads to
+## its top, and on to the upper landing point (upper_x, hi_y), at an even pace along its length:
+## both ends meet the floor exactly. Without a drawn flight (flight.y <= flight.x): a straight line.
+static func stairs_path_point(lower_x: float, upper_x: float, flight: Vector2, lo_y: float, hi_y: float, up: float) -> Vector2:
+	var a := Vector2(lower_x, lo_y)
+	var d := Vector2(upper_x, hi_y)
+	up = clampf(up, 0.0, 1.0)
+	if flight.y <= flight.x:
+		return a.lerp(d, up)
+	var pts: Array[Vector2] = [a, Vector2(flight.x, lo_y), Vector2(flight.y, hi_y), d]
+	var lens: Array[float] = []
+	var total := 0.0
+	for i in 3:
+		lens.append(pts[i].distance_to(pts[i + 1]))
+		total += lens[i]
+	var want := up * total
+	for i in 3:
+		if want <= lens[i] or i == 2:
+			return pts[i].lerp(pts[i + 1], clampf(want / lens[i], 0.0, 1.0) if lens[i] > 0.0 else 1.0)
+		want -= lens[i]
+	return d
+
+
+## ST2: the feet of someone out on the street: on the pavement, a little in front of the building
+## line (the ground is at y 0; a lobby floor, where they step out from, at floor_surface_y(0)).
+const PAVEMENT_Y := 3.0
+## ST2: how far from an entrance (x units) they take to step down onto the pavement, or up into the
+## lobby at the other end.
+const STREET_STEP_UNITS := 8.0
+## ST2: the start entrance of each person on a street leg, remembered while they are out there, so a
+## re-plan from the pavement (any tower change re-plans everyone on the move) keeps the picture.
+var _street_from: Dictionary[int, int] = {}
+## ST2: the sky's daylight now (0 night .. 1 day), set by TowerView with the rest of the lighting.
+var sky_daylight: float = 1.0
+
+
+## ST2: out on the street people take the sky's light: as bright as anyone by day, dimmer at night.
+static func street_shade(daylight: float) -> float:
+	return lerpf(0.62, 1.0, clampf(daylight, 0.0, 1.0))
+
+
+## ST2: how far out of the buildings someone on a street leg is, at x (units, between ticks): 0 at an
+## entrance (on the lobby floor), 1 on the pavement, in between over STREET_STEP_UNITS. The start
+## entrance is where their last leg ended; after a re-plan from the pavement, the remembered one, or
+## (a freshly loaded game) the nearest entrance behind them on the stretch of ground floor they are
+## in front of. Over open ground: 1.
+func street_out(p: Person, x: float) -> float:
+	var leg := p.current_leg()
+	var to_end := absf(float(leg.x) - x)
+	var from_start := INF
+	if p.leg_index > 0:
+		_street_from[p.id] = p.legs[p.leg_index - 1].x
+	if _street_from.has(p.id):
+		from_start = absf(x - float(_street_from[p.id]))
+	elif sim.network.is_walkable(TransportNetwork.GROUND, roundi(x)):
+		var seg := sim.network.segment_of(TransportNetwork.GROUND, roundi(x))
+		var dir := signf(float(leg.x) - x)
+		for d: int in sim.network.door_xs():
+			if (float(d) - x) * dir <= 0.0 and sim.network.segment_of(TransportNetwork.GROUND, d) == seg:
+				from_start = minf(from_start, absf(x - float(d)))
+	return clampf(minf(to_end, from_start) / STREET_STEP_UNITS, 0.0, 1.0)
+
+
 const WALK_PX_PER_TICK := WorldGrid.BAY_W * TransportNetwork.WALK_UNITS_PER_TICK / TransportNetwork.X_UNITS_PER_BAY
 
 
@@ -1064,6 +1132,7 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 		var v := crossing_view(car, r)
 		out.append([p.id, Vector2(v.x, v.y), v.z, true, 1.0])
 	# Walkers and climbers: the front lane (people just off a car step out of their slot).
+	var street_now: Dictionary = {}
 	for pid: int in ids:
 		var p: Person = sim.people[pid]
 		if not p.state in [Person.State.WALKING, Person.State.ON_STAIRS]:
@@ -1099,7 +1168,16 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 					if absf(feet.x - at.x) > 0.01:
 						facing = signf(feet.x - at.x)
 					feet = at
-		out.append([pid, feet, facing, true, 1.0])
+		var shade := 1.0
+		if p.state == Person.State.WALKING and p.current_leg() != null and p.current_leg().kind == TransportNetwork.LegKind.STREET:
+			# ST2: stepping out into the sky's light (and back into the lobby's).
+			var walked := float(p.x) + clampf(float(p.current_leg().x - p.x), -1.0, 1.0) * alpha
+			shade = lerpf(1.0, street_shade(sky_daylight), street_out(p, walked))
+			street_now[pid] = true
+		out.append([pid, feet, facing, true, shade])
+	for pid: int in _street_from.keys():
+		if not street_now.has(pid):
+			_street_from.erase(pid)
 	for pid: int in _leaving_queue.keys():
 		var lp: Person = sim.people.get(pid)
 		if lp == null or lp.state != Person.State.WALKING:

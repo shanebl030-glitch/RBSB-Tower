@@ -83,6 +83,7 @@ func bind(p_state: TowerState) -> void:
 	ground.plot_width = state.rules.plot_width
 	ground.floors = state.rules.floor_count
 	ground.basements = state.rules.basement_floors
+	ground.street = TransportNetwork.has_street(state)
 	ground.queue_redraw()
 	structure.state = state
 	shaft_handles.state = state
@@ -231,13 +232,22 @@ func _add_visual(r: RoomInstance, animate: bool) -> void:
 		effects.dust(v.world_rect(), 0.7)
 
 
+## ST2: the pavement across the plot follows whether the tower has a street.
+func _refresh_street() -> void:
+	var s := TransportNetwork.has_street(state)
+	if ground.street != s:
+		ground.street = s
+
+
 func _on_room_added(r: RoomInstance) -> void:
+	_refresh_street()
 	_add_visual(r, true)
 	_refresh_joins_around(r)
 	_lit_tick = -1
 
 
 func _on_room_removed(r: RoomInstance) -> void:
+	_refresh_street()
 	var v: RoomVisual = _visuals.get(r.id, null)
 	if v != null:
 		_visuals.erase(r.id)
@@ -320,6 +330,7 @@ func refresh_lighting() -> void:
 	lighting.set_windows(windows, 0.85 * (1.0 - d))
 	lighting.set_street_lamps(GroundLayer.lamp_heads(state.rules.plot_width), clampf((1.0 - d) * 1.4 - 0.2, 0.0, 1.0))
 	ground.modulate = NIGHT_GROUND.lerp(Color.WHITE, d)
+	sim_layer.sky_daylight = d # ST2: people out on the street take the same light
 	structure.modulate = NIGHT_STRUCTURE.lerp(Color.WHITE, d)
 
 

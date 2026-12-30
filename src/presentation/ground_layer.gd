@@ -13,6 +13,11 @@ var show_grid: bool = true:
 	set(v):
 		show_grid = v
 		queue_redraw()
+## ST2: the tower has a street between separate buildings: the pavement runs across the plot too.
+var street: bool = false:
+	set(v):
+		street = v
+		queue_redraw()
 var building_mode: bool = false:
 	set(v):
 		building_mode = v
@@ -57,6 +62,8 @@ func _paint(ci: Object) -> void:
 	# Plot: surveyed foundation pad.
 	ci.draw_rect(Rect2(0, 0, pw, 6), Color("7e848c"))
 	ci.draw_line(Vector2(0, 0.5), Vector2(pw, 0.5), Color("c6ccd3"), 1.0)
+	if street:
+		_street(ci, 0.0, pw, false)
 	for x: float in [0.0, pw]:
 		ci.draw_rect(Rect2(x - 3, -14, 6, 20), Color("e2a63b"))
 		ci.draw_rect(Rect2(x - 3, -14, 6, 4), Color("2b2f35"))
@@ -71,7 +78,9 @@ func _paint(ci: Object) -> void:
 		_grid(ci, pw)
 
 
-func _street(ci: Object, x0: float, x1: float) -> void:
+## The pavement and kerb from x0 to x1; with `road`, the road below them too (outside the plot:
+## across it, ST2, only the pavement, so the ground below still reads as diggable cross-section).
+func _street(ci: Object, x0: float, x1: float, road: bool = true) -> void:
 	var w := x1 - x0
 	Paint.vgrad(ci, Rect2(x0, 0, w, 14), Color("b9b4aa"), Color("9d978c"))
 	var px := x0
@@ -79,6 +88,8 @@ func _street(ci: Object, x0: float, x1: float) -> void:
 		ci.draw_line(Vector2(px, 0), Vector2(px, 14), Color(0, 0, 0, 0.08), 1.0)
 		px += 48.0
 	ci.draw_rect(Rect2(x0, 14, w, 4), Color("7c776e"))
+	if not road:
+		return
 	Paint.vgrad(ci, Rect2(x0, 18, w, 46), Color("3b3e43"), Color("2f3236"))
 	# Lane markings on a fixed world rhythm so both sides line up.
 	var lx := floorf(x0 / 84.0) * 84.0

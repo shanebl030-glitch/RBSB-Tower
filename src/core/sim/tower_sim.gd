@@ -424,10 +424,12 @@ func place_of(p: Person) -> int:
 
 ## B3.2: a route from `sources` to `targets` as it looks now: with the live wait estimate for every
 ## lift leg when load-aware, otherwise the cached fixed-estimate route. Read-only.
-func plan_route(sources: Array[Vector2i], targets: Array[Vector2i]) -> TransportNetwork.Route:
+##
+## ST2: `from_street`: the sources are people out on the street (on_street): in by an entrance.
+func plan_route(sources: Array[Vector2i], targets: Array[Vector2i], from_street: bool = false) -> TransportNetwork.Route:
 	if sources.is_empty() or targets.is_empty():
 		return null
-	return network.find_route(sources, targets, live_wait_fn() if load_aware_lifts else Callable())
+	return network.find_route(sources, targets, live_wait_fn() if load_aware_lifts else Callable(), from_street)
 
 
 ## B3.2: Callable(link id, from floor, to floor) -> the estimated wait for someone joining that
@@ -554,12 +556,13 @@ func _replan(p: Person) -> void:
 		targets.append(stand_point(p))
 	var here: Array[Vector2i] = [Vector2i(p.floor, p.x)]
 	p.lift_rechosen = false
-	var route := plan_route(here, targets) if network.can_route_from(p.floor, p.x) else null
+	var street := on_street(p) # ST2: out on the pavement, they go in by an entrance
+	var route := plan_route(here, targets, street) if network.can_route_from(p.floor, p.x) else null
 	if route == null and lunch != null and lunch.phase == Lunch.Phase.GOING:
 		# L1: the café can't be reached from here any more: back to the desk instead.
 		_lunch_lost(p, lunch, Lunch.Why.CAFE_LOST)
 		targets = [stand_point(p)] as Array[Vector2i]
-		route = plan_route(here, targets) if network.can_route_from(p.floor, p.x) else null
+		route = plan_route(here, targets, street) if network.can_route_from(p.floor, p.x) else null
 	if route == null:
 		# Stranded (their floor was cut off): they leave the building the way the game allows
 		# and try again later. Counted as unreachable so the player can see the problem.
@@ -1187,7 +1190,7 @@ func _founder_set_off(p: Person, room_id: int, route: TransportNetwork.Route) ->
 ## (stranded, the way visitors are) and comes back tomorrow.
 func _founder_leave(p: Person) -> void:
 	outings.erase(p.id)
-	var route := plan_route([Vector2i(p.floor, p.x)] as Array[Vector2i], network.lobby_points) \
+	var route := plan_route([Vector2i(p.floor, p.x)] as Array[Vector2i], network.lobby_points, on_street(p)) \
 			if network.can_route_from(p.floor, p.x) else null
 	if route == null:
 		_remove_person(p)

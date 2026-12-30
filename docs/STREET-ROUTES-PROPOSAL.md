@@ -1,4 +1,4 @@
-# Street routes between separate buildings (approved 8211901247; ST1 implemented, for review)
+# Street routes between separate buildings (approved 8211901247; ST1-ST2 implemented, for review)
 
 Owner playtest report (James, PR #3 comment 8211059033): Shano built two separate buildings on one
 site. The Manager's Office is on floor 1 of the right-hand building; the left one has its own
@@ -118,5 +118,42 @@ tampered street legs are refused; the first format 17 save keeps a byte-identica
 Each was checked to fail with the feature part it covers removed. One-building equivalence: the
 b3-rush towers (1, 2 and 4 shafts) simulate identically (only the wall-clock tick time differs) and
 the l1-lunch QA result files are byte-identical.
+
+## 7. ST2 as built (drawing; one routing fix found by it)
+- **Pavement.** While the tower has a street, the pavement and kerb are drawn across the plot
+  between the buildings (outside the plot it was always there). The road is not drawn across the
+  plot, so the ground below still reads as the diggable cross-section; a one-building tower is
+  drawn as before. The pavement appears and goes as entrances are built and demolished.
+- **On the pavement.** Someone on a street walk is drawn on the pavement, 3 px in front of the
+  building line, stepping down from the lobby floor over the first 8 x units (0.8 bay) from the
+  entrance and back up over the last 8 into the other lobby, so leaving and entering are continuous.
+  Over open ground they are always on the pavement. Passing in front of a building's ground floor
+  they stay on the pavement (outside it). Drawing only: the simulation is unchanged by this.
+- **Light.** Out there they take the sky's light: full brightness by day, 62% at night, in between
+  through dawn and dusk (`SimLayer.street_shade`), blending with the lobby's as they step in or out.
+- **Find** centres on someone on the pavement, as anywhere else.
+- **Stairs (all towers).** The two-building continuity test found an 18 px jump on every stair
+  flight, in any tower: the simulation's landing points lie a little inside the drawn flight, so
+  stepping on put the feet straight onto the treads 8 px up the flight. Climbers are now drawn on a
+  continuous path: from the landing point to the foot of the flight, up the treads, and on to the
+  upper landing point, at an even pace (`SimLayer.stairs_path_point`). Drawing only.
+- **Routing fix: re-planning on the pavement.** The same test found walkers in front of a
+  building being re-planned (any tower change re-plans everyone on the move) as if they were inside
+  its lobby, which would have them step through the front of the building. Someone already on a
+  street walk now re-plans from the street: along it to an entrance and in there (or to the best
+  remaining one). With no street left at all they simply walk on. One-building towers have no
+  street, so their routes are unchanged.
+
+### Tests
+`tests/integration/test_st2_street_drawing.gd` (the real game scene, the ST1 fixture): the pavement
+is drawn across the plot only with a street; on the pavement over open ground and on the lobby
+floor at the entrance; nobody drawn moves more than 6 px between quarter-tick samples through
+three hours of a two-building lunchtime with building work every ten minutes while people are out
+and the entrance someone is walking to demolished (largest step 4.0 px); the sky's light (the view
+passes the sky's daylight to the people layer; nobody in this fixture crosses after dark, so dusk
+and night are set the way the view sets them); Find centres on a pavement walker. `tests/unit/test_st2_stair_path.gd`: the stair path's ends, treads,
+continuity and fallback. `test_st1_street_routes.gd` gains the re-plan-on-the-pavement test. Each
+was checked to fail with its part removed: no pavement height, no step at the entrance, no sky
+light, no pavement across the plot, the old stair drawing, and no re-planning from the street.
 
 Created By Shane BlackbuRn
