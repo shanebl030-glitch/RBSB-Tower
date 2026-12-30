@@ -15,8 +15,7 @@ enum Why { NONE, NO_CAFE, ALL_FULL, CAFE_LOST, TOO_BUSY }
 ## the way stranded workers already do (they come back in as usual).
 enum Event { SET_OFF, AT_CAFE, LEFT_CAFE, BACK, DESK_START, DESK_END, RECHOSE, ABANDONED }
 
-## Lunch starts are spread over this window, roughly bell-shaped (the mean of two hashes) around
-## its middle, 12:30.
+## Lunch starts are spread evenly over this window, 11:30 to 13:30 (one hash per person and day).
 const WINDOW_FROM := 11 * 3600 + 1800
 const WINDOW_SPREAD := 7200
 ## A worker who comes in after their slot takes one soon after arriving, until this time.

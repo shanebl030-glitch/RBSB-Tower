@@ -161,3 +161,40 @@ func test_the_overflow_count_is_legible_at_every_zoom() -> void:
 		check(plus.size.y * zoom >= SimLayer.BOX_PER_DIGIT * 14.0, "zoom %.2f: +N box %.1f px tall on screen" % [zoom, plus.size.y * zoom])
 		check(plus.size.y > plain.size.y, "zoom %.2f: larger than an ordinary count" % zoom)
 		check(plus.size.x * zoom >= 30.0, "zoom %.2f: wide enough for '+12'" % zoom)
+
+
+## L1 tuning found this (continuity test, person 117 at 13:26): when someone leaves a queue without
+## boarding (giving up on a lunch, or rerouting at the landing), the people behind them moved up a
+## whole place (11 px) in one frame. They now walk up to their new places.
+func test_the_queue_walks_up_when_someone_leaves_it_without_boarding() -> void:
+	_lobbies(0, 36)
+	check(state.build("lift", 16, -1, 4).is_ok(), "lift (bays 16-18)")
+	_start()
+	var q := _wait(16, 4, 1)
+	var car: LiftCar = sim.cars[state.shaft_at(16, 0).id]
+	layer.alpha = 0.0
+	var prev := layer.people_layout()
+	# The front person gives up and leaves (they are drawn walking away elsewhere; here they go).
+	car.remove_person(q[0])
+	sim.people.erase(q[0])
+	var worst := 0.0
+	for t in 12:
+		for k in 4:
+			layer.alpha = float(k) / 4.0
+			var now := layer.people_layout()
+			for pid: int in q.slice(1):
+				worst = maxf(worst, (now[pid] as Vector2).distance_to(prev[pid]))
+			prev = now
+		state.clock.seconds += 1
+	check(worst <= 6.0, "nobody behind jumps (largest step %.1f px)" % worst)
+	# Once they have walked up, they stand exactly where a fresh picture puts them.
+	var fresh := SimLayer.new()
+	fresh.state = state
+	fresh.sim = sim
+	layer.alpha = 0.0
+	fresh.alpha = 0.0
+	var settled := layer.people_layout()
+	var expected := fresh.people_layout()
+	for pid: int in q.slice(1):
+		check((settled[pid] as Vector2).distance_to(expected[pid]) < 0.01, "person %d settles in their new place" % pid)
+	fresh.free()

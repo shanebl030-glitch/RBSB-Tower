@@ -652,12 +652,13 @@ func _wake_people(t: int) -> void:
 
 # --- lunch breaks (L1) -------------------------------------------------------------------------
 
-## When worker `p` would start lunch on day `d`: in the lunch window, roughly bell-shaped around
-## 12:30 (the mean of two per-person, per-day hashes), so colleagues never leave together.
+## When worker `p` would start lunch on day `d`: spread evenly over the lunch window, 11:30 to
+## 13:30, by one per-person, per-day hash, so colleagues never leave together and offices never
+## empty at once (L1 tuning, approved 8209922145; the first L1 used the mean of two hashes, a bell
+## that sent most staff out within about 40 minutes of 12:30). Saves keep each worker's wake-up
+## time, so a game saved mid-morning finishes that day's lunches on its stored times.
 func lunch_start_time(p: Person, d: int) -> int:
-	var a := hash3(p.id, d, Lunch.SALT) % (Lunch.WINDOW_SPREAD + 1)
-	var b := hash3(p.id, d, Lunch.SALT + 1) % (Lunch.WINDOW_SPREAD + 1)
-	return day_start(d) + Lunch.WINDOW_FROM + (a + b) / 2
+	return day_start(d) + Lunch.WINDOW_FROM + hash3(p.id, d, Lunch.SALT) % (Lunch.WINDOW_SPREAD + 1)
 
 
 ## Seconds at the café (or the desk) on lunch today.

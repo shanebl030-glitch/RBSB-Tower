@@ -208,3 +208,23 @@ Decisions taken while building, each reversible and tunable in `src/core/sim/lun
   zeros and is refused if it holds any of them.
 
 Created By Shane BlackbuRn
+
+## 9. L1 tuning (approved by Shano via James, 8209922145)
+
+- **Set-offs spread evenly over 11:30-13:30.** The first L1 drew each worker's slot as the mean
+  of two hashes over 11:30-13:30: a bell that sent most staff out within about 40 minutes of
+  12:30. On the 144-worker QA tower that meant set-offs 11:50-13:10 and **115 of 144 (80%) away
+  at once** at 12:50. The window itself was already 11:30-13:30; it is the shape that changed:
+  one hash per person and day now spreads slots evenly over it.
+- **Measured, same tower and seed:** set-offs 11:30-13:30, returns 12:15-14:30, **peak 74 of 144
+  (51%) away** at 12:55; still 144 café lunches, 0 at the desk, every lunch over by 14:30.
+  (`l1-lunch` QA scenario.)
+- Unchanged and confirmed: the 15-minute trip and 10-minute queue thresholds, the 3-minute
+  advance decision, café takings in Finances, back at the desk by 14:30.
+- **Saves:** a worker's wake-up time is saved, so a game saved mid-morning by an earlier build
+  finishes that day's lunches on its stored times and uses the even spread from the next day.
+  Nobody lunches twice or misses lunch (the "lunched today" set is saved too).
+- **Drawing:** the new timing surfaced a queue jump the first L1 never hit in the continuity
+  test: when someone left a queue without boarding (giving up on a lunch, rerouting at the
+  landing), everyone behind moved up a whole place (11 px) in one frame. They now walk up to
+  their new places (`SimLayer._queue_shift`); `test_u4_queues` covers it.

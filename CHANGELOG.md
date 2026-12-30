@@ -7,6 +7,13 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### L1 tuning: lunch set-offs spread over 11:30–13:30 (approved 8209922145)
+- Lunch slots are now spread evenly over 11:30–13:30 instead of bunched around 12:30 (the first
+  L1 averaged two hashes, a bell). On the 144-worker QA tower the most staff away at once fell
+  from 115 (80%) to 74 (51%); set-offs now run 11:30–13:30 and everyone is back by 14:30.
+- Fixed: when someone left a lift queue without boarding (giving up on a lunch, or rerouting at
+  the landing), the people behind jumped forward a whole place; they now walk up to it.
+
 ### MakeHuman people on by default in private builds (owner decision, 2026-12-30)
 - A build with Shano's private sprite sets installed beside it (the private `.deb` or tarball)
   now starts with People style *MakeHuman (preview)*, so his own model and the realistic people

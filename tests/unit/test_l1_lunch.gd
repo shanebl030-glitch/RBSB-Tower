@@ -199,6 +199,33 @@ func test_every_worker_in_takes_one_lunch_spread_out_and_desks_refill() -> void:
 	check_eq(served, _events(log, Lunch.Event.AT_CAFE).size(), "each lunch guest served is booked once")
 
 
+## L1 tuning (approved 8209922145: "widening set-offs to 11:30–13:30"): set-offs are spread evenly
+## over the whole window, not bunched around 12:30. A bell (mean of two hashes) puts about 12.5% in
+## each outer half hour; an even spread about 25%. The bound sits between.
+func test_lunch_set_offs_are_spread_over_the_whole_window_from_1130_to_1330() -> void:
+	var sim := _ordinary()
+	var starts: Array[int] = []
+	for p: Person in _workers(sim):
+		for d in [1, 2, 3]:
+			starts.append(sim.lunch_start_time(p, d) - sim.day_start(d))
+	var first := starts.filter(func(t: int) -> bool: return t < 12 * 3600)
+	var last := starts.filter(func(t: int) -> bool: return t >= 13 * 3600)
+	var outside := starts.filter(func(t: int) -> bool: return t < 11 * 3600 + 1800 or t > 13 * 3600 + 1800)
+	check_eq(outside.size(), 0, "every slot is between 11:30 and 13:30")
+	check(first.size() >= starts.size() * 0.18, "11:30-12:00 holds its share (%d of %d)" % [first.size(), starts.size()])
+	check(last.size() >= starts.size() * 0.18, "13:00-13:30 holds its share (%d of %d)" % [last.size(), starts.size()])
+	var per_half_hour := [0, 0, 0, 0]
+	for t: int in starts:
+		per_half_hour[mini(3, (t - (11 * 3600 + 1800)) / 1800)] += 1
+	check(per_half_hour.max() <= starts.size() * 0.32, "no half hour takes much more than a quarter (%s)" % str(per_half_hour))
+	# Still per person and per day: colleagues differ, and one person differs from day to day.
+	var p0: Person = _workers(sim)[0]
+	var days := {}
+	for d in range(1, 11):
+		days[sim.lunch_start_time(p0, d) - sim.day_start(d)] = true
+	check(days.size() >= 8, "a worker's slot varies from day to day (%d distinct in 10 days)" % days.size())
+
+
 # --- 2. return to work ----------------------------------------------------------------------------
 
 func test_lunch_ends_at_the_same_desk_nobody_leaves_and_evening_departures_are_unchanged() -> void:

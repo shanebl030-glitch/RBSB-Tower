@@ -82,6 +82,12 @@ var selected_person_id: int = 0
 var _queued_at: Dictionary = {}
 var _leaving_queue: Dictionary = {}
 var _queue_memory_sim: TowerSim = null
+## Waiters walking up to a new place after someone ahead left the queue without boarding (giving
+## up on a lunch, rerouting at the landing): pid -> [from (drawn feet), since (sim time), ticks].
+## Moving up behind a boarder is already continuous (crossing progress) and never starts one.
+var _queue_shift: Dictionary = {}
+## A drawn queue place moving more than this between two layouts is a step, not a slide.
+const QUEUE_STEP_PX := 4.0
 var highlight_id: int = 0
 var highlight_left: float = 0.0
 const HIGHLIGHT_SECONDS := 4.0
@@ -1012,6 +1018,7 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 		_queue_memory_sim = sim
 		_queued_at.clear()
 		_leaving_queue.clear()
+		_queue_shift.clear()
 	var queued_now: Dictionary = {}
 	var t_now := float(sim.now()) + alpha
 	# Queue: the back lane, slightly higher and shaded, so people walking out pass in front.
@@ -1026,8 +1033,25 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 		if v != null:
 			var pv: Vector3 = v
 			var walking := absf(pv.z - queue_side(p.lift_direction())) < 0.01
-			out.append([pid, Vector2(pv.x, pv.y - QUEUE_LANE_RISE), pv.z, walking, QUEUE_SHADE])
-			queued_now[pid] = Vector2(pv.x, pv.y - QUEUE_LANE_RISE)
+			var feet := Vector2(pv.x, pv.y - QUEUE_LANE_RISE)
+			var facing := pv.z
+			if _queued_at.has(pid) and not _queue_shift.has(pid):
+				var was: Vector2 = _queued_at[pid]
+				if absf(was.y - feet.y) < 0.5 and absf(was.x - feet.x) > QUEUE_STEP_PX:
+					_queue_shift[pid] = [was, t_now, maxf(1.0, was.distance_to(feet) / WALK_PX_PER_TICK)]
+			if _queue_shift.has(pid):
+				var qs: Array = _queue_shift[pid]
+				var k := (t_now - float(qs[1])) / float(qs[2])
+				if k >= 1.0 or k < 0.0:
+					_queue_shift.erase(pid)
+				else:
+					var at := (qs[0] as Vector2).lerp(feet, k)
+					if absf(feet.x - at.x) > 0.01:
+						facing = signf(feet.x - at.x)
+					feet = at
+					walking = true
+			out.append([pid, feet, facing, walking, QUEUE_SHADE])
+			queued_now[pid] = feet
 	# Boarders crossing the doors: from their place in the queue to their slot in the car.
 	for lid: int in sim.cars:
 		var car := sim.cars[lid]
@@ -1080,6 +1104,9 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 		var lp: Person = sim.people.get(pid)
 		if lp == null or lp.state != Person.State.WALKING:
 			_leaving_queue.erase(pid)
+	for pid: int in _queue_shift.keys():
+		if not queued_now.has(pid):
+			_queue_shift.erase(pid)
 	_queued_at = queued_now
 	return out
 
