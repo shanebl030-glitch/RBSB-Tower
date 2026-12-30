@@ -1,0 +1,23 @@
+{
+	"shots": [
+		{
+			"chip": "Following Shano",
+			"file": "follow-person-1-lift",
+			"off_px": 0.0000620987702859566,
+			"panel_button": "Stop following",
+			"tick": 33738
+		},
+		{
+			"chip": "Following Shano",
+			"file": "follow-person-2-pavement",
+			"tick": 36106
+		},
+		{
+			"chip": "Shano has left the building",
+			"file": "follow-person-3-left-building",
+			"still_following": true,
+			"tick": 62486
+		}
+	],
+	"verify": []
+}

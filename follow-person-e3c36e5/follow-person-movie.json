@@ -1,0 +1,18 @@
+{
+	"end_frame": 2324,
+	"end_tick": 46350,
+	"founder_seen": [
+		"IN_ROOM",
+		"WALKING",
+		"ON_STAIRS",
+		"street"
+	],
+	"frames_founder_drawn": 2250,
+	"frames_view_more_than_40px_off": 0,
+	"people_style": "classic",
+	"speed": "3x",
+	"start_frame": 74,
+	"start_tick": 39600,
+	"still_following": true,
+	"verify": []
+}
