@@ -1,6 +1,6 @@
 ## Shano's RBSB-Tower logo (owner request, 2026-12-30): shown at the top of the main menu and on
 ## the start-up splash. The logo replaces the plain-text menu title (which comes back only if the
-## picture is missing) and carries the name as its tooltip; the splash fits any window size. Created By Shane BlackbuRn
+## picture is missing) and carries the name as its hover hint; the splash fits any window size. Created By Shane BlackbuRn
 extends TestCase
 
 const LOGO := "res://assets/branding/rbsb-tower-logo.png"
@@ -25,7 +25,7 @@ func test_the_main_menu_shows_the_logo_above_the_menu() -> void:
 	check(logo != null, "the main menu has the logo")
 	if logo != null:
 		check(logo.texture != null and logo.texture.resource_path == LOGO, "showing Shano's logo")
-		check_eq(logo.tooltip_text, "RBSB-Tower", "its name is there for anyone who can't see it")
+		check_eq(HoverTip.hint_of(logo), "RBSB-Tower", "its name is its hover hint, for anyone who can't see it")
 		check(logo.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, "never stretched out of shape")
 		check(logo.size.y >= 60.0 and logo.size.y <= 140.0, "a sensible height in the menu (%.0f px)" % logo.size.y)
 		var aspect := float(logo.texture.get_width()) / logo.texture.get_height()

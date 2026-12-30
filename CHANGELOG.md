@@ -9,7 +9,7 @@ released, and these entries describe work in progress.
 
 ### Shano's RBSB-Tower logo (owner request, 2026-12-30)
 - The main menu shows Shano's gold RBSB-Tower name plate in place of the plain-text title (the name
-  stays as its tooltip), and the game starts with the logo on its dark splash screen, scaled to half
+  stays as its hover hint), and the game starts with the logo on its dark splash screen, scaled to half
   the window's width at any size. Two image files in `assets/branding/`, listed in the asset
   inventory (owner-supplied; rights confirmation pending before any public release).
 

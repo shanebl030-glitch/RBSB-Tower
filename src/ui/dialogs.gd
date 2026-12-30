@@ -168,8 +168,8 @@ class MainMenu extends ModalDialog:
 			logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			logo.custom_minimum_size = Vector2(420, 84)
-			logo.tooltip_text = "RBSB-Tower"
 			logo.mouse_filter = Control.MOUSE_FILTER_PASS
+			HoverTip.set_hint(logo, "RBSB-Tower") # the game's own hover hint (never engine tooltips)
 			content.add_child(logo)
 		else:
 			var title := add_title("RBSB-Tower")
