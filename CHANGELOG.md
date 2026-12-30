@@ -7,6 +7,12 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Shano's RBSB-Tower logo (owner request, 2026-12-30)
+- The main menu shows Shano's gold RBSB-Tower name plate in place of the plain-text title (the name
+  stays as its tooltip), and the game starts with the logo on its dark splash screen, scaled to half
+  the window's width at any size. Two image files in `assets/branding/`, listed in the asset
+  inventory (owner-supplied; rights confirmation pending before any public release).
+
 ### L1: staggered office-worker lunch breaks (James 8200721284; awaiting review)
 - Every office worker in at lunchtime takes one lunch break a day, at their own time between
   11:30 and 14:00 (a bell-shaped spread around 12:30; late arrivals soon after sitting down, until

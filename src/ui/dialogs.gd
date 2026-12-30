@@ -140,6 +140,7 @@ class FindDialog extends ModalDialog:
 
 
 class MainMenu extends ModalDialog:
+	const LOGO := "res://assets/branding/rbsb-tower-logo.png"
 	signal new_game
 	signal load_game
 	signal settings
@@ -157,10 +158,25 @@ class MainMenu extends ModalDialog:
 		name = "MainMenu"
 		escape_closes = false
 		set_dim(0.25)
-		var title := add_title("RBSB-Tower")
-		title.add_theme_color_override("font_color", UiTheme.ACCENT)
-		title.add_theme_font_size_override("font_size", 40)
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		# Shano's logo (assets/branding, owner request 2026-12-30); the plain-text title only if it
+		# is missing, so the name is never shown twice.
+		var logo_tex := load(LOGO) as Texture2D if ResourceLoader.exists(LOGO) else null
+		if logo_tex != null:
+			var logo := TextureRect.new()
+			logo.name = "Logo"
+			logo.texture = logo_tex
+			logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			logo.custom_minimum_size = Vector2(420, 84)
+			logo.tooltip_text = "RBSB-Tower"
+			logo.mouse_filter = Control.MOUSE_FILTER_PASS
+			content.add_child(logo)
+		else:
+			var title := add_title("RBSB-Tower")
+			title.name = "MenuTitle"
+			title.add_theme_color_override("font_color", UiTheme.ACCENT)
+			title.add_theme_font_size_override("font_size", 40)
+			title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var sub := UiTheme.label("Tower construction · v%s" % ProjectSettings.get_setting("application/config/version"), "DimLabel", HORIZONTAL_ALIGNMENT_CENTER)
 		content.add_child(sub)
 		var build_text := BuildInfo.label()
@@ -175,6 +191,8 @@ class MainMenu extends ModalDialog:
 			var sig: Signal = spec[1]
 			var b := add_button(spec[0], func() -> void: sig.emit(), spec[2])
 			b.custom_minimum_size = Vector2(300, 40)
+			if spec[0] == "New Game":
+				b.name = "NewGameButton"
 			if spec[1] == about:
 				b.name = "AboutButton"
 			if spec[0] == "Load Game":

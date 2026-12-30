@@ -250,6 +250,54 @@
      "note": "pending owner visual approval"
     }
    }
+  },
+  {
+   "path": "assets/branding/rbsb-tower-logo.png",
+   "sha256": "4a7ca68370dbde9cd3b887fb333929fcd72fdeb77b64516370c2af1d22e982dd",
+   "kind": "game logo (main menu)",
+   "in_game_package": true,
+   "provenance": {
+    "origin": "project-original",
+    "author": "Shane BlackbuRn (supplied by the owner)",
+    "source": "RBSB-Tower logo supplied by Shano in the development chat, 2026-12-30 (1920x1080 PNG with transparency)",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "cropped to the name plate with an 8 px margin and scaled to 1200 px wide"
+   },
+   "approval": {
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "owner request 2026-12-30: add the logo to the next beta"
+    },
+    "rights": {
+     "status": "pending",
+     "note": "owner-supplied: Shano to confirm he made the logo or holds the rights to it before any public release"
+    }
+   }
+  },
+  {
+   "path": "assets/branding/rbsb-tower-splash.png",
+   "sha256": "7006d588c805ace5f34759876a5115454a8c0e4646eb044abb12116d71c127a8",
+   "kind": "start-up splash",
+   "in_game_package": true,
+   "provenance": {
+    "origin": "project-original",
+    "author": "Shane BlackbuRn (supplied by the owner)",
+    "source": "RBSB-Tower logo supplied by Shano in the development chat, 2026-12-30 (1920x1080 PNG with transparency)",
+    "licence": "project-owned; distribution licence not yet chosen (see README)",
+    "edits": "the logo scaled to 960 px wide, centred on a transparent 1920x1080 canvas"
+   },
+   "approval": {
+    "owner_review": {
+     "status": "accepted",
+     "by": "Shano",
+     "ref": "owner request 2026-12-30: add the logo to the next beta"
+    },
+    "rights": {
+     "status": "pending",
+     "note": "owner-supplied: Shano to confirm he made the logo or holds the rights to it before any public release"
+    }
+   }
   }
  ],
  "engine_components": [
