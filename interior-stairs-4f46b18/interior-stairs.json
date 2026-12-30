@@ -1,0 +1,13 @@
+{
+	"charged": 24000,
+	"format": 18,
+	"integrity": [],
+	"office_relaid": true,
+	"people_on_interior_flights": 49,
+	"people_style": "classic",
+	"preview_tip": "Stairs  1–2 (2 floors)  -$12,000\nBalance after: $3,669,000\nPasses through (+$2,000 retrofit each):\n  Office Suite, floor 1: keeps all 6 desks\n  Office Suite, floor 2: keeps all 6 desks",
+	"preview_valid": true,
+	"refused_tip": "The stairs would cost a room its places: Office Suite, floor 1 (bays 28–35): room for 2 of its 6 desks. Choose bays that leave it room.",
+	"refused_valid": false,
+	"verify": []
+}
