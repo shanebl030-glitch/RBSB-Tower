@@ -235,6 +235,8 @@ func _run() -> void:
 			await _street_routes(false)
 		"street-routes-movie":
 			await _street_routes(true)
+		"street-unreachable":
+			await _street_unreachable()
 		"l1-lunch":
 			await _l1_lunch(false)
 		"l1-lunch-movie":
@@ -1145,24 +1147,67 @@ func _l1_tower() -> TowerState:
 ## ST1-ST3: the synthetic two-building tower of test_st1_street_routes (built with the player's
 ## build rules): left building with the Manager's Office, an office and cafés (one in B1); a 12-bay
 ## gap; right building with lobbies and office R, and no café. Never the owner's save.
-func _street_tower() -> TowerState:
+## `right_ground`: "lobby" (the right building has lobbies D, E, F and so entrances) or "cafe" (the
+## same building with cafés on its ground floor instead: no entrance, so unreachable by street).
+func _street_tower(right_ground: String = "lobby") -> TowerState:
 	var rules := GameRules.load_default()
 	rules.starting_balance = GameRules.MAX_MONEY / 10
 	var state := TowerState.new(rules)
 	state.restore_counters(rules.starting_balance, 0, 0, 1)
 	for e: Array in [["lobby", 0, 0], ["stairs", 6, -1], ["cafe", 8, 0], ["lobby", 14, 0], ["stairs", 20, 0],
 			["cafe", 8, -1], ["office", 12, 1], ["manager_office", 6, 1],
-			["lobby", 34, 0], ["stairs", 40, 0], ["lobby", 42, 0], ["lobby", 48, 0], ["office", 42, 1]]:
+			[right_ground, 34, 0], ["stairs", 40, 0], [right_ground, 42, 0], [right_ground, 48, 0], ["office", 42, 1]]:
 		var r := state.build(e[0], e[1], e[2])
 		_expect(r.is_ok(), "street tower: %s at %d/%d: %s" % [e[0], e[1], e[2], r.message])
 	return state
 
 
-## ST1-ST3: people walking between the two buildings along the street. Stills: someone on the open
-## pavement at lunchtime (Classic people), Shano crossing, the founder's panel; JSON: how many
-## crossed, the founder's visits to the other building, and consistency. Movie: 11:40-13:10.
 ## The middle of the open ground between the two buildings of _street_tower (x units).
 const MID_GAP := Vector2i(250, 300)
+
+
+## ST1-ST3: people walking between the two buildings along the street. Stills (Classic people):
+## someone mid-way along the pavement at lunchtime, both buildings, their panel, Shano crossing;
+## JSON: how many crossed, format, consistency. Movie: both buildings, 11:30-13:45 at 3x, with how
+## many people were filmed crossing.
+
+## ST3: the unreachable case. The right building has cafés instead of lobbies on its ground floor,
+## so no entrance: no street, nobody walks in through a wall, and its office stays vacant, its panel
+## saying why. Still: the office's panel at 11:00 on day 1; JSON: street, reachability, panel.
+func _street_unreachable() -> void:
+	await _start_new_game()
+	var state := _street_tower("cafe")
+	game._begin_play(state)
+	game.set_speed(SimClock.Speed.PAUSED)
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	game._apply_settings()
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	game.run_ticks(game.sim.day_start(1) + 11 * 3600 - game.sim.now())
+	var office := state.room_at(43, 1)
+	_expect(office != null, "office R stands on floor 1 of the right building")
+	if office == null:
+		return
+	_expect(not TransportNetwork.has_street(state), "no ground-floor entrance on the right: no street")
+	_expect(not game.sim._reachable(office.id), "office R cannot be reached")
+	var inside := 0
+	for p: Person in game.sim.people.values():
+		if p.state == Person.State.IN_ROOM and game.sim.place_of(p) == office.id:
+			inside += 1
+	_expect(inside == 0, "nobody is in it (%d)" % inside)
+	_frame_world(34.0, 1.2, 1.3)
+	await _frames(10)
+	_click(_cell_screen(43, 1))
+	await _frames(20)
+	_expect(game.selected_room_id == office.id, "office R selected")
+	var panel := RoomStatus.describe(game.sim, office)
+	_expect(panel.contains("Vacant: no tenant will move in until it can be reached from a ground-floor lobby."),
+			"its panel says why it stays empty: %s" % panel)
+	if out_dir != "":
+		await _shot("street-unreachable-office-panel")
+	_write_json("street-unreachable%s.json" % _suffix(), {"has_street": TransportNetwork.has_street(state),
+		"office_reachable": game.sim._reachable(office.id), "office_panel": RoomStatus.describe(game.sim, office),
+		"people_in_office": inside, "verify": Array(game.sim.verify())})
 
 
 func _street_routes(movie: bool) -> void:
