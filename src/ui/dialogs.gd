@@ -565,12 +565,13 @@ class SettingsDialog extends ModalDialog:
 				func(i: int) -> void:
 					settings.max_fps = SettingsStore.FPS_CAPS[i]
 					changed.emit())
-		# B1: People style. Classic stays the default and the rollback until B1 is accepted.
+		# B1: People style. Classic is the rollback; a private build with the sets installed starts
+		# with MakeHuman (owner decision 2026-12-30). A pick here is kept as the player's choice.
 		var styles: Array[String] = ["Classic", "MakeHuman (preview)"]
 		_choice("People style", "PeopleStyleChoice", styles, SettingsStore.PEOPLE_STYLES.find(settings.people_style),
 				"Classic: the original drawn figures. MakeHuman (preview): pre-rendered 3D people, walking only.",
 				func(i: int) -> void:
-					settings.people_style = SettingsStore.PEOPLE_STYLES[i]
+					settings.choose_people_style(SettingsStore.PEOPLE_STYLES[i])
 					changed.emit())
 		var note := SpritePeople.PLACEHOLDER_NOTE + " Sitting, sleeping and lift riders stay Classic for now."
 		if not people_sprites_installed:

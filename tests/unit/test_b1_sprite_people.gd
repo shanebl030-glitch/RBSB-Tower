@@ -183,6 +183,79 @@ func test_batch_builds_one_textured_surface_per_tier() -> void:
 	check(batch.build(96) == null, "no surface for an unused tier")
 
 
+# Owner decision 2026-12-30 (Shano): a private build with his sprite sets installed starts with the
+# MakeHuman people; builds without them, and every editor/test run, keep Classic. A choice the
+# player makes in Settings always wins, but a "classic" that older builds wrote without asking is
+# not a choice.
+
+func _settings_at(file: String, default_style: String) -> SettingsStore:
+	var s := SettingsStore.new()
+	s.path = TestCase.run_dir().path_join(file)
+	s.default_people_style = default_style
+	s.load_settings()
+	return s
+
+
+func test_without_a_choice_the_people_style_follows_the_default() -> void:
+	var path := TestCase.run_dir().path_join("b1_default.cfg")
+	DirAccess.remove_absolute(path)
+	check_eq(_settings_at("b1_default.cfg", SettingsStore.PEOPLE_MAKEHUMAN).people_style,
+			SettingsStore.PEOPLE_MAKEHUMAN, "no settings file: the default (MakeHuman when installed)")
+	check_eq(_settings_at("b1_default.cfg", SettingsStore.PEOPLE_CLASSIC).people_style,
+			SettingsStore.PEOPLE_CLASSIC, "no settings file, nothing installed: Classic")
+	# A file written by beta 1/2/3: every setting stored, people_style "classic", no choice recorded.
+	var cfg := ConfigFile.new()
+	cfg.set_value("display", "vsync", false)
+	cfg.set_value("graphics", "people_style", "classic")
+	cfg.save(path)
+	var s := _settings_at("b1_default.cfg", SettingsStore.PEOPLE_MAKEHUMAN)
+	check_eq(s.people_style, SettingsStore.PEOPLE_MAKEHUMAN, "an older build's unasked-for Classic is not a choice")
+	check_eq(s.vsync, false, "the file's other settings are still read")
+	check(not s.people_style_chosen, "no choice recorded")
+	# Saving without a choice keeps following the default (the sets may be installed later).
+	var c := _settings_at("b1_default.cfg", SettingsStore.PEOPLE_CLASSIC)
+	check_eq(c.save_settings(), OK, "saved")
+	check_eq(_settings_at("b1_default.cfg", SettingsStore.PEOPLE_MAKEHUMAN).people_style,
+			SettingsStore.PEOPLE_MAKEHUMAN, "a Classic default saved by a build without sprites is not a choice either")
+
+
+func test_a_people_style_the_player_chose_is_always_kept() -> void:
+	var path := TestCase.run_dir().path_join("b1_chosen.cfg")
+	DirAccess.remove_absolute(path)
+	var s := _settings_at("b1_chosen.cfg", SettingsStore.PEOPLE_MAKEHUMAN)
+	s.choose_people_style(SettingsStore.PEOPLE_CLASSIC)
+	check(s.people_style_chosen, "choosing records the choice")
+	check_eq(s.save_settings(), OK, "saved")
+	var t := _settings_at("b1_chosen.cfg", SettingsStore.PEOPLE_MAKEHUMAN)
+	check_eq(t.people_style, SettingsStore.PEOPLE_CLASSIC, "Classic chosen in Settings beats the MakeHuman default")
+	check(t.people_style_chosen, "and stays a choice")
+	t.choose_people_style(SettingsStore.PEOPLE_MAKEHUMAN)
+	t.save_settings()
+	check_eq(_settings_at("b1_chosen.cfg", SettingsStore.PEOPLE_CLASSIC).people_style,
+			SettingsStore.PEOPLE_MAKEHUMAN, "MakeHuman chosen is kept where Classic is the default")
+	# An older build's file that already says MakeHuman: that was always a choice (never a default).
+	var cfg := ConfigFile.new()
+	cfg.set_value("graphics", "people_style", "makehuman")
+	cfg.save(path)
+	check_eq(_settings_at("b1_chosen.cfg", SettingsStore.PEOPLE_CLASSIC).people_style,
+			SettingsStore.PEOPLE_MAKEHUMAN, "an older file's MakeHuman is kept")
+	# A damaged choice falls back to the default.
+	cfg.set_value("graphics", "people_style", "nonsense")
+	cfg.set_value("graphics", "people_style_chosen", true)
+	cfg.save(path)
+	check_eq(_settings_at("b1_chosen.cfg", SettingsStore.PEOPLE_MAKEHUMAN).people_style,
+			SettingsStore.PEOPLE_MAKEHUMAN, "an unknown value falls back to the default")
+
+
+func test_the_makehuman_default_is_only_for_an_exported_build_with_the_sets_installed() -> void:
+	check_eq(GameController.default_people_style(false, true), SettingsStore.PEOPLE_MAKEHUMAN,
+			"exported build with the private sets beside it (the private .deb / tarball)")
+	check_eq(GameController.default_people_style(false, false), SettingsStore.PEOPLE_CLASSIC,
+			"exported build without them (any public build)")
+	check_eq(GameController.default_people_style(true, true), SettingsStore.PEOPLE_CLASSIC,
+			"editor and test runs stay Classic, so tests read the same on every machine")
+
+
 func test_people_style_setting_persists_and_defaults_to_classic() -> void:
 	var s := SettingsStore.new()
 	s.path = TestCase.run_dir().path_join("b1_settings.cfg")

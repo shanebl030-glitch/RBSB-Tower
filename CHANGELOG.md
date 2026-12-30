@@ -7,6 +7,15 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### MakeHuman people on by default in private builds (owner decision, 2026-12-30)
+- A build with Shano's private sprite sets installed beside it (the private `.deb` or tarball)
+  now starts with People style *MakeHuman (preview)*, so his own model and the realistic people
+  show without visiting Settings. Builds without the sets (every public build) and all editor or
+  test runs still start with *Classic*, which stays the rollback.
+- A style picked in Settings is recorded as the player's choice (`people_style_chosen` in
+  settings.cfg) and always kept. Settings files from earlier builds stored "classic" without the
+  player choosing it, so that value now follows the new default; a stored "makehuman" is kept.
+
 ### Shano's RBSB-Tower logo (owner request, 2026-12-30)
 - The main menu shows Shano's gold RBSB-Tower name plate in place of the plain-text title (the name
   stays as its hover hint), and the game starts with the logo on its dark splash screen, scaled to half

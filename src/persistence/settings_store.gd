@@ -9,8 +9,10 @@ const UI_SCALES: Array[float] = [1.0, 0.9, 0.8]
 const UI_SCALE_NAMES: Array[String] = ["100%", "90%", "80%"]
 ## Frame-rate cap choices (0 = no cap; vertical sync may still limit it).
 const FPS_CAPS: Array[int] = [0, 30, 60, 120, 144]
-## B1 People style: the Classic procedural figures (default and rollback until B1 is accepted) or
-## the pre-rendered MakeHuman sprites (used only when their private atlases are installed).
+## B1 People style: the Classic procedural figures or the pre-rendered MakeHuman sprites (used
+## only when their private atlases are installed). Classic stays the rollback. Owner decision
+## 2026-12-30: an exported build with the private sets installed starts with MakeHuman (the game
+## sets default_people_style before loading); every other build starts with Classic.
 const PEOPLE_CLASSIC := "classic"
 const PEOPLE_MAKEHUMAN := "makehuman"
 const PEOPLE_STYLES: Array[String] = [PEOPLE_CLASSIC, PEOPLE_MAKEHUMAN]
@@ -22,10 +24,16 @@ var show_grid: bool = true
 var ui_scale: float = 1.0
 var max_fps: int = 0
 var people_style: String = PEOPLE_CLASSIC
+## True once the player has picked a style in Settings: that choice is kept whatever the default.
+var people_style_chosen: bool = false
+## The style used while the player has made no choice (not stored: decided by the build).
+var default_people_style: String = PEOPLE_CLASSIC
 var path: String = PATH
 
 
 func load_settings() -> void:
+	people_style = default_people_style
+	people_style_chosen = false
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		return # Missing or unreadable file: keep defaults.
@@ -39,9 +47,22 @@ func load_settings() -> void:
 	var cap: Variant = cfg.get_value("display", "max_fps", max_fps)
 	if typeof(cap) == TYPE_INT and FPS_CAPS.has(cap):
 		max_fps = cap
-	var style: Variant = cfg.get_value("graphics", "people_style", people_style)
-	if typeof(style) == TYPE_STRING and PEOPLE_STYLES.has(style):
+	# Files from builds before the choice was recorded hold no "people_style_chosen": their
+	# "classic" was simply the old default, but "makehuman" could only have been picked.
+	var style: Variant = cfg.get_value("graphics", "people_style", "")
+	var chosen: bool = typeof(style) == TYPE_STRING and style == PEOPLE_MAKEHUMAN
+	if cfg.has_section_key("graphics", "people_style_chosen"):
+		chosen = _as_bool(cfg.get_value("graphics", "people_style_chosen", false), false)
+	if chosen and typeof(style) == TYPE_STRING and PEOPLE_STYLES.has(style):
 		people_style = style
+		people_style_chosen = true
+
+
+## The player picks a people style in Settings: kept from now on, whatever the build's default.
+func choose_people_style(style: String) -> void:
+	if PEOPLE_STYLES.has(style):
+		people_style = style
+		people_style_chosen = true
 
 
 func save_settings() -> Error:
@@ -53,6 +74,8 @@ func save_settings() -> Error:
 	cfg.set_value("display", "ui_scale", ui_scale)
 	cfg.set_value("display", "max_fps", max_fps)
 	cfg.set_value("graphics", "people_style", people_style)
+	# A style that differs from the default can only have been set on purpose (tests, imports).
+	cfg.set_value("graphics", "people_style_chosen", people_style_chosen or people_style != default_people_style)
 	return cfg.save(path)
 
 

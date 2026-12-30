@@ -1233,5 +1233,11 @@ func test_people_style_switches_between_makehuman_sprites_and_classic() -> void:
 	_press(classic)
 	await wait_frames(2)
 	check(game.view.sim_layer.sprites == null, "back to Classic (rollback)")
+	check(game.settings.people_style_chosen, "a style picked in Settings is recorded as the player's choice")
+	var kept := SettingsStore.new()
+	kept.path = SETTINGS
+	kept.default_people_style = SettingsStore.PEOPLE_MAKEHUMAN
+	kept.load_settings()
+	check_eq(kept.people_style, SettingsStore.PEOPLE_CLASSIC, "a chosen Classic survives a MakeHuman default")
 	game.close_all_modals()
 	GameController.people_atlas_dir_override = ""

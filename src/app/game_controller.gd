@@ -158,6 +158,7 @@ func _ready() -> void:
 		DirAccess.make_dir_recursive_absolute(run_dir)
 	if settings_path_override != "":
 		settings.path = settings_path_override
+	settings.default_people_style = default_people_style(OS.has_feature("editor"), _sprite_people() != null)
 	settings.load_settings()
 	# The project starts windowed, so a fullscreen window at this point can only come from the
 	# engine's --fullscreen/-f option (Godot consumes engine options, so they are not visible in
@@ -1110,6 +1111,14 @@ func _apply_settings() -> void:
 	Engine.max_fps = settings.max_fps
 	view.sim_layer.sprites = _sprite_people() if settings.people_style == SettingsStore.PEOPLE_MAKEHUMAN else null
 	view.sim_layer.founder_sprites = _founder_sprite_set() if view.sim_layer.sprites != null else null
+
+
+## The people style used until the player picks one (owner decision 2026-12-30): MakeHuman in an
+## exported build whose private sprite sets are installed and load (the private .deb or tarball),
+## Classic everywhere else. Editor and test runs always start Classic, so tests read the same on
+## every machine whether or not it holds the private sets.
+static func default_people_style(is_editor: bool, sprites_installed: bool) -> String:
+	return SettingsStore.PEOPLE_MAKEHUMAN if sprites_installed and not is_editor else SettingsStore.PEOPLE_CLASSIC
 
 
 ## B1: the sprite-people atlases, loaded once per folder; null when not installed (Classic is used).
