@@ -36,7 +36,9 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 16
+const SCHEMA_VERSION := 17
+## ST1: a tower with a street between separate buildings (routes may hold STREET legs).
+const STREET_VERSION := 17
 ## L1: office workers' lunch breaks ("lunches" and the lunch takings).
 const LUNCH_VERSION := 16
 ## M3: a tower with the founder's Manager's Office (a room type older builds do not know).
@@ -84,6 +86,11 @@ const LOBBY_LAYER_VERSION := 8
 ## to "book": "lunch_visits" ([café id, lunch guests served today]), and to each day report:
 ## "lunch_guests" and "lunch_income". Written from the first lunch break on, for good; before it,
 ## the older formats as before (an older file's days had no lunch guests: 0 is supplied).
+## Format 17 (ST1, PR #3) adds no field: a route leg may be a STREET leg (kind 3), between the
+## ground-floor entrances of separate buildings. Written while the tower has a street (entrances on
+## two or more separate stretches of ground floor), whether or not anyone is out on it, so a save
+## does not change format with the time of day; otherwise the older formats as before. A file
+## older than 17 may hold no STREET leg (refused by its own version).
 const MAX_FILE_BYTES := 4 * 1024 * 1024
 const MAX_ROOMS := 10000
 ## More than any shaft's span can hold (format 12 "skip").
@@ -95,7 +102,8 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## returning the upgraded Dictionary, or a String explaining why it cannot be upgraded.
 ## Each migration upgrades by exactly one version.
 static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10, 10: _migrate_10_to_11,
-		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14, 14: _migrate_14_to_15, 15: _migrate_15_to_16}
+		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14, 14: _migrate_14_to_15, 15: _migrate_15_to_16,
+		16: _migrate_16_to_17}
 
 
 class DecodeResult:
@@ -152,6 +160,8 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 ## (B3.2, kept for good), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
+	if TransportNetwork.has_street(state):
+		return STREET_VERSION
 	if sim != null and sim.has_lunches():
 		return LUNCH_VERSION
 	if has_manager_office(state):
@@ -331,6 +341,9 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 			var lunch_problem := _lunch_keys(sim_data, version.value, state.clock.day())
 			if lunch_problem != "":
 				return _fail(out, lunch_problem)
+			if version.value < STREET_VERSION and _has_street_leg(sim_data):
+				# ST1: only format 17 files can hold a walk along the street.
+				return _fail(out, "The save file has an invalid structure for its format version.")
 		var restored: Variant = TowerSim.from_snapshot(state, sim_data)
 		if restored is String:
 			return _fail(out, "The save file's people and lifts are invalid: %s" % restored)
@@ -780,6 +793,28 @@ static func _lunch_keys(sim_data: Dictionary, version: int, today: int) -> Strin
 				return bad
 			r[k] = 0
 	return ""
+
+
+## ST1: whether any saved person's route holds a STREET leg (malformed entries are left to
+## SimRestore, which reports them).
+static func _has_street_leg(sim_data: Dictionary) -> bool:
+	var people: Variant = sim_data.get("people", null)
+	if typeof(people) != TYPE_ARRAY:
+		return false
+	for e: Variant in people:
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() < 12 or typeof(e[11]) != TYPE_ARRAY:
+			continue
+		for leg: Variant in e[11]:
+			if typeof(leg) == TYPE_ARRAY and not (leg as Array).is_empty() and (typeof(leg[0]) == TYPE_INT or typeof(leg[0]) == TYPE_FLOAT) \
+					and int(leg[0]) == int(TransportNetwork.LegKind.STREET):
+				return true
+	return false
+
+
+## Schema 16 -> 17 (ST1): nothing stored changes. Format 17 may hold STREET legs, which an older
+## file may not (decode refuses them by the file's own version).
+static func _migrate_16_to_17(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
 
 
 ## Schema 15 -> 16 (L1): nothing stored changes. Format 16 adds the lunch record and takings, which

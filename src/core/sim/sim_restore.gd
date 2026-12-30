@@ -727,7 +727,7 @@ static func _person(sim: TowerSim, raw: Variant, next_id: int, now: int) -> Vari
 	var need: TransportNetwork.LegKind
 	match p.state:
 		Person.State.WALKING:
-			need = TransportNetwork.LegKind.WALK
+			need = TransportNetwork.LegKind.STREET if leg.kind == TransportNetwork.LegKind.STREET else TransportNetwork.LegKind.WALK
 		Person.State.ON_STAIRS:
 			need = TransportNetwork.LegKind.STAIRS
 			if p.timer < 1:
@@ -755,7 +755,7 @@ static func _check_chain(sim: TowerSim, p: Person) -> Variant:
 	var net := sim.network
 	var f := p.floor
 	var x := p.x
-	if not net.is_walkable(f, x):
+	if not net.is_walkable(f, x) and not (sim.on_street(p) and net.is_street_point(f, x)):
 		return "Person %d stands on an unbuilt cell." % p.id
 	for i in range(p.leg_index, p.legs.size()):
 		var leg := p.legs[i]
@@ -766,6 +766,15 @@ static func _check_chain(sim: TowerSim, p: Person) -> Variant:
 				if leg.to_floor != f or leg.link_id != -1 or net.segment_of(f, x) != net.segment_of(f, leg.x) \
 						or not net.is_walkable(f, leg.x):
 					return "Person %d's route walks where there is no floor (leg %d)." % [p.id, i]
+			TransportNetwork.LegKind.STREET:
+				# ST1: along the ground floor to a street door (lobby link_id's entrance), from a
+				# door in another building, or (the leg under way) from anywhere on the street.
+				var under_way := i == p.leg_index and p.state == Person.State.WALKING
+				var from_door := net.door_at(x)
+				if f != TransportNetwork.GROUND or leg.to_floor != f or net.door_at(leg.x) < 0 or net.door_at(leg.x) != leg.link_id \
+						or not (from_door >= 0 and net.segment_of(f, x) != net.segment_of(f, leg.x)
+							or under_way and net.is_street_point(f, x)):
+					return "Person %d's route walks along a street that is not there (leg %d)." % [p.id, i]
 			TransportNetwork.LegKind.STAIRS:
 				var r := sim.state.get_room(leg.link_id)
 				if r == null or not sim.rules.get_type(r.type_id).is_stairs():

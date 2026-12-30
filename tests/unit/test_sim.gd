@@ -47,8 +47,19 @@ func test_walk_on_one_floor_and_gaps_split_floors() -> void:
 	var r := net.find_route(_pts([Vector2i(0, 5)]), _pts([Vector2i(0, 55)]))
 	check(r != null and r.legs.size() == 1 and r.legs[0].kind == TransportNetwork.LegKind.WALK, "same lobby: one walk")
 	check_eq(r.cost, TransportNetwork.walk_ticks(5, 55), "walk cost")
+	# ST1 (approved 8211901247): two separate buildings with ground-floor entrances are joined by
+	# the street, entrance to entrance; the gap itself is never walked as floor.
+	var across := net.find_route(_pts([Vector2i(0, 5)]), _pts([Vector2i(0, 125)]))
+	var kinds: Array = across.legs.map(func(l: TransportNetwork.Leg) -> int: return l.kind) if across != null else []
+	check_eq(kinds, [TransportNetwork.LegKind.WALK, TransportNetwork.LegKind.STREET, TransportNetwork.LegKind.WALK],
+			"two lobbies: out of one entrance, along the street, in through the other")
+	check(not net.is_walkable(0, 75), "the gap is not walkable floor")
+	# Without an entrance on the far side, a gap in the floor still blocks walking.
+	state = TowerState.new(rules)
+	_b("lobby", 0, 0)
+	_b("cafe", 10, 0) # gap at bays 6-9; a café has no entrance
+	net = TransportNetwork.new(state)
 	check(net.find_route(_pts([Vector2i(0, 5)]), _pts([Vector2i(0, 125)])) == null, "a gap in the floor blocks walking")
-	check(not net.is_walkable(0, 75), "the gap is not walkable")
 
 
 func test_stairs_for_one_floor_lift_for_many() -> void:

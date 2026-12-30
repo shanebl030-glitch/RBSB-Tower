@@ -326,7 +326,7 @@ func redirect(p: Person) -> void:
 	var o: Outing = sim.outings.get(p.id)
 	if o != null:
 		_cool(Cool.FAILED, o.room_id, -1, COOL_FAILED)
-	if not sim.network.is_walkable(p.floor, p.x):
+	if not sim.network.can_route_from(p.floor, p.x):
 		_leave(p)
 		return
 	decide(p)

@@ -241,7 +241,7 @@ func test_lighting_changes_no_behaviour_or_save() -> void:
 	check_eq(SaveCodec.encode(state, 1, plain).sha256_text(), lit_save.sha256_text(), "identical save")
 	# Lighting added no save format: 10 is F1's founder and names record, 11 B3.2's lift re-choices.
 	check_eq(SaveCodec.IDENTITY_VERSION, 10, "no save format change for lighting (format 10 is F1's founder and names record)")
-	check_eq(SaveCodec.SCHEMA_VERSION, 16, "and the newest is L1's format 16 (lunch breaks), not lighting's")
+	check_eq(SaveCodec.SCHEMA_VERSION, 17, "and the newest is ST1's format 17 (street routes), not lighting's")
 
 
 # --- inspector ------------------------------------------------------------------------------------

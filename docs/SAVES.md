@@ -76,6 +76,18 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   above). Builds before L1 refuse a format 16 file with "made by a newer version" and leave it
   untouched; to go back, copy the newest `pre-16` file over `slot_N.rbsbsave` with the game closed
   (progress since that copy is lost).
+- **Street routes (ST1, in development) and format 17.** Format **17** is written while the tower
+  has a street: lobby entrances on two or more separate stretches of ground floor (separate
+  buildings). It adds no field: a route leg may be `[3, 0, 0, x, lobby]`, a walk along the street
+  to that lobby's entrance at `x`, and someone on such a leg may stand over open ground. It follows
+  the layout, not the time of day, so a slot does not switch format daily; a tower with one
+  building keeps its older format. A file declaring 16 or older is refused if any route holds a
+  street leg, even with a recomputed checksum; a format 16 two-building tower (saved by beta 5,
+  whose people never used the street) loads, and its people then use the street. Before the first
+  format 17 save replaces an older valid save, a verified copy is kept as
+  `slot_N.pre-17-K.rbsbsave`. Builds before ST1 refuse a format 17 file with "made by a newer
+  version" and leave it untouched; to go back, copy the newest `pre-17` file over
+  `slot_N.rbsbsave` with the game closed (progress since that copy is lost).
 - UTF-8 JSON with `format`, `schema_version` (**7**, **8** while a lift stands inside a lobby, or **9** while a lift passes through another room), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the

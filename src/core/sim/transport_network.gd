@@ -12,11 +12,17 @@ const LIFT_WAIT_ESTIMATE := 60
 const LIFT_DOOR_ESTIMATE := 30
 const INF := 1 << 60
 
-enum LegKind { WALK, STAIRS, LIFT }
+## ST1: lobbies stand on the ground floor only, so this is where the street is.
+const GROUND := 0
+
+enum LegKind { WALK, STAIRS, LIFT, STREET }
 
 
 ## One part of a route. WALK: along `floor` to `x`. STAIRS/LIFT: with structure `link_id`
-## from `floor` to `to_floor`, arriving at `x` on the new floor.
+## from `floor` to `to_floor`, arriving at `x` on the new floor. STREET (ST1): out of one
+## building's ground-floor entrance, along the pavement to another building's entrance at `x`
+## (lobby `link_id`); `floor` and `to_floor` are GROUND. While on it someone may stand over open
+## ground; it costs ordinary walking time.
 class Leg:
 	var kind: LegKind
 	var floor: int
@@ -46,18 +52,21 @@ class Route:
 	var cost: int = 0
 
 
-## A landing: where a stair flight or a lift shaft meets a floor.
+## A landing: where a stair flight or a lift shaft meets a floor. ST1: or a street door, a
+## ground-floor lobby entrance (`link_id` = the lobby), present only when the tower has a street.
 class Stop:
 	var floor: int
 	var x: int
 	var link_id: int
 	var is_lift: bool
+	var is_door: bool
 
-	func _init(p_floor: int, p_x: int, p_link: int, p_lift: bool) -> void:
+	func _init(p_floor: int, p_x: int, p_link: int, p_lift: bool, p_door: bool = false) -> void:
 		floor = p_floor
 		x = p_x
 		link_id = p_link
 		is_lift = p_lift
+		is_door = p_door
 
 
 var rules: GameRules
@@ -72,6 +81,9 @@ var _edges: Array[Array] = []
 var _lift_speed: Dictionary[int, int] = {}
 var _cache: Dictionary = {}
 var lobby_points: Array[Vector2i] = []
+## ST1: street door x -> its lobby id (empty without a street).
+var _doors: Dictionary[int, int] = {}
+var _street_width: int = 0
 
 
 func _init(state: TowerState) -> void:
@@ -111,6 +123,52 @@ func is_walkable(floor_index: int, x: int) -> bool:
 
 func stop_count() -> int:
 	return _stops.size()
+
+
+## ST1: whether the tower has a street: ground-floor lobby entrances on at least two separate
+## stretches of ground floor (separate buildings). One building, or buildings joined along the
+## ground floor, has none, and its network is exactly as before.
+static func has_street(state: TowerState) -> bool:
+	return _street_doors(state).size() > 0
+
+
+## ST1: the lobby whose street door is at `x` on the ground floor, or -1 (none, or no street).
+func door_at(x: int) -> int:
+	return _doors.get(x, -1)
+
+
+## ST1: whether someone on the street may stand at (floor, x): the ground floor, inside the plot.
+func is_street_point(floor_index: int, x: int) -> bool:
+	return not _doors.is_empty() and floor_index == GROUND and x >= 0 and x < _street_width
+
+
+## Whether a route can start at (floor, x): on a built floor, or (ST1) out on the street.
+func can_route_from(floor_index: int, x: int) -> bool:
+	return is_walkable(floor_index, x) or is_street_point(floor_index, x)
+
+
+## ST1: [x, lobby id] of every ground-floor entrance when there is a street, in room-id order;
+## empty otherwise. An entrance covered by shafts has no point (U3), so it is no door either.
+static func _street_doors(state: TowerState) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var runs: Dictionary[int, bool] = {}
+	var rooms := state.rooms()
+	rooms.sort_custom(func(a: RoomInstance, b: RoomInstance) -> bool: return a.id < b.id)
+	for r: RoomInstance in rooms:
+		if r.type_id != "lobby" or r.floor_index != GROUND:
+			continue
+		var x := state.entrance_point(r)
+		if x < 0:
+			continue
+		out.append(Vector2i(x, r.id))
+		# The stretch of ground floor it opens from: its leftmost built bay.
+		var b := x / X_UNITS_PER_BAY
+		while b > 0 and state.is_occupied(b - 1, GROUND):
+			b -= 1
+		runs[b] = true
+	if runs.size() < 2:
+		out.clear()
+	return out
 
 
 func _build(state: TowerState) -> void:
@@ -164,6 +222,18 @@ func _build(state: TowerState) -> void:
 			var x := state.entrance_point(r)
 			if x >= 0:
 				lobby_points.append(Vector2i(r.floor_index, x))
+	# ST1: street doors, after every landing (so landing indices, and with them tie-breaks, are
+	# unchanged), each joined by the street to every door in another building.
+	var doors := _street_doors(state)
+	_street_width = rules.plot_width * X_UNITS_PER_BAY
+	var door_stops: Array[int] = []
+	for d: Vector2i in doors:
+		_doors[d.x] = d.y
+		door_stops.append(_add_stop(Stop.new(GROUND, d.x, d.y, false, true)))
+	for a: int in door_stops:
+		for b: int in door_stops:
+			if a != b and segment_of(GROUND, _stops[a].x) != segment_of(GROUND, _stops[b].x):
+				_link(a, b, walk_ticks(_stops[a].x, _stops[b].x))
 	# Walking between landings on the same segment.
 	for seg: int in _stops_in_segment:
 		var ids := _stops_in_segment[seg]
@@ -171,6 +241,14 @@ func _build(state: TowerState) -> void:
 			for b in ids:
 				if a != b:
 					_link(a, b, walk_ticks(_stops[a].x, _stops[b].x))
+
+
+func _door_stops() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for i in _stops.size():
+		if _stops[i].is_door:
+			out.append(i)
+	return out
 
 
 func _add_stop(s: Stop) -> int:
@@ -251,7 +329,7 @@ func legs_cost(start: Vector2i, legs: Array[Leg], from_index: int, lift_wait: Ca
 	for i in range(from_index, legs.size()):
 		var l := legs[i]
 		match l.kind:
-			LegKind.WALK:
+			LegKind.WALK, LegKind.STREET:
 				total += walk_ticks(x, l.x)
 			LegKind.STAIRS:
 				total += STAIR_TICKS_PER_FLOOR
@@ -301,9 +379,10 @@ func _search(sources: Array[Vector2i], targets: Array[Vector2i], lift_wait: Call
 	for si in sources.size():
 		var s := sources[si]
 		var seg := segment_of(s.x, s.y)
-		if seg < 0 or not _stops_in_segment.has(seg):
-			continue
-		for idx in _stops_in_segment[seg]:
+		var seeds: PackedInt32Array = _stops_in_segment.get(seg, PackedInt32Array())
+		if seg < 0 and is_street_point(s.x, s.y):
+			seeds = _door_stops() # ST1: out on the street: along it to any entrance
+		for idx in seeds:
 			var c := walk_ticks(s.y, _stops[idx].x)
 			if c < dist[idx]:
 				dist[idx] = c
@@ -360,8 +439,21 @@ func _reconstruct(last: int, prev: PackedInt32Array, origin: PackedInt32Array, s
 	var i := 0
 	while i < chain.size():
 		var s := _stops[chain[i]]
-		if s.x != here_x or s.floor != here_floor:
+		if i == 0 and s.is_door and not is_walkable(here_floor, here_x):
+			# ST1: starting out on the street: along it to this entrance.
+			legs.append(Leg.new(LegKind.STREET, GROUND, GROUND, s.x, s.link_id))
+		elif s.x != here_x or s.floor != here_floor:
 			legs.append(Leg.new(LegKind.WALK, s.floor, s.floor, s.x))
+		here_floor = s.floor
+		here_x = s.x
+		# ST1: out of this building's entrance and along the street to another building's.
+		if s.is_door and i + 1 < chain.size() and _stops[chain[i + 1]].is_door \
+				and segment_of(GROUND, _stops[chain[i + 1]].x) != segment_of(GROUND, s.x):
+			var door := _stops[chain[i + 1]]
+			legs.append(Leg.new(LegKind.STREET, GROUND, GROUND, door.x, door.link_id))
+			here_x = door.x
+			i += 1
+			continue
 		here_floor = s.floor
 		here_x = s.x
 		# Ride or climb to the next landing of the same structure.

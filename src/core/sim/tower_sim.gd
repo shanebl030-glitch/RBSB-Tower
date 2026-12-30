@@ -298,7 +298,7 @@ func _start_leg(p: Person) -> void:
 		_finish_trip(p)
 		return
 	match leg.kind:
-		TransportNetwork.LegKind.WALK:
+		TransportNetwork.LegKind.WALK, TransportNetwork.LegKind.STREET:
 			p.state = Person.State.WALKING
 			_active[p.id] = true
 			if p.x == leg.x:
@@ -481,6 +481,12 @@ func _reconsider(p: Person) -> bool:
 	return true
 
 
+## ST1: whether they are walking along the street between two buildings.
+func on_street(p: Person) -> bool:
+	var leg := p.current_leg()
+	return p.state == Person.State.WALKING and leg != null and leg.kind == TransportNetwork.LegKind.STREET
+
+
 ## Where the current trip is heading: the lobby entrances when leaving, else their room.
 func _trip_targets(p: Person) -> Array[Vector2i]:
 	var targets: Array[Vector2i] = []
@@ -548,12 +554,12 @@ func _replan(p: Person) -> void:
 		targets.append(stand_point(p))
 	var here: Array[Vector2i] = [Vector2i(p.floor, p.x)]
 	p.lift_rechosen = false
-	var route := plan_route(here, targets) if network.is_walkable(p.floor, p.x) else null
+	var route := plan_route(here, targets) if network.can_route_from(p.floor, p.x) else null
 	if route == null and lunch != null and lunch.phase == Lunch.Phase.GOING:
 		# L1: the café can't be reached from here any more: back to the desk instead.
 		_lunch_lost(p, lunch, Lunch.Why.CAFE_LOST)
 		targets = [stand_point(p)] as Array[Vector2i]
-		route = plan_route(here, targets) if network.is_walkable(p.floor, p.x) else null
+		route = plan_route(here, targets) if network.can_route_from(p.floor, p.x) else null
 	if route == null:
 		# Stranded (their floor was cut off): they leave the building the way the game allows
 		# and try again later. Counted as unreachable so the player can see the problem.
@@ -811,7 +817,7 @@ func _lunch_set_off(p: Person) -> void:
 ## no longer be reached from the desk, lunch at the desk instead.
 func _lunch_leave_desk(p: Person, l: Lunch) -> void:
 	var route := plan_route([Vector2i(p.floor, p.x)] as Array[Vector2i], [_room_point(l.cafe_id)] as Array[Vector2i]) \
-			if state.get_room(l.cafe_id) != null and network.is_walkable(p.floor, p.x) else null
+			if state.get_room(l.cafe_id) != null and network.can_route_from(p.floor, p.x) else null
 	if route == null:
 		l.why = Lunch.Why.CAFE_LOST
 		_lunch_at_desk(p, l)
@@ -901,7 +907,7 @@ func _lunch_head_back(p: Person, l: Lunch) -> void:
 ## the building, the way stranded workers already do (they come back in as usual).
 func _lunch_back(p: Person, l: Lunch) -> void:
 	var route := plan_route([Vector2i(p.floor, p.x)] as Array[Vector2i], [stand_point(p)] as Array[Vector2i]) \
-			if network.is_walkable(p.floor, p.x) else null
+			if network.can_route_from(p.floor, p.x) else null
 	if route == null:
 		unreachable_rooms[p.room_id] = true
 		book.record_abandoned()
@@ -1182,7 +1188,7 @@ func _founder_set_off(p: Person, room_id: int, route: TransportNetwork.Route) ->
 func _founder_leave(p: Person) -> void:
 	outings.erase(p.id)
 	var route := plan_route([Vector2i(p.floor, p.x)] as Array[Vector2i], network.lobby_points) \
-			if network.is_walkable(p.floor, p.x) else null
+			if network.can_route_from(p.floor, p.x) else null
 	if route == null:
 		_remove_person(p)
 		return
@@ -2029,7 +2035,8 @@ func verify() -> PackedStringArray:
 		if p.state == Person.State.IN_ROOM and state.get_room(p.room_id) != null \
 				and stand_point(p) != Vector2i(p.floor, p.x):
 			out.append("Person %d is counted in their room but stands at (%d, %d)." % [p.id, p.floor, p.x])
-		if p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS] and not network.is_walkable(p.floor, p.x):
+		if p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS] and not network.is_walkable(p.floor, p.x) \
+				and not (on_street(p) and network.is_street_point(p.floor, p.x)):
 			out.append("Person %d stands on an unbuilt cell (%d, %d)." % [p.id, p.floor, p.x])
 		elif p.state in [Person.State.WALKING, Person.State.WAITING, Person.State.ON_STAIRS, Person.State.RIDING] \
 				and state.layout_revision == _layout_seen:

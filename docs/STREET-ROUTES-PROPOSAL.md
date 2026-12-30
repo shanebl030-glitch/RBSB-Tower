@@ -1,4 +1,4 @@
-# Street routes between separate buildings (proposal, for review)
+# Street routes between separate buildings (approved 8211901247; ST1 implemented, for review)
 
 Owner playtest report (James, PR #3 comment 8211059033): Shano built two separate buildings on one
 site. The Manager's Office is on floor 1 of the right-hand building; the left one has its own
@@ -68,5 +68,55 @@ layout is rebuilt fresh.
 2. Order: proposed after the beta 5 QA gate and before Follow Person and B4 (it blocks an approved
    founder requirement).
 3. Basement lobbies: only ground-floor lobbies open onto the street. OK?
+
+## 5. Decisions (James 8211901247, Shano via James)
+Approved as proposed: ordinary walking (no charge, all hours), ground-floor lobbies only (every
+lobby stands on the ground floor), after the beta 5 gate and before Follow Person; synthetic
+fixture only; format 17 with migration and backups; one-building equivalence tested.
+
+## 6. ST1 as built (simulation, no drawing)
+- **Street doors.** When ground-floor lobby entrances stand on two or more separate stretches of
+  ground floor, each entrance becomes a door stop, added after every stair and lift landing (so a
+  landing's index, and with it every tie-break, is unchanged). Doors in different buildings are
+  joined by street edges costing ordinary walking time for the distance. With one building (or
+  buildings joined along the ground floor) there are no doors: the network is exactly as before.
+- **Legs.** A new leg kind `STREET` (3): along the ground floor from one building's entrance to
+  another's at `x`, naming that lobby. The route search also starts from the street itself, so
+  someone on the pavement re-plans from where they stand.
+- **Rules kept.** Out on a STREET leg someone may stand over open ground, and only then; everywhere
+  else the old "on a built floor" rule holds, in the running game and on loading. Lifts, zoning
+  and stairs are used exactly as before on the indoor parts.
+- **Changes while walking.** Any tower change re-plans everyone on the move (as before); from the
+  pavement that means along the street to the best remaining entrance, or off site as stranded
+  people already go when none is left. Demolishing the entrance behind them changes nothing for
+  them.
+
+### Recorded deviations from §2-§3 (reversible)
+1. **No door allowance.** The proposal mentioned "a short exit and entry at each door". Street
+   walks cost exactly their walking time, so the planned time matches the time taken (the lunch
+   trip limit compares planned time). No route needed a tie-break allowance.
+2. **Format 17 follows the layout, not who is on the street.** The proposal said "format 17 only
+   when a saved route contains a street leg". In a two-building tower that changes every day, and
+   each step up keeps a new pre-17 copy, so copies would pile up. Format 17 is written while the
+   tower has a street; a one-building tower keeps its older format (beta 5 can still open it).
+   A beta 5 build could not route a two-building tower across the street anyway.
+3. **Buildings joined only above the ground floor** (an arch, say) also get a street link between
+   their ground entrances, and people use it when it is shorter. §2's "indoor routes are never
+   longer than the street" holds only for buildings joined along the ground floor.
+
+### Tests (tests/unit/test_st1_street_routes.gd, synthetic two-building fixture)
+Routes from entrance to entrance with exactly one street walk and indoor walks on built floor; one
+building has no doors and its network is unchanged; a building with cafés instead of lobbies on its
+ground floor stays unreachable (no walking in through a wall); the founder inspects the other
+building and returns to his office (one founder, consistency checked every minute); office staff
+in the building without a café all lunch across the street within the 15-minute limit; demolishing
+the entrance ahead re-plans from the open pavement to another entrance and they arrive; demolishing
+the entrance behind strands nobody; a save made with someone on the open pavement plays on
+identically for an hour (format 17); one building saves in the older format; a format 16 file with
+a street leg is refused while a format 16 two-building tower loads and then uses the street;
+tampered street legs are refused; the first format 17 save keeps a byte-identical pre-17 copy.
+Each was checked to fail with the feature part it covers removed. One-building equivalence: the
+b3-rush towers (1, 2 and 4 shafts) simulate identically (only the wall-clock tick time differs) and
+the l1-lunch QA result files are byte-identical.
 
 Created By Shane BlackbuRn

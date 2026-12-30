@@ -7,6 +7,15 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### ST1: street routes between separate buildings (approved 8211901247; simulation, for review)
+- People (Shano included) now walk between separate buildings: down to a ground-floor lobby, out
+  of its entrance, along the street and in through the other building's entrance. No teleporting:
+  a building with no ground-floor entrance is still unreachable. One-building towers are unchanged.
+- Someone on the street when an entrance is demolished re-plans from where they stand.
+- Save format 17 while a tower has a street (separate buildings with entrances); a verified
+  pre-17 copy is kept. Older builds refuse format 17; one-building towers keep the older format.
+- The street walk is not yet drawn specially (ST2): walkers move along the ground line.
+
 ### Founder desk target measured over three days (owner decision 8211901247)
 - The founder's 30–45% desk target is now judged over at least three days, with every day at
   least 25%, as M1-T always described it. Measured: 28.1%, 33.3%, 33.3% (31.5% overall). His
