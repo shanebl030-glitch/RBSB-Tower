@@ -9,8 +9,9 @@
 ## - a busy landing (a queue at or above the alert level on his floor) keeps a circuit's routine
 ##   stops on his own floor;
 ## - no field work starts from 16:15 (the final stint);
-## - the targets: desk 30-45%, field 25-40%, at least 12 rooms and at least 3 of 5 floors a day in
-##   the modest tower; breaks, one founder and consistency unchanged.
+## - the targets: desk 30-45% over the days measured (time-weighted, at least three days) with
+##   every day at 25-45% (owner decision 8211901247), field 25-40%, at least 12 rooms and at least
+##   3 of 5 floors a day in the modest tower; breaks, one founder and consistency unchanged.
 ## Counting is honest: a room counts only once he is inside it on that outing.
 ## Synthetic towers only. Created By Shane BlackbuRn
 extends TestCase
@@ -27,6 +28,31 @@ func _modest() -> TowerSim:
 	var sim := TowerSim.new(state)
 	sim.stage_full_occupancy()
 	return sim
+
+
+## M1-T desk target (owner decision 8211901247, option 1): 30-45% of his time on site, measured
+## over at least three days (time-weighted), and every day at least 25% and at most 45%. Returns
+## the problems, empty when met. `desk` and `present` are minutes per day.
+static func desk_share_problems(desk: Array, present: Array) -> Array[String]:
+	var out: Array[String] = []
+	if desk.size() < 3 or desk.size() != present.size():
+		out.append("at least three days are needed (%d)" % desk.size())
+		return out
+	var total_desk := 0
+	var total_present := 0
+	for i in desk.size():
+		total_desk += int(desk[i])
+		total_present += int(present[i])
+		if int(present[i]) <= 0:
+			out.append("day %d: nobody on site to measure" % (i + 1))
+			continue
+		var share := float(desk[i]) / float(present[i])
+		if share < 0.25 or share > 0.45:
+			out.append("day %d: desk %.1f%%, outside 25-45%%" % [i + 1, 100.0 * share])
+	var all_share := float(total_desk) / maxf(total_present, 1)
+	if all_share < 0.30 or all_share > 0.45:
+		out.append("over %d days: desk %.1f%%, outside 30-45%%" % [desk.size(), 100.0 * all_share])
+	return out
 
 
 ## Every decision: [tick, task, room, reason, detail, dwell, his floor when deciding].
@@ -135,6 +161,8 @@ func test_office_blocks_morning_midday_checks_and_final_stint() -> void:
 func test_the_day_is_mostly_field_work_with_coverage_and_the_old_limits() -> void:
 	var sim := _modest()
 	var log := _record(sim)
+	var desk_days: Array = []
+	var present_days: Array = []
 	for d in [1, 2, 3]:
 		var present := [0]
 		var desk := [0]
@@ -163,12 +191,22 @@ func test_the_day_is_mostly_field_work_with_coverage_and_the_old_limits() -> voi
 		var day_log := log.slice(from)
 		var breaks := day_log.filter(func(e: Array) -> bool: return e[1] == Outing.Task.BREAK)
 		check(present[0] > 7 * 60, "day %d: a working day in the building (%d min)" % [d, present[0]])
-		check(desk[0] / p >= 0.30 and desk[0] / p <= 0.45, "day %d: desk 30-45%% (%.1f%%)" % [d, 100.0 * desk[0] / p])
+		desk_days.append(desk[0])
+		present_days.append(present[0])
+		print("    m1t day %d: desk %.1f%%, field %.1f%%, breaks %d min, %d rooms, %d floors" % [d, 100.0 * desk[0] / p, 100.0 * field[0] / p, cafe[0], reached.size(), floors.size()])
 		check(field[0] / p >= 0.25 and field[0] / p <= 0.40, "day %d: field 25-40%% (%.1f%%)" % [d, 100.0 * field[0] / p])
 		check(reached.size() >= 12, "day %d: at least 12 rooms reached (%d)" % [d, reached.size()])
 		check(floors.size() >= 3, "day %d: at least 3 of 5 floors (%s)" % [d, floors.keys()])
 		check(breaks.size() >= 1 and breaks.size() <= FounderDay.MAX_BREAKS, "day %d: one or two breaks (%d)" % [d, breaks.size()])
 		check(cafe[0] <= 45, "day %d: at most 45 minutes of breaks (%d)" % [d, cafe[0]])
+	var desk_sum := 0
+	var present_sum := 0
+	for i in desk_days.size():
+		desk_sum += int(desk_days[i])
+		present_sum += int(present_days[i])
+	print("    m1t over 3 days: desk %.1f%%" % (100.0 * desk_sum / maxf(present_sum, 1)))
+	var problems := desk_share_problems(desk_days, present_days)
+	check(problems.is_empty(), "desk 30-45%% over three days, every day 25-45%%: %s" % [problems])
 
 
 ## Mid-circuit in the modest tower, a queue at the alert level is put at his own landing (and then
@@ -328,3 +366,25 @@ func test_an_expired_cooldown_never_stops_a_save_from_loading() -> void:
 	if r.ok:
 		check(not r.sim.founder_day.cooldowns.has(Vector3i(FounderDay.Cool.FAILED, 999, -1)), "the expired cooldown was not written")
 		check(r.sim.founder_day.cooldowns.has(Vector3i(FounderDay.Cool.QUEUE, 1, 2)), "a running one was")
+
+
+## Owner decision (Shano via James, 8211901247, M1-T option 1): the desk target of 30-45% is judged
+## on the time-weighted share over the days measured (at least three), as the M1-T text measures
+## it; every day must still be at least 25% at the desk (and at most 45%). These cases show the
+## judgement still fails real violations, using fixed minute counts.
+func test_the_desk_share_rule_still_fails_real_violations() -> void:
+	# Measured after the L1 lunch spread: 28.1%, 33.3%, 33.3% (31.5% over three days): passes.
+	check(desk_share_problems([135, 162, 159], [481, 487, 478]).is_empty(), "the measured days pass")
+	# Over three days below 30% fails, even with every day above 25%.
+	check(not desk_share_problems([130, 140, 135], [481, 487, 478]).is_empty(), "28.0% over three days fails")
+	# Over three days above 45% fails.
+	check(not desk_share_problems([220, 225, 215], [481, 487, 478]).is_empty(), "45.6% over three days fails")
+	# One day under 25% fails although the three-day share is in range.
+	var low := desk_share_problems([115, 190, 185], [481, 487, 478])
+	check(low.size() == 1 and String(low[0]).contains("day 1"), "a day at 23.9%% fails: %s" % [low])
+	# One day over 45% fails although the three-day share is in range.
+	check(not desk_share_problems([230, 120, 130], [481, 487, 478]).is_empty(), "a day at 47.8% fails")
+	# Fewer than three days cannot be judged.
+	check(not desk_share_problems([160, 160], [480, 480]).is_empty(), "two days are not enough")
+	# A day with nobody on site is not divided by zero: it is a failure, not a pass.
+	check(not desk_share_problems([150, 0, 150], [480, 0, 480]).is_empty(), "an empty day fails")

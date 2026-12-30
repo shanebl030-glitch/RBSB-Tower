@@ -88,7 +88,8 @@ desk, and there is to be no aimless movement.
    never counts.
 
 **Targets, to be measured before and after on both towers over 3+ days:**
-- desk 30–45% of his time on site;
+- desk 30–45% of his time on site (owner decision 8211901247: judged time-weighted over at least
+  three days, with every day at least 25% and at most 45%; see §2.2);
 - field (round and investigate) 25–40%, where reachable work exists;
 - in the modest tower, at least 3 of 5 floors and at least 12 distinct rooms a day;
 - in the stress tower, travel below 45% and on-site time ending by about 18:00;
@@ -232,3 +233,15 @@ B, with the original "RBSB-TOWER" plaque (8178713835).
 **Also for Shano:** a private beta1 that shows his MakeHuman likeness means the `.deb` contains
 the private atlases. That `.deb` is delivered only privately (never on GitHub or CI), like the
 earlier private archives. A Classic-only `.deb` is what CI builds and tests.
+
+### 2.2 Desk-share measurement (owner decision, Shano via James 8211901247)
+After the L1 lunch spread (lunches from 11:30) the café fills earlier, so on day 1 of the modest
+tower he investigates the crowded café at 11:46 instead of 13:08 and his day reshuffles: desk
+28.1% that day, 33.3% and 33.3% on days 2 and 3, **31.5% over the three days**. His rules are
+unchanged. Decision (option 1, no behaviour retune): the 30–45% desk target is judged
+time-weighted over at least three days on site, as this section always described it, and every
+day must still be 25–45% at the desk; the per-day field, rooms, floors and breaks checks are
+unchanged. `test_m1t_circuits.desk_share_problems` is the rule, with its own cases showing real
+violations still fail (a three-day share of 28.0% or 45.6%, one day at 23.9% or 47.8%, fewer than
+three days, an empty day).
+

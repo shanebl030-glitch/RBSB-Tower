@@ -7,6 +7,11 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Founder desk target measured over three days (owner decision 8211901247)
+- The founder's 30–45% desk target is now judged over at least three days, with every day at
+  least 25%, as M1-T always described it. Measured: 28.1%, 33.3%, 33.3% (31.5% overall). His
+  behaviour is unchanged; the earlier lunch rush moved one café check on day 1.
+
 ### B3.4: the lift wait estimate sees full cars (approved 8209922145)
 - The shaft inspector's estimated wait, and the lunch café choice, now allow for cars that arrive
   full because people on the floors they reach first got on, and for queues whose front has
