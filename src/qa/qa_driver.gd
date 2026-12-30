@@ -241,6 +241,10 @@ func _run() -> void:
 			await _follow_person(false)
 		"follow-person-movie":
 			await _follow_person(true)
+		"interior-stairs":
+			await _interior_stairs(false)
+		"interior-stairs-movie":
+			await _interior_stairs(true)
 		"l1-lunch":
 			await _l1_lunch(false)
 		"l1-lunch-movie":
@@ -4893,3 +4897,99 @@ func _follow_person(movie: bool) -> void:
 func _chip() -> String:
 	var chip := game.find_child("FollowChip", true, false) as Control
 	return (game.find_child("FollowChipLabel", true, false) as Label).text if chip != null and chip.visible else ""
+
+
+## IS3 (docs/INTERIOR-STAIRS-PROPOSAL.md §5): lobbies 0-41, offices at bays 4-35 on floors 1-3, a
+## lift G-1 at bays 30-32 (floors 2 and 3 are reached only by the interior flights). Stills (Classic people): the stair preview through two offices with the
+## retrofit fee and what each keeps; a refusal beside the shaft naming what each office would keep;
+## the flight built and in use at 10:00, offices re-laid around it; the same at 02:00 (dark rooms,
+## flight never dimmed). JSON: tips, prices, save format, consistency. Movie: 08:00 onwards at 3x
+## with how many people were filmed on the interior flights.
+func _interior_stairs_tower() -> TowerState:
+	var rules := GameRules.load_default()
+	rules.starting_balance = 5_000_000
+	var state := TowerState.new(rules)
+	state.restore_counters(rules.starting_balance, 0, 0, 1)
+	for b in range(0, 42, 6):
+		_expect(state.build("lobby", b, 0).is_ok(), "lobby %d" % b)
+	for f in [1, 2, 3]:
+		for b in range(4, 36, 8):
+			_expect(state.build("office", b, f).is_ok(), "office %d/%d" % [b, f])
+	_expect(state.build("lift", 30, 0, 2).is_ok(), "lift G-1: floors 2 and 3 are reached by the interior flights")
+	return state
+
+
+func _interior_stairs(movie: bool) -> void:
+	await _start_new_game()
+	game._begin_play(_interior_stairs_tower())
+	game.set_speed(SimClock.Speed.PAUSED)
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	game._apply_settings()
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	_frame_world(20.0, 2.0, 1.1)
+	await _frames(5)
+	var out := {}
+	if not movie:
+		game.set_tool("stairs")
+		_move(game.camera.world_to_screen(Vector2(13.0 * WorldGrid.BAY_W, -1.5 * WorldGrid.FLOOR_H)))
+		await _frames(3)
+		out["preview_valid"] = game.view.preview.target_valid()
+		out["preview_tip"] = game.hud.cursor_tip_text()
+		_expect(out["preview_valid"], "the preview through two offices is green")
+		await _shot("interior-stairs-1-preview")
+		_move(game.camera.world_to_screen(Vector2(34.0 * WorldGrid.BAY_W, -1.5 * WorldGrid.FLOOR_H)))
+		await _frames(3)
+		out["refused_valid"] = game.view.preview.target_valid()
+		out["refused_tip"] = game.hud.cursor_tip_text()
+		_expect(not out["refused_valid"], "beside the shaft it is refused")
+		await _shot("interior-stairs-2-refused")
+		game.set_tool(Hud.TOOL_SELECT)
+	var balance := game.state.balance
+	var a := game.build_at("stairs", 12, 1)
+	var b := game.build_at("stairs", 22, 2)
+	_expect(a.is_ok() and b.is_ok(), "both interior flights built: %s / %s" % [a.message, b.message])
+	out["charged"] = balance - game.state.balance
+	out["format"] = SaveCodec.version_for(game.state, game.sim)
+	game.hud.toasts.clear()
+	game.view.preview.hide_preview()
+	game.hud.hide_cursor_tip()
+	await _frames(150) # let the build effect (scaffold) finish before any still
+	game.sim.stage_full_occupancy()
+	var ids := [game.state.stairs_at(12, 1).id, game.state.stairs_at(22, 2).id]
+	var climbers := {}
+	var g := game
+	var count := func(_t: int) -> void:
+		for p: Person in g.sim.people.values():
+			if p.state == Person.State.ON_STAIRS and p.current_leg() != null and p.current_leg().link_id in ids:
+				climbers[p.id] = true
+	game.sim.ticked.connect(count)
+	if movie:
+		game.run_ticks(game.sim.day_start(1) + 8 * 3600 - game.sim.now())
+		await _frames(30)
+		var f0 := Engine.get_frames_drawn()
+		game.set_speed(SimClock.Speed.FAST)
+		for i in 60 * 30:
+			await get_tree().process_frame
+		game.set_speed(SimClock.Speed.PAUSED)
+		out["start_frame"] = f0
+		out["end_frame"] = Engine.get_frames_drawn()
+		out["speed"] = "3x"
+	else:
+		game.run_ticks(game.sim.day_start(1) + 10 * 3600 - game.sim.now())
+		game.view.refresh_lighting()
+		await _shot("interior-stairs-3-built-1000")
+		game.run_ticks(game.sim.day_start(2) + 2 * 3600 - game.sim.now())
+		game.view.refresh_lighting()
+		await _shot("interior-stairs-4-night-0200")
+		var office := game.state.base_at(14, 1)
+		var lay := game.view.visual(office.id).room_layout
+		out["office_relaid"] = lay != null and not lay.compact
+	game.sim.ticked.disconnect(count)
+	out["people_on_interior_flights"] = climbers.size()
+	out["people_style"] = "classic"
+	out["verify"] = Array(game.sim.verify())
+	out["integrity"] = Array(game.state.verify_integrity())
+	_expect(climbers.size() > 0, "people used the interior flights")
+	_expect(out["verify"].is_empty() and out["integrity"].is_empty(), "consistent")
+	_write_json("interior-stairs%s%s.json" % ["-movie" if movie else "", _suffix()], out)
