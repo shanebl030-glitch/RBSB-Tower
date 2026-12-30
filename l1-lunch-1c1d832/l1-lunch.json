@@ -1,0 +1,244 @@
+{
+	"day1": {
+		"cafe_income": 15120,
+		"lunch_guests": 144,
+		"lunch_income": 4320,
+		"visitors": 360
+	},
+	"histogram": [
+		[
+			"11:50",
+			1,
+			0,
+			0,
+			0
+		],
+		[
+			"11:55",
+			4,
+			1,
+			0,
+			0
+		],
+		[
+			"12:00",
+			6,
+			3,
+			0,
+			0
+		],
+		[
+			"12:05",
+			8,
+			5,
+			0,
+			0
+		],
+		[
+			"12:10",
+			11,
+			10,
+			0,
+			0
+		],
+		[
+			"12:15",
+			11,
+			9,
+			0,
+			0
+		],
+		[
+			"12:20",
+			14,
+			14,
+			0,
+			0
+		],
+		[
+			"12:25",
+			13,
+			15,
+			0,
+			0
+		],
+		[
+			"12:30",
+			10,
+			12,
+			0,
+			0
+		],
+		[
+			"12:35",
+			10,
+			9,
+			1,
+			0
+		],
+		[
+			"12:40",
+			13,
+			8,
+			2,
+			0
+		],
+		[
+			"12:45",
+			12,
+			14,
+			2,
+			0
+		],
+		[
+			"12:50",
+			12,
+			12,
+			5,
+			0
+		],
+		[
+			"12:55",
+			7,
+			13,
+			7,
+			0
+		],
+		[
+			"13:00",
+			5,
+			7,
+			10,
+			0
+		],
+		[
+			"13:05",
+			4,
+			5,
+			8,
+			0
+		],
+		[
+			"13:10",
+			3,
+			4,
+			8,
+			0
+		],
+		[
+			"13:15",
+			0,
+			2,
+			13,
+			0
+		],
+		[
+			"13:20",
+			0,
+			1,
+			12,
+			0
+		],
+		[
+			"13:25",
+			0,
+			0,
+			15,
+			0
+		],
+		[
+			"13:30",
+			0,
+			0,
+			8,
+			0
+		],
+		[
+			"13:35",
+			0,
+			0,
+			8,
+			0
+		],
+		[
+			"13:40",
+			0,
+			0,
+			10,
+			0
+		],
+		[
+			"13:45",
+			0,
+			0,
+			11,
+			0
+		],
+		[
+			"13:50",
+			0,
+			0,
+			6,
+			0
+		],
+		[
+			"13:55",
+			0,
+			0,
+			5,
+			0
+		],
+		[
+			"14:00",
+			0,
+			0,
+			6,
+			0
+		],
+		[
+			"14:05",
+			0,
+			0,
+			4,
+			0
+		],
+		[
+			"14:10",
+			0,
+			0,
+			3,
+			0
+		]
+	],
+	"histogram_columns": [
+		"bin start",
+		"set off",
+		"at the café",
+		"back at the desk",
+		"desk lunches started"
+	],
+	"people": 156,
+	"shots": [
+		{
+			"file": "l1-lunch-1-cafe-1235",
+			"inspector": "Inside now: 14 · Open (interim)\nVisitors now: 2 · Today: 12\nLunch: 12 of 16 · Today: 12",
+			"tick": 45300
+		},
+		{
+			"file": "l1-lunch-2-worker-at-lunch",
+			"inspector": "Office worker\nWorks in: Office Suite, Floor 2\nAt lunch: Café, Floor 2 · until about 12:48\nNow: At lunch\nName: up to 24 letters, digits, spaces and ' . & -",
+			"tick": 45300
+		},
+		{
+			"file": "l1-lunch-3-office-1235",
+			"inspector": "Inside now: 1\nLet: rent is paid at midnight.\nStaff at work: 1 of 6 · 5 at lunch",
+			"tick": 45300
+		},
+		{
+			"file": "l1-lunch-4-after-lunch-1500",
+			"inspector": "Inside now: 1 · Open (interim)\nVisitors now: 1 · Today: 24\nLunch: 0 of 16 · Today: 20",
+			"tick": 54000
+		}
+	],
+	"verify": []
+}
