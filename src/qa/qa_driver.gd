@@ -237,6 +237,10 @@ func _run() -> void:
 			await _street_routes(true)
 		"street-unreachable":
 			await _street_unreachable()
+		"follow-person":
+			await _follow_person(false)
+		"follow-person-movie":
+			await _follow_person(true)
 		"l1-lunch":
 			await _l1_lunch(false)
 		"l1-lunch-movie":
@@ -4775,3 +4779,117 @@ func _rl1(movie: bool) -> void:
 		"built_by_mouse": tower["built"], "planned": tower["planned"], "shots": shots,
 		"note": "Provisional artwork. Presentation only: activity is a pure function of person, place and time (no save or simulation change). Café lighting follows the interim visitor window until P3.4.",
 		"verify": Array(game.sim.verify())})
+
+
+## Follow Person (approved 8211901247): following Shano. Stills in the people tower (riding a
+## lift, the chip and the panel's Stop following) and the two-building street tower (on the
+## pavement; after his day, "has left the building"). The movie follows him through the street
+## tower's lunch time at 3x. Classic people.
+func _follow_person(movie: bool) -> void:
+	var shots: Array = []
+	if movie:
+		await _start_new_game()
+		game._begin_play(_street_tower())
+		game.set_speed(SimClock.Speed.PAUSED)
+		game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+		game._apply_settings()
+		game.sim.stage_full_occupancy()
+		game.close_all_modals()
+		game.hud.toasts.clear()
+		game.run_ticks(game.sim.day_start(1) + 11 * 3600 - game.sim.now())
+		var f := game.sim.founder()
+		_expect(f != null, "Shano is in at 11:00")
+		if f == null:
+			return
+		_frame_world(10.0, 1.0, 1.4)
+		game.select_person(f.id)
+		_expect(game.start_following(f.id) == "", "following Shano")
+		await _frames(60)
+		var f0 := Engine.get_frames_drawn()
+		var t0 := game.state.clock.seconds
+		var g := game
+		var seen := {}
+		var count := func(_t: int) -> void:
+			var p := g.sim.founder()
+			if p != null:
+				seen["street" if g.sim.on_street(p) and not g.sim.network.is_walkable(p.floor, p.x) else Person.State.keys()[p.state]] = true
+		game.sim.ticked.connect(count)
+		var far := 0
+		var drawn := 0
+		game.set_speed(SimClock.Speed.FAST)
+		for i in 75 * 30:
+			await get_tree().process_frame
+			var feet: Variant = game.view.sim_layer.people_layout().get(f.id, null)
+			if feet != null and game.sim.founder() != null:
+				drawn += 1
+				var aim: Vector2 = (feet as Vector2) + Vector2(0, -game.view.sim_layer.look(game.sim.founder()).height * 0.5)
+				if game.camera.view_world_rect().get_center().distance_to(aim) > 40.0:
+					far += 1
+		game.set_speed(SimClock.Speed.PAUSED)
+		game.sim.ticked.disconnect(count)
+		_write_json("follow-person-movie%s.json" % _suffix(), {"start_frame": f0, "end_frame": Engine.get_frames_drawn(),
+			"start_tick": t0, "end_tick": game.state.clock.seconds, "speed": "3x", "people_style": "classic",
+			"founder_seen": seen.keys(), "frames_founder_drawn": drawn, "frames_view_more_than_40px_off": far,
+			"still_following": game.follow.is_following(), "verify": Array(game.sim.verify())})
+		_expect(game.follow.is_following(), "still following at the end")
+		return
+	# 1) People tower: Shano riding a lift, followed.
+	await _people_setup()
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	game._apply_settings()
+	var riding := _tick_until(func() -> bool:
+		var p := game.sim.founder()
+		return p != null and p.state == Person.State.RIDING, 2 * SimClock.SECONDS_PER_DAY)
+	_expect(riding, "Shano rides a lift within two days")
+	if riding:
+		var f := game.sim.founder()
+		_frame_world(20.0, 2.0, 1.3)
+		game.select_person(f.id)
+		_expect(game.start_following(f.id) == "", "following Shano")
+		await _frames(90) # paused: the view glides to him and stays
+		var feet: Variant = game.view.sim_layer.people_layout().get(f.id, null)
+		var off := game.camera.view_world_rect().get_center().distance_to((feet as Vector2) + Vector2(0, -game.view.sim_layer.look(f).height * 0.5)) if feet != null else -1.0
+		_expect(off >= 0.0 and off < 1.0, "the view is on him in the lift (%.1f px)" % off)
+		if out_dir != "":
+			await _shot("follow-person-1-lift")
+		shots.append({"file": "follow-person-1-lift", "tick": game.sim.now(), "chip": _chip(), "off_px": off,
+			"panel_button": (game.find_child("PersonFollowButton", true, false) as Button).text})
+	# 2) Street tower: on the pavement between the buildings, then gone home (a fresh tower in
+	# the same game session).
+	game._begin_play(_street_tower())
+	game.set_speed(SimClock.Speed.PAUSED)
+	game.settings.people_style = SettingsStore.PEOPLE_CLASSIC
+	game._apply_settings()
+	game.sim.stage_full_occupancy()
+	game.close_all_modals()
+	game.hud.toasts.clear()
+	var out := _tick_until(func() -> bool:
+		var p := game.sim.founder()
+		return p != null and game.sim.on_street(p) and p.x >= MID_GAP.x and p.x <= MID_GAP.y, 2 * SimClock.SECONDS_PER_DAY)
+	_expect(out, "Shano crosses between the buildings")
+	if out:
+		var f := game.sim.founder()
+		var fid := f.id
+		game.camera.set_zoom_level(1.6)
+		game.camera.zoom = Vector2(1.6, 1.6)
+		game.select_person(fid)
+		_expect(game.start_following(fid) == "", "following Shano")
+		await _frames(90)
+		if out_dir != "":
+			await _shot("follow-person-2-pavement")
+		shots.append({"file": "follow-person-2-pavement", "tick": game.sim.now(), "chip": _chip()})
+		var home := _tick_until(func() -> bool: return game.sim.founder() == null, SimClock.SECONDS_PER_DAY)
+		_expect(home, "Shano goes home")
+		await _frames(30)
+		if out_dir != "":
+			await _shot("follow-person-3-left-building")
+		shots.append({"file": "follow-person-3-left-building", "tick": game.sim.now(), "chip": _chip(),
+			"still_following": game.follow.person_id == fid})
+		_expect(_chip().contains("has left the building"), "the chip says he has left: %s" % _chip())
+	_write_json("follow-person%s.json" % _suffix(), {"shots": shots, "verify": Array(game.sim.verify())})
+	_expect(game.sim.verify().is_empty(), "Simulation consistent: %s" % [game.sim.verify()])
+
+
+func _chip() -> String:
+	var chip := game.find_child("FollowChip", true, false) as Control
+	return (game.find_child("FollowChipLabel", true, false) as Label).text if chip != null and chip.visible else ""
