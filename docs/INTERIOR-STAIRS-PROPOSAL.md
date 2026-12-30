@@ -1,4 +1,4 @@
-# Interior stairs (assessment and proposal, for review)
+# Interior stairs (approved 8211901247; IS1–IS3 built, for review)
 
 Owner feedback (James, PR #3 comment 8211102451): the stairs serving the Manager's Office can only
 go at the left or right end of a floor. Shano wants stairs placeable anywhere sensible inside the
@@ -53,5 +53,74 @@ stairs, another shaft or a lobby's last entrance run. Stairs were deliberately k
 2. The retrofit fee per room passed through: Shano to set (suggest $2,000, half the stair move).
 3. Manager's Office: allowed to have a flight through it (it would lose its seat if the flight
    covers the desk; then refused)?
+
+## 5. Approval and IS1 contract
+
+Approved by Shano (8211901247): **$2,000 retrofit fee per affected room** on top of the base stair
+price; valid interior and edge positions, structural and access checks, a preview of lost spots,
+refusal when a room loses usable capacity or access, no blocked lobby entrance and no overlapping
+flight or shaft, money, history, undo, redo, demolition and move consistency, save migration with
+older-build refusal. **No silent room loss.**
+
+How IS1 meets it (reversible choices are marked *choice*):
+
+1. **Layer.** Flights move to their own cell layer, beside the base layer (rooms) and the shaft
+   layer. Where no room shares a flight's cells, every query answers as before (a flight is still
+   the "base" occupant of a cell no room holds), so towers without interior stairs behave and save
+   exactly as today.
+2. **What a flight may pass through.** Lobby (outside its entrance run), café, office, flat and
+   the Manager's Office (data flag `stairs_may_pass`). **Never** another flight, a lift shaft (both
+   ways), or bays with nothing beneath (support unchanged). *Choice:* a room cannot be **built** over
+   a standing flight (unchanged, "Space is occupied by Stairs"); only a flight is retrofitted
+   through rooms, so the fee always applies to an existing room. Undo and redo restore either order.
+3. **No silent room loss: a room must keep every place.** Each room a flight passes through must
+   still fit all its places (office desks, home places, café seats) in its uncovered stretches at
+   the normal furniture scale (at least 70 %, the U4 rule; the compact layout does not count as
+   keeping them). Otherwise the placement is **refused**, naming the room and what it would keep
+   ("Office, floor 2 (bays 10–17): room for 4 of its 6 desks"). The Manager's Office must keep its
+   desk. Nobody is evicted and no record changes, because nothing is ever lost. *Choice:* this is
+   stricter than lifts (U4 lets rooms go compact) because a flight is a retrofit the owner pays for
+   per room and asked to be refused rather than lose places.
+4. **Access.** Every room passed through keeps an uncovered stretch with its arrival point (the U4
+   rule, now counting flights as cover), and a lobby keeps its 2-bay entrance run. Reachability is
+   compared with before, as the U4d move does: no room reachable before may become unreachable.
+5. **Money.** Base stair price + $2,000 for each distinct room on either storey the flight passes
+   through (`stair_retrofit_fee` in `data/game_rules.json`). Undo refunds exactly what was charged;
+   redo charges it again. Demolition refunds half the base price as for any flight (the retrofit
+   fee is a service, not refunded, like the $4,000 move fee). Moving a flight (U4d) uses the same
+   rules: $4,000 + $2,000 for each room it passes through at its new place.
+6. **Routing and people.** Unchanged in kind: landings on both storeys, floors stay one walkable run,
+   rooms keep their records and spots; spots are only re-drawn around the flight (as for shafts).
+7. **Saves: format 18**, written only while a flight shares a cell with a room. Older builds refuse
+   it (newer format), a verified pre-18 copy is kept the first time, and loads re-check every rule
+   (tamper tests). All other towers keep their current format, byte for byte.
+
+## 6. As built (IS1–IS3, for review)
+
+All seven points above are implemented as written. Decisions made while building, all reversible:
+
+- **No room over a flight.** Building a new room over a standing flight stays refused ("Space is
+  occupied by Stairs"). Undo, redo and loading restore both orders and re-check rule 3.
+- **Undoing a demolition is re-checked.** Bringing a room back (undo) around flights built in its
+  space since is refused, naming what it would keep, if a flight would cost it places ("Cannot
+  undo: The stairs would cost a room its places: ..."). Nothing changes; demolish that flight first.
+- **Money.** A flight through rooms costs base + $2,000 for each room it passes through (the tip
+  and the toast list each). Demolition refunds half the base price only. A move costs
+  $4,000 + $2,000 for each room passed at the new place; the button reads "from $4,000".
+- **Refusals beside a lift.** A placement that would leave a room squeezed against a shaft is
+  refused by rule 3 (example: two offices keeping only 2 of 6 desks next to a lift).
+- **Drawing.** Flights and shafts are drawn in front of rooms. Rooms re-lay their furniture in the
+  uncovered stretches; a lobby draws its fittings around a flight; at night rooms are dimmed except
+  where a flight stands (the flight is lit like any stair).
+- **Preview.** Green: "Passes through (+$2,000 retrofit each):" then one line per room with what it
+  keeps ("Office Suite, floor 1: keeps all 6 desks"). Red: the reason with what each would keep,
+  and "Would lose places:" with those rooms outlined.
+- **Saves.** Format 18 only while a flight shares cells with a room; otherwise the earlier format,
+  byte for byte. Format 17 files that claim a crossing are refused on load.
+
+Tests: `test_is1_interior_stairs` (15), `test_is1b_stairs_moves_saves` (10),
+`test_is2_interior_stairs_ui` (6), and ten older tests updated to the approved rule (stairs may now
+stand inside a lobby or office; the format pins move to 18). QA: `--qa=interior-stairs` (stills)
+and `--qa=interior-stairs-movie` (clip).
 
 Created By Shane BlackbuRn

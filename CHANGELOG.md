@@ -7,6 +7,22 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### IS1–IS3: interior stairs through rooms (approved 8211901247; for review)
+- A stair flight may now pass through a lobby (away from its entrance), café, office, flat or the
+  Manager's Office, like a lift shaft does, for **$2,000 extra per room it passes through**.
+- No silent room loss: every room passed through must keep all its places (desks, seats, home
+  places, the manager's desk) and its way in. Otherwise the placement is refused, naming each
+  room and what it would keep, and the preview outlines them under "Would lose places".
+- Never through another flight or a lift shaft, never over a lobby's entrance, never unsupported.
+  A new room still cannot be built over a standing flight.
+- The preview lists each room passed through and what it keeps; rooms re-lay their furniture
+  around the flight, and at night they are dimmed except where the flight stands.
+- Undo, redo, demolition (half the base price back) and Move this flight ($4,000 + $2,000 per room
+  passed) follow the same rules. Undoing a demolition is refused if a flight built since would
+  cost the room its places.
+- Save format 18 while a flight passes through a room; a verified pre-18 copy is kept. Older
+  builds refuse format 18; every other tower keeps its earlier format, byte for byte.
+
 ### Follow Person (approved 8211901247; for review)
 - A **Follow** button in a person's panel, and a "Follow the person I choose" tick in Find
   (Find Shano too), keep the view on that person as they walk, climb stairs, ride lifts and cross
