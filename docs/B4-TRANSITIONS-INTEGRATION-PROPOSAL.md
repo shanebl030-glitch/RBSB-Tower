@@ -185,7 +185,7 @@ settle: it went from about the third-last stop cell straight to the standing fra
 - *Before.* Previously the game jumped from about 2,100–2,700 differing pixels straight to standing.
 - *Texture memory.* Unchanged: the atlas keeps its 16 × 8 grid.
 
-## TI1-F: the founder's own takes (built 31 December 2026; awaiting Shano's private review)
+## TI1-F: the founder's own takes (built 31 December 2026; accepted by Shano the same day)
 
 The TI1 proposal said the founder's private set "would be rendered with the same takes, so his identity
 and motion stay consistent". This is that step. It is presentation only: the simulation, saves and travel
@@ -231,7 +231,9 @@ times are unchanged (a test runs his day with and without his takes and compares
 - 1×: standing 4 frames, start 19, fitted step 97, stop 13, settle 6, then standing.
 - Quarter speed: the same order.
 
-**Gate.** A private clip and stills go to Shano only. Nothing ships in a beta until he accepts it. TI2
-follows.
+**Gate.** A private clip and stills went to Shano only. **Shano accepted TI1-F ("Accept TI1-F",
+31 December 2026)** after reviewing them. The acceptance covers his start, stop and settle as shown. It
+does not cover TI2, TI3, room interiors or any public use of his likeness, and it authorises no merge or
+release. His set stays private (G5). TI2 follows: back-facing arrival stills at real zoom, stills only.
 
 Created By Shane BlackbuRn
