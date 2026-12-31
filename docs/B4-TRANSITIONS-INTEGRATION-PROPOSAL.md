@@ -339,3 +339,41 @@ his frozen spec, under its own review), TI3, room interiors or any public use of
 merge or release. The asset stays private. Owner-hardware frame time and memory are still to be measured.
 
 Created By Shane BlackbuRn
+
+## TI2-F proposal: the founder's own pivot (candidate, awaiting Shano's visual approval)
+
+**Owner clarification (James, 31 December 2026).** Shano requires the founder's pivot to be his own motion, not the
+generic pivot rendered on his model. The accepted generic animation and the frozen founder appearance are preserved.
+A rendering of the generic pivot on his figure was stopped and is kept only as a comparison.
+
+**Candidate.**
+- Source: the already-approved CMU 69_20 right turn (B4-T), mirrored left to right so that it turns towards the
+  doors.
+  - It is a different capture from the generic pivot's 69_24, so the weight transfer, stepping rhythm and arm
+    carriage differ.
+  - No download, purchase or new licence obligation (same CMU terms and limits as every take).
+- Made in place by the accepted method: body motion kept, travel removed, both steps re-placed on the spot by leg IK.
+  - It begins in his standing pose (start take) and ends in that pose turned 90°.
+  - Feet are referenced to his own start take, as in the generic v2 fix.
+- Same time budget as the generic pivot: 1.59 s, 16 cells at equal time steps.
+
+**Measured (private asset).**
+- Identity: his rest-pose renders are pixel-identical to the approved appearance (max difference 0).
+- Planted-foot slide: 0.5–1.7 mm over every stance.
+- Start match: first cell vs his standing cell, 1 of 4,991 px (192 px) and 8 of 10,893 px (288 px), edge
+  anti-aliasing only.
+- How distinct it is from the generic turn:
+  - Joint paths (relative to the hips): hands differ by 54–60 mm on average (up to 125 mm), feet up to 120 mm,
+    head 36 mm on average.
+  - Rhythm: the generic pivot overlaps its two steps; his takes two separate steps with a clear weight shift
+    between them. He reaches half the turn earlier (frame 67 vs 72) and settles later (three-quarters at 106 vs
+    95).
+  - Same figure, generic turn vs his own: 24–64 % of the figure's pixels differ in every middle cell. The first
+    and last cells are identical, as the hand-offs require.
+
+**Game.** No code change is needed: his set gains the same optional `pivot` table, and the accepted TI2 drawing
+already chooses each person's pivot from their own set. Queue behaviour, travel times and saves are unchanged.
+Integration (installing it in his private set, tests that he pivots only as a queue head from his own set, and a
+real-game clip) waits for Shano's approval of the motion.
+
+Created By Shane BlackbuRn
