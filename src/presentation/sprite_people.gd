@@ -38,6 +38,33 @@ class Quad:
 
 var frames: int = 0
 var held_frame: int = 0
+## Cells in each tier's atlas (format 2: the loop, then the takes) and cells per row. A format-1
+## set is one row of `frames` cells.
+var cells: int = 0
+var columns: int = 0
+
+## TI1 (approved 31 December 2026, docs/B4-TRANSITIONS-INTEGRATION-PROPOSAL.md): captured start and
+## stop takes, chosen by distance like the loop. Distances are pelvis travel in metres; the start
+## table rises from 0, the stop table falls to 0. `exit_phase` is the loop phase (cycles) where the
+## start hands over to the loop, `entry_phase` where the loop hands over to the stop.
+const MODE_LOOP := 0
+const MODE_START := 1
+const MODE_STOP := 2
+## The loop with its stride lengthened or shortened slightly so it meets a take in step.
+const MODE_ADJUSTED := 3
+## Largest stride change used to meet a take in step (beyond it: today's walk, counted).
+const WARP_CAP := 0.12
+## The stride adjustment before a stop spans at most this many strides.
+const APPROACH_STRIDES := 4
+var start_first: int = -1
+var start_dist: PackedFloat32Array = PackedFloat32Array()
+var start_exit_phase: float = 0.0
+var stop_first: int = -1
+var stop_remain: PackedFloat32Array = PackedFloat32Array()
+var stop_entry_phase: float = 0.0
+var _stand_cell: int = -1
+## Why a set's takes were not used ("" when they were, or the set has none).
+var transitions_reason: String = ""
 var stride_m: float = 0.0
 var char_height_m: float = 0.0
 var textures: Dictionary[int, Texture2D] = {}
@@ -105,6 +132,10 @@ static func _load(dir: String, founder: bool) -> SpritePeople:
 	if sp.frames < 1 or sp.frames > 256 or sp.held_frame < 0 or sp.held_frame >= sp.frames \
 			or sp.stride_m <= 0.0 or sp.char_height_m <= 0.0 or typeof(m.get("tiers")) != TYPE_DICTIONARY:
 		return null
+	sp.cells = int(m.get("cells", sp.frames))
+	sp.columns = int(m.get("columns", sp.cells))
+	if sp.cells < sp.frames or sp.cells > 1024 or sp.columns < 1 or sp.columns > sp.cells:
+		return null
 	var tiers: Dictionary = m["tiers"]
 	for key: Variant in tiers:
 		var t: Variant = tiers[key]
@@ -128,7 +159,7 @@ static func _load(dir: String, founder: bool) -> SpritePeople:
 		var img := Image.new()
 		if bytes.is_empty() or img.load_png_from_buffer(bytes) != OK:
 			return null
-		if img.get_width() != cw * sp.frames or img.get_height() != ch:
+		if img.get_width() != cw * sp.columns or img.get_height() != ch * sp.rows():
 			return null
 		sp.textures[px] = ImageTexture.create_from_image(img)
 		sp._tiers[px] = {"cell": Vector2(cw, ch), "sole_y": float(td.get("sole_y", ch)), "centre_x": float(td.get("centre_x", cw / 2.0)),
@@ -137,7 +168,223 @@ static func _load(dir: String, founder: bool) -> SpritePeople:
 	if sp._sizes.is_empty():
 		return null
 	sp._sizes.sort()
+	if m.has("takes"):
+		sp.transitions_reason = sp._read_takes(m["takes"])
+		if sp.transitions_reason != "":
+			sp._clear_takes()
 	return sp
+
+
+## Rows of cells in each tier's atlas.
+func rows() -> int:
+	return ceili(float(cells) / float(columns))
+
+
+func has_transitions() -> bool:
+	return start_first >= 0 and stop_first >= 0
+
+
+## The standing pose: the start take's captured first frame, or (no takes) the held placeholder.
+func stand_cell() -> int:
+	return _stand_cell if has_transitions() else held_frame
+
+
+## Reads and checks the takes; "" when valid, else the reason (the walk loop stays in use).
+func _read_takes(t: Variant) -> String:
+	if typeof(t) != TYPE_DICTIONARY:
+		return "takes is not a dictionary"
+	var d: Dictionary = t
+	if typeof(d.get("start")) != TYPE_DICTIONARY or typeof(d.get("stop")) != TYPE_DICTIONARY:
+		return "start or stop take missing"
+	var st: Dictionary = d["start"]
+	var sp_: Dictionary = d["stop"]
+	var sd := _distances(st.get("dist_m"))
+	var sr := _distances(sp_.get("remain_m"))
+	if sd.is_empty() or sr.is_empty():
+		return "a distance table is missing, too short or not a list of finite numbers up to 10 m"
+	for i in range(1, sd.size()):
+		if sd[i] < sd[i - 1]:
+			return "start distances step backwards"
+	for i in range(1, sr.size()):
+		if sr[i] > sr[i - 1]:
+			return "stop distances step backwards"
+	if sd[0] != 0.0 or sr[-1] != 0.0 or sd[-1] <= 0.0 or sr[0] <= 0.0:
+		return "start must begin at 0 m and stop must end at 0 m"
+	var a := int(st.get("first", -1))
+	var b := int(sp_.get("first", -1))
+	var stand := int(d.get("stand_cell", a))
+	if a < frames or a + sd.size() > cells or b < frames or b + sr.size() > cells:
+		return "take cells outside the atlas"
+	if stand < 0 or stand >= cells:
+		return "standing cell outside the atlas"
+	var ep: Variant = st.get("exit_phase")
+	var np: Variant = sp_.get("entry_phase")
+	if not (ep is float or ep is int) or not (np is float or np is int) \
+			or float(ep) < 0.0 or float(ep) >= 1.0 or float(np) < 0.0 or float(np) >= 1.0:
+		return "hand-off phases must be in [0, 1)"
+	start_first = a
+	start_dist = sd
+	start_exit_phase = float(ep)
+	stop_first = b
+	stop_remain = sr
+	stop_entry_phase = float(np)
+	_stand_cell = stand
+	return ""
+
+
+static func _distances(v: Variant) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if typeof(v) != TYPE_ARRAY or (v as Array).size() < 2 or (v as Array).size() > 256:
+		return out
+	for e: Variant in v:
+		if not (e is float or e is int) or not is_finite(float(e)) or float(e) < 0.0 or float(e) > 10.0:
+			return PackedFloat32Array()
+		out.append(float(e))
+	return out
+
+
+func _clear_takes() -> void:
+	start_first = -1
+	stop_first = -1
+	start_dist = PackedFloat32Array()
+	stop_remain = PackedFloat32Array()
+	_stand_cell = -1
+
+
+## Loop phase in cycles [0, 1) for a figure at world x, as the walk has always been drawn (the
+## rendered direction is right; `id_phase` breaks lockstep, see phase_for_id).
+func abs_phase(x: float, facing: float, height: float, id_phase: float) -> float:
+	return fposmod(x * (1.0 if facing >= 0.0 else -1.0) / stride_px(height) + id_phase, 1.0)
+
+
+## Loop cell showing phase `phase` (cycles).
+func loop_cell(phase: float) -> int:
+	return clampi(int(floorf(fposmod(phase, 1.0) * float(frames))), 0, frames - 1)
+
+
+static func _wrap(c: float) -> float:
+	return c - roundf(c)
+
+
+## TI1: how a walk segment fits the takes. `since`: px walked from where the segment began (INF:
+## unknown); `remain`: px to where it ends (INF: unknown); `from_stand`/`to_stand`: they stand still
+## there (else they are walking on, in the ordinary step); `region_px`: when `since` is unknown, the
+## straight distance known to be walked before the stop take (it bounds the approach).
+## Tries start + stop, then stop alone, then start alone; returns {ok, start, stop, warp, region_px,
+## b (region start, segment px or remaining px), phase_b, delta, m (region length), by_remain}.
+func walk_fit(abs_now: float, height: float, since: float, remain: float, from_stand: bool, to_stand: bool,
+		region_px: float = INF) -> Dictionary:
+	var none := {"ok": false, "start": false, "stop": false, "warp": 0.0, "region_px": 0.0}
+	if not has_transitions():
+		return none
+	var s_known := since < INF
+	var r_known := remain < INF
+	var try_start := from_stand and s_known and r_known
+	var try_stop := to_stand and r_known
+	var plans: Array = []
+	if try_start and try_stop:
+		plans.append([true, true])
+	if try_stop:
+		plans.append([false, true])
+	if try_start:
+		plans.append([true, false])
+	for pl: Array in plans:
+		var f := _fit(abs_now, height, since, remain, pl[0], pl[1], to_stand, region_px)
+		if f["ok"]:
+			return f
+	return none
+
+
+func _fit(abs_now: float, height: float, since: float, remain: float, use_start: bool, use_stop: bool,
+		to_stand: bool, region_px: float) -> Dictionary:
+	var st := stride_px(height)
+	var k := height / char_height_m
+	var ls := start_dist[-1] * k
+	var le := stop_remain[0] * k
+	var out := {"ok": false, "start": use_start, "stop": use_stop, "warp": 0.0, "region_px": 0.0}
+	var target := NAN
+	if use_stop:
+		target = stop_entry_phase
+	elif use_start and not to_stand:
+		target = abs_now + remain / st # meet the ordinary step where the segment ends
+	if since < INF:
+		var w := since + remain
+		var b := ls if use_start else 0.0
+		var e := w - le if use_stop else w
+		var m := e - b
+		if m < 0.0:
+			return out
+		var phase_b := start_exit_phase if use_start else abs_now - (since - b) / st
+		var delta := 0.0
+		if not is_nan(target):
+			delta = _wrap(target - phase_b - m / st)
+			if m <= 0.0:
+				if absf(delta) > 0.5 / float(frames):
+					return out
+				delta = 0.0
+			elif absf(delta) * st / m > WARP_CAP:
+				return out
+		out.merge({"ok": true, "warp": delta * st / m if m > 0.0 else 0.0, "region_px": m, "b": b,
+				"phase_b": phase_b, "delta": delta, "m": m, "by_remain": false}, true)
+		return out
+	# Unknown start: the approach is the last stretch before the stop take.
+	if not use_stop or use_start:
+		return out
+	var a := minf(float(APPROACH_STRIDES) * st, region_px)
+	if a <= 0.0:
+		return out
+	var r0 := le + a
+	var phase_b := abs_now + (remain - r0) / st
+	var delta := _wrap(stop_entry_phase - phase_b - a / st)
+	if absf(delta) * st / a > WARP_CAP:
+		return out
+	out.merge({"ok": true, "warp": delta * st / a, "region_px": a, "b": r0, "phase_b": phase_b, "delta": delta,
+			"m": a, "by_remain": true}, true)
+	return out
+
+
+## TI1: the cell for a walking figure: Vector2i(cell, mode). Same arguments as walk_fit. Without
+## takes, or when nothing fits, this is exactly today's loop cell (MODE_LOOP).
+func plan_walk(abs_now: float, height: float, since: float, remain: float, from_stand: bool, to_stand: bool,
+		region_px: float = INF) -> Vector2i:
+	var plain := Vector2i(loop_cell(abs_now), MODE_LOOP)
+	var f := walk_fit(abs_now, height, since, remain, from_stand, to_stand, region_px)
+	if not f["ok"]:
+		return plain
+	var st := stride_px(height)
+	var k := height / char_height_m
+	var le := stop_remain[0] * k
+	var ls := start_dist[-1] * k
+	if f["start"] and since < ls:
+		return Vector2i(start_first + _rising_index(start_dist, since / k), MODE_START)
+	if f["stop"] and remain <= le:
+		return Vector2i(stop_first + _falling_index(stop_remain, remain / k), MODE_STOP)
+	var u: float
+	if f["by_remain"]:
+		if remain >= float(f["b"]):
+			return plain
+		u = float(f["b"]) - remain
+	else:
+		u = maxf(since - float(f["b"]), 0.0)
+	var m: float = f["m"]
+	var ph: float = float(f["phase_b"]) + u / st + (float(f["delta"]) * u / m if m > 0.0 else 0.0)
+	return Vector2i(loop_cell(ph), MODE_ADJUSTED if absf(float(f["delta"])) > 0.0 or f["start"] else MODE_LOOP)
+
+
+## Largest index whose value is <= v (table rising from 0).
+static func _rising_index(t: PackedFloat32Array, v: float) -> int:
+	var i := t.bsearch(v, true)
+	if i < t.size() and t[i] == v:
+		return i
+	return clampi(i - 1, 0, t.size() - 1)
+
+
+## Largest index whose value is >= v (table falling to 0).
+static func _falling_index(t: PackedFloat32Array, v: float) -> int:
+	var i := 0
+	while i + 1 < t.size() and t[i + 1] >= v:
+		i += 1
+	return i
 
 
 func tier_sizes() -> Array[int]:
@@ -173,7 +420,7 @@ func walk_frame(x: float, facing: float, height: float) -> int:
 ## by side are not in step. One stride of travel is still exactly one cycle (feet stay planted).
 func frame_for(x: float, facing: float, height: float, walking: bool, phase: float = 0.0) -> int:
 	if not walking:
-		return held_frame
+		return stand_cell()
 	var stride := stride_px(height)
 	return frame_for_distance(x * (1.0 if facing >= 0.0 else -1.0) + phase * stride, stride, frames)
 
@@ -212,6 +459,7 @@ func quad(foot: Vector2, facing: float, height: float, frame: int, screen_scale:
 	if facing < 0.0:
 		cx = cell.x - cx
 	q.dest = Rect2(foot.x - cx * k, foot.y - float(t["sole_y"]) * k, cell.x * k, cell.y * k)
-	q.src = Rect2(cell.x * float(clampi(frame, 0, frames - 1)), 0.0, cell.x, cell.y)
+	var c := clampi(frame, 0, cells - 1)
+	q.src = Rect2(cell.x * float(c % columns), cell.y * float(c / columns), cell.x, cell.y)
 	q.flip = facing < 0.0
 	return q
