@@ -236,4 +236,44 @@ times are unchanged (a test runs his day with and without his takes and compares
 does not cover TI2, TI3, room interiors or any public use of his likeness, and it authorises no merge or
 release. His set stays private (G5). TI2 follows: back-facing arrival stills at real zoom, stills only.
 
+## TI2: approved as "stop then pivot" (Shano, 31 December 2026); build plan
+
+Shano reviewed the back-facing stills again and answered "Approve TI2 pivot". This approves the
+stills' back-facing pose at tower zoom and the **stop then pivot** approach: the approved stop take, then
+a short turn on the spot made from approved material. No new motion source.
+
+**Scope.** Lift queues only. The person at the head of a queue (at the doors), once their stop and settle
+are over, turns on the spot to face the lift doors (back to the camera) and waits facing them. When they
+board, they turn back first. Everyone further back in the queue stays in profile, because they shuffle
+forward along the corridor. Room doors are not part of TI2: people walk in through a room door to their
+place and never stand at it.
+
+**Asset (private, like every take).**
+- The source is the approved 69_24 left turn (and 69_20 right, if the side needs it). It turns 90° over
+  about 1.07 s (frames 349–477 at 120 fps) with two steps, while walking about 0.45 m on a curve.
+- The turn is made in place:
+  - the body's own motion is kept and its travel removed;
+  - both steps are re-placed on the spot, so the planted foot stays planted (no sliding);
+  - it begins from the captured standing pose (the end of the settle) and ends in that same pose turned
+    90°.
+- It is played by time, not by distance. The same steps follow as for the TI1 takes: foot-slide and
+  pelvis figures, and a start/end match against the standing poses.
+- The founder gets the same pivot on his frozen spec (as with TI1-F). Until his set carries it, he stays
+  in profile.
+
+**Game.**
+- Atlas format 2 gains an optional `pivot` take: cells and times. Without it, everything is drawn as
+  today.
+- Presentation only: queue order, boarding times and saves are unchanged.
+- The turn back is played in place at the start of boarding, so the step into the car is not delayed.
+- Tests come first:
+  - only the queue head pivots, and only after their settle;
+  - the pivot holds until boarding and turns back before the step;
+  - nobody else pivots;
+  - the save is identical with and without the pivot;
+  - an old atlas draws exactly as today.
+
+**Gate.** A private clip and stills go to Shano. Non-identifying metrics go to PR #3. Nothing ships in a
+beta until it is accepted.
+
 Created By Shane BlackbuRn
