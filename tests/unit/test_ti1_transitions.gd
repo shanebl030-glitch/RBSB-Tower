@@ -258,3 +258,68 @@ func test_the_about_credit_names_every_captured_subject_in_use() -> void:
 	check(a.begins_with(SpritePeople.ATTRIBUTION), "keeps the walk's credit")
 	check(a.contains("subject 69") and a.contains("subject 16"), "adds the start (69) and stop (16) subjects")
 	check(a.contains("NSF EIA-0196217"), "keeps the NSF acknowledgement")
+
+
+# --- TI1 refinement: the stop's settle, played by time after arrival (accepted 31 December 2026) ---
+
+## Stop cells 0..4 at 1.5, 1.125, 0.75, 0.375, 0 m; cells 3 and 4 form the settle, over 0.3 m of walking time.
+func _settled() -> SpritePeople:
+	return SpritePeople.load_from(B1Fixtures.write_transition_atlas(8, 6, 5, 8, null, [48, 96, 192], "", {"from": 3, "walk_m": [0.0, 0.3]}))
+
+
+func test_a_set_with_a_settle_table_loads_it() -> void:
+	var sp := _settled()
+	check(sp.has_transitions(), "takes kept")
+	check(sp.has_settle(), "settle loaded (%s)" % sp.settle_reason)
+	var h := 47.0
+	var k := h / sp.char_height_m
+	check(is_equal_approx(sp.settle_px(h), 0.3 * k), "settle lasts 0.3 m of walking time, in px (%f)" % sp.settle_px(h))
+	check(not _sheet().has_settle(), "a set without a settle has none")
+	check_eq(_sheet().settle_cell(0.0, h), -1, "no settle: nothing to play after arrival")
+
+
+func test_the_last_centimetres_hold_the_first_settle_cell() -> void:
+	var h := 47.0
+	var k := h / 1.75
+	var dest := 600.0
+	var le := 1.5 * k
+	# A real approach from the door (phases consistent with the walk), as in the arrival test.
+	for pair: Array in [[_settled(), true], [_sheet(), false]]:
+		var sp: SpritePeople = pair[0]
+		var settles: bool = pair[1]
+		for r: float in [0.5, 0.37, 0.2, 0.05, 0.001]:
+			var x := dest - r * k
+			var c := sp.plan_walk(sp.abs_phase(x, 1.0, h, 0.0), h, INF, r * k, false, true, dest - le)
+			check_eq(c.y, SpritePeople.MODE_STOP, "stop take %.3f m before the end" % r)
+			var by_distance := sp.stop_first + SpritePeople._falling_index(sp.stop_remain, r)
+			if settles and r < 0.375:
+				check_eq(c.x, sp.stop_first + 3, "with a settle, remain %.3f m holds settle cell 3" % r)
+			else:
+				check_eq(c.x, by_distance, "by distance as before (remain %.3f m, settle %s)" % [r, settles])
+
+
+func test_after_arriving_the_settle_plays_by_time_then_standing() -> void:
+	var sp := _settled()
+	var h := 47.0
+	var k := h / sp.char_height_m
+	check_eq(sp.settle_cell(0.0, h), sp.stop_first + 3, "just arrived: first settle cell")
+	check_eq(sp.settle_cell(0.29 * k, h), sp.stop_first + 3, "still the first cell")
+	check_eq(sp.settle_cell(0.3 * k, h), sp.stop_first + 4, "then the last cell")
+	check_eq(sp.settle_cell(0.3 * k + 1.0, h), -1, "after the settle: standing")
+	check_eq(sp.settle_cell(-1.0, h), -1, "not arrived yet: no settle")
+	var last := -1
+	for i in 40:
+		var c: int = sp.settle_cell(float(i) * 0.01 * k, h)
+		if c < 0:
+			break
+		check(c >= last, "settle never steps backwards")
+		last = c
+
+
+func test_an_invalid_settle_is_dropped_and_the_takes_kept() -> void:
+	for bad: Variant in [{"from": 0, "walk_m": [0.0, 0.1, 0.2, 0.3, 0.4]}, {"from": 5, "walk_m": [0.0]}, {"from": 3, "walk_m": [0.0, 0.3, 0.2]},
+			{"from": 3, "walk_m": [0.1, 0.3]}, {"from": 3, "walk_m": [0.0, 0.2, 0.3]}, {"from": 3}, "settle"]:
+		var sp := SpritePeople.load_from(B1Fixtures.write_transition_atlas(8, 6, 5, 8, null, [48, 96, 192], "", bad))
+		check(sp != null and sp.has_transitions(), "takes kept with settle %s" % [bad])
+		check(not sp.has_settle() and sp.settle_reason != "", "settle %s dropped with a reason" % [bad])
+		check_eq(sp.settle_cell(0.0, 47.0), -1, "dropped settle plays nothing")

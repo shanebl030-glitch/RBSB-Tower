@@ -105,3 +105,55 @@ func test_feet_stay_continuous_and_stopped_people_hold_the_last_frame() -> void:
 					jumps.append("person %d mode %d: cell %d -> %d at %d" % [pid, c.y, prev.x, c.x, game.state.clock.seconds])
 			last[pid] = c
 	check(jumps.is_empty(), "takes always play forwards: %s" % ", ".join(jumps.slice(0, 5)))
+
+
+## TI1 refinement (accepted 31 December 2026): arriving at a place in a room, the stop's settle plays
+## by time after arrival, forwards, and then the standing frame follows; it never starts out of
+## standing or out of today's walk.
+func test_arrivals_settle_into_standing_by_time() -> void:
+	await _open(B1Fixtures.write_transition_atlas(8, 6, 5, 8, null, [48, 96, 192], "", {"from": 3, "walk_m": [0.0, 0.3]}))
+	var layer := game.view.sim_layer
+	check(layer.sprites.has_settle(), "settle installed")
+	game.run_ticks(8 * 3600 - game.state.clock.seconds)
+	var last: Dictionary = {}
+	var settles := 0
+	var bad: Array[String] = []
+	var steps := 0
+	var first_settle := layer.sprites.stop_first + layer.sprites.settle_from
+	while game.state.clock.seconds < 9 * 3600 and steps < 3600:
+		game.run_ticks(1)
+		steps += 1
+		var cells: Dictionary = layer.transition_cells()
+		for pid: int in cells:
+			var c: Vector2i = cells[pid]
+			if c.y == SpritePeople.MODE_SETTLE:
+				settles += 1
+				check(c.x >= first_settle and c.x < layer.sprites.stop_first + layer.sprites.stop_remain.size(), "a settle cell")
+				if last.has(pid):
+					var prev: Vector2i = last[pid]
+					if prev.y == SpritePeople.MODE_SETTLE and c.x < prev.x:
+						bad.append("person %d settle stepped back %d -> %d" % [pid, prev.x, c.x])
+					elif prev.y != SpritePeople.MODE_SETTLE and prev.y != SpritePeople.MODE_STOP:
+						bad.append("person %d settle began after mode %d" % [pid, prev.y])
+			last[pid] = c
+	check(settles > 0, "people settle after arriving (%d cells)" % settles)
+	check(bad.is_empty(), "settle only follows the stop and plays forwards: %s" % ", ".join(bad.slice(0, 5)))
+
+
+## The founder's own set has no takes yet (TI1-F): he never gets a settle cell from the generic set.
+func test_the_founder_never_gets_a_settle_cell_from_the_generic_set() -> void:
+	GameController.founder_atlas_dir_override = B1Fixtures.write_atlas(8, 3, [48, 96, 192], "founder")
+	await _open(B1Fixtures.write_transition_atlas(8, 6, 5, 8, null, [48, 96, 192], "", {"from": 3, "walk_m": [0.0, 0.3]}))
+	var layer := game.view.sim_layer
+	check(layer.founder_sprites != null and not layer.founder_sprites.has_transitions(), "his own set, without takes")
+	game.run_ticks(8 * 3600 + 50 * 60 - game.state.clock.seconds)
+	var settled := 0
+	while game.state.clock.seconds < 10 * 3600:
+		game.run_ticks(3)
+		layer.people_layout()
+		var f := game.sim.founder()
+		check(f == null or not layer._settle.has(f.id), "no settle for the founder at %d" % game.state.clock.seconds)
+		settled += layer._settle.size()
+	await wait_frames(1)
+	check(settled > 0, "others did settle meanwhile (%d)" % settled)
+	GameController.founder_atlas_dir_override = ""

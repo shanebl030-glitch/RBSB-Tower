@@ -88,7 +88,7 @@ This is not built. It needs its own source review (69_16, turn in place) before 
 Unchanged: simulation speed, travel times, the frozen founder appearance, B4 licence and privacy limits, and
 the live CMU licence check before any public release. No merge, release or publication.
 
-## TI1 build status (31 December 2026): built, awaiting review
+## TI1 build status (31 December 2026): built; accepted by Shano the same day
 **What is in the code**
 - `SpritePeople` reads atlas format 2: a grid holding the walk loop, then the start take, then the stop take.
   - Per-take tables: start by distance since setting off (0–2.228 m); stop by remaining distance (1.565–0 m).
@@ -133,5 +133,56 @@ counting drawn walking-person samples:
   reload mid-approach.
 - The founder keeps format 1 (no takes) for this gate. Re-rendering his set is a separate step (TI1-F), checked
   against his approved, frozen appearance.
+
+Created By Shane BlackbuRn
+
+## TI1 accepted, and the stop refined (31 December 2026)
+
+Shano accepted TI1 as shown in the private clip ("Accept TI1 and refine") and asked for the refinement
+offered in the gate report: remove the small pop when the stop take ends and the standing frame follows.
+
+**Why the pop happened.** The captured stop ends with a settle: the last step lands, then the body
+comes to rest over about 0.44 s of capture. The pelvis moves only about 7 cm in that time. Cells were
+chosen by distance, and a walker covers about 0.12 m per simulation step, so the game never drew the
+settle: it went from about the third-last stop cell straight to the standing frame.
+
+**What changed (presentation only; travel times, the simulation and saves unchanged).**
+
+- *Stop take re-blended.* The upper body eases into the captured standing pose over the last 0.5 m.
+  The legs and root ease over the final double support only, so the last step is kept and the feet
+  barely slide: 49/45 mm, against 21/26 mm before. The last frame now matches standing (0.0 mm).
+- *Settle played by time.* The atlas data (private) gains an optional `stop.settle` table: from which
+  stop cell the settle starts, and its length as metres of walking time at the walk's own pace
+  (7 cells, 0.58 m, about 5 simulation steps). On the way in, the walk holds the settle's first cell for
+  the last centimetres. After arriving at a standing place in a room, the settle cells play by time,
+  and then the standing frame follows.
+- The settle only follows a walk that actually played the stop take. It is not used for seated or
+  lying places, or for the founder, whose own set has no takes yet (TI1-F). A missing or invalid settle
+  table is dropped on its own, with a recorded reason; the takes stay in use.
+- **Not yet covered.** Arrivals at a lift queue or a lift door still change straight to standing.
+
+**Tests (written first, watched fail).**
+
+- Unit, `tests/unit/test_ti1_transitions.gd`:
+  - the settle table loads;
+  - a walk holds the first settle cell;
+  - the settle plays forwards by time, then standing;
+  - invalid tables are dropped while the takes are kept.
+- Integration, `tests/integration/test_ti1_drawing.gd`:
+  - settle cells appear on a real morning;
+  - they only follow the stop and never step back;
+  - the founder never gets one.
+- **Known gap.** Removing the founder guard does not make the founder test fail. Generic-set settles
+  never reach the founder, because the drawing code also requires the generic sheet. The guard is
+  defence in depth.
+
+**Measurements (real atlas, software rendering).**
+
+- *Morning census.* Over the sampled frames the counts were stop 326 and settle 18; settle cells show
+  for about 0.17 s at 1×.
+- *Settle pixels.* At the 192 px tier, the number of pixels differing from standing falls along the
+  seven settle cells: 2,875, 2,489, 2,017, 1,538, 793, 194, 34.
+- *Before.* Previously the game jumped from about 2,100–2,700 differing pixels straight to standing.
+- *Texture memory.* Unchanged: the atlas keeps its 16 × 8 grid.
 
 Created By Shane BlackbuRn

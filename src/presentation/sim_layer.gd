@@ -34,6 +34,9 @@ var founder_sprites: SpritePeople = null
 ## left (INF unknown), from standing, to standing, known straight length to the end (INF unknown)].
 ## Filled by the layout each paint; read when choosing sprite cells. Presentation only.
 var _motion: Dictionary = {}
+## TI1 refinement: person id -> the stop's settle cell for someone who has just arrived at their place
+## in a room after a walk that played the stop take (rebuilt with the layout; presentation only).
+var _settle: Dictionary = {}
 var _approach_first: Dictionary = {}
 ## TI1 diagnostics per paint: sprite cells per mode, and walks that had a standstill but no fit.
 var transition_modes: Dictionary = {}
@@ -881,6 +884,14 @@ func room_view(p: Person) -> Variant:
 		facing = 1.0 if door.x >= at.x else -1.0
 	elif k_in < 1.0 and full > 0.0:
 		facing = 1.0 if target.x >= origin.x else -1.0
+	elif full > 0.0 and rest >= 0.0 and float(place[2]) <= 0.0 and sprites != null and sprites.has_settle() \
+			and p.kind != Person.Kind.FOUNDER:
+		# Just arrived on foot at a standing place: settle into standing, still facing the way they walked.
+		var walk_facing := 1.0 if target.x >= origin.x else -1.0
+		var sc := _settle_cell(p, foot, walk_facing, rest * WALK_PX_PER_TICK, full, from_place)
+		if sc >= 0:
+			_settle[p.id] = sc
+			facing = walk_facing
 	var seat_h: float = place[2]
 	var sit := clampf(rest / SIT_TICKS, 0.0, 1.0) if seat_h > 0.0 and not moving else 0.0
 	var lying: Variant = null
@@ -1002,6 +1013,9 @@ func _add_sprite(p: Person, foot: Vector2, facing: float, moving: bool, shade: f
 func _sprite_cell(p: Person, foot: Vector2, facing: float, moving: bool, sheet: SpritePeople) -> Vector2i:
 	var h := look(p).height
 	if not moving:
+		# (settle cells come from the generic set; the founder's own set has no takes yet: TI1-F)
+		if _settle.has(p.id) and sheet == sprites:
+			return Vector2i(int(_settle[p.id]), SpritePeople.MODE_SETTLE)
 		return Vector2i(sheet.stand_cell(), -1)
 	var dist := foot.x + (absf(foot.y) * 0.6 * facing if p.state == Person.State.ON_STAIRS else 0.0)
 	var idp := SpritePeople.phase_for_id(p.id)
@@ -1015,6 +1029,20 @@ func _sprite_cell(p: Person, foot: Vector2, facing: float, moving: bool, sheet: 
 	if plan.y == SpritePeople.MODE_LOOP and (bool(m[2]) or bool(m[3])):
 		transition_misses += 1
 	return plan
+
+
+## TI1 refinement: the settle cell `rest_px` (px of walking time) after arriving at the end of a room walk
+## of length `full`, or -1. Only when that walk played the stop take at its end (asked of plan_walk with
+## the same arguments as the walk's last moment), so the settle never follows today's walk.
+func _settle_cell(p: Person, foot: Vector2, walk_facing: float, rest_px: float, full: float, from_place: bool) -> int:
+	var h := look(p).height
+	var c := sprites.settle_cell(rest_px, h)
+	if c < 0:
+		return -1
+	var region := full - sprites.stop_len_px(h)
+	var arrive := sprites.plan_walk(sprites.abs_phase(foot.x, walk_facing, h, SpritePeople.phase_for_id(p.id)), h,
+			full if from_place else INF, 0.001, from_place, true, region)
+	return c if arrive.y == SpritePeople.MODE_STOP else -1
 
 
 ## TI1: someone walking to a lift is drawn arriving at the door edge on their queue side
@@ -1141,6 +1169,7 @@ func people_layout() -> Dictionary:
 ## the queue lane, then people crossing doors and walking.
 func _layout_entries(view: Rect2 = Rect2()) -> Array:
 	_motion.clear()
+	_settle.clear()
 	var out: Array = []
 	var front: Array = []
 	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car

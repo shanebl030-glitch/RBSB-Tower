@@ -68,6 +68,17 @@ var stop_entry_phase: float = 0.0
 var _stand_cell: int = -1
 ## Why a set's takes were not used ("" when they were, or the set has none).
 var transitions_reason: String = ""
+## TI1 refinement (accepted 31 December 2026): the stop's last cells, from `settle_from` (an index
+## into the stop table) to its end, are the settle into the standing pose. The pelvis hardly moves
+## there, so by distance they would pass within one step of the simulation; instead the walk holds
+## the first settle cell and, after arriving, the settle plays by time. `settle_walk` is that time
+## as metres of walking at the walk's own pace, rising from 0 (one value per settle cell).
+## Mode for a settle cell drawn after arriving (census only).
+const MODE_SETTLE := 4
+var settle_from: int = -1
+var settle_walk: PackedFloat32Array = PackedFloat32Array()
+## Why a set's settle was not used ("" when it was, or the set has none).
+var settle_reason: String = ""
 var stride_m: float = 0.0
 var char_height_m: float = 0.0
 var textures: Dictionary[int, Texture2D] = {}
@@ -249,7 +260,57 @@ func _read_takes(t: Variant) -> String:
 	stop_remain = sr
 	stop_entry_phase = float(np)
 	_stand_cell = stand
+	settle_reason = _read_settle(sp_.get("settle"))
 	return ""
+
+
+## Reads the optional settle of the stop take; "" when valid or absent, else the reason (the takes
+## stay in use without it).
+func _read_settle(v: Variant) -> String:
+	settle_from = -1
+	settle_walk = PackedFloat32Array()
+	if v == null:
+		return ""
+	if typeof(v) != TYPE_DICTIONARY:
+		return "settle is not a dictionary"
+	var d: Dictionary = v
+	var f: Variant = d.get("from")
+	if not (f is int or f is float) or int(f) < 1 or int(f) >= stop_remain.size():
+		return "settle must start after the stop's first cell and before its last"
+	var w := PackedFloat32Array()
+	var raw: Variant = d.get("walk_m")
+	if typeof(raw) != TYPE_ARRAY:
+		return "settle walk_m missing"
+	for x: Variant in raw:
+		if not (x is int or x is float) or not is_finite(float(x)) or float(x) < 0.0 or float(x) > 10.0:
+			return "settle walk_m must be finite numbers up to 10 m"
+		w.append(float(x))
+	if w.size() != stop_remain.size() - int(f) or w[0] != 0.0:
+		return "settle walk_m needs one value per settle cell, starting at 0"
+	for i in range(1, w.size()):
+		if w[i] <= w[i - 1]:
+			return "settle walk_m must rise"
+	settle_from = int(f)
+	settle_walk = w
+	return ""
+
+
+func has_settle() -> bool:
+	return has_transitions() and settle_from >= 1
+
+
+## How long the settle lasts after arriving, as px of walking for a figure `height` px tall (0 without).
+func settle_px(height: float) -> float:
+	return settle_walk[-1] * height / char_height_m if has_settle() else 0.0
+
+
+## The settle cell `rest_px` (px of walking time) after arriving, or -1 when there is none to play
+## (not arrived, no settle, or already over: the standing cell follows).
+func settle_cell(rest_px: float, height: float) -> int:
+	if not has_settle() or rest_px < 0.0 or rest_px > settle_px(height):
+		return -1
+	# (a hair of tolerance so a boundary computed in px lands on its cell)
+	return stop_first + settle_from + _rising_index(settle_walk, rest_px * char_height_m / height + 1e-5)
 
 
 static func _distances(v: Variant) -> PackedFloat32Array:
@@ -269,6 +330,8 @@ func _clear_takes() -> void:
 	start_dist = PackedFloat32Array()
 	stop_remain = PackedFloat32Array()
 	_stand_cell = -1
+	settle_from = -1
+	settle_walk = PackedFloat32Array()
 
 
 ## Loop phase in cycles [0, 1) for a figure at world x, as the walk has always been drawn (the
@@ -378,7 +441,9 @@ func plan_walk(abs_now: float, height: float, since: float, remain: float, from_
 	if f["start"] and since < ls:
 		return Vector2i(start_first + _rising_index(start_dist, since / k), MODE_START)
 	if f["stop"] and remain <= le:
-		return Vector2i(stop_first + _falling_index(stop_remain, remain / k), MODE_STOP)
+		var i := _falling_index(stop_remain, remain / k)
+		# With a settle, the walk holds its first cell; the rest plays after arriving (settle_cell).
+		return Vector2i(stop_first + (mini(i, settle_from) if has_settle() else i), MODE_STOP)
 	var u: float
 	if f["by_remain"]:
 		if remain >= float(f["b"]):

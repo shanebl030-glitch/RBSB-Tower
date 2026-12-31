@@ -33,7 +33,7 @@ static func write_atlas(frames: int = 8, held: int = 3, sizes: Array = [48, 96, 
 ## take (`start_cells`) and a stop take (`stop_cells`), `columns` cells per row, with the takes'
 ## distance tables and hand-off phases. `takes_override` replaces the "takes" entry (invalid tables).
 static func write_transition_atlas(frames: int = 8, start_cells: int = 6, stop_cells: int = 5, columns: int = 8,
-		takes_override: Variant = null, sizes: Array = [48, 96, 192], subject: String = "") -> String:
+		takes_override: Variant = null, sizes: Array = [48, 96, 192], subject: String = "", settle: Variant = null) -> String:
 	var dir := TestCase.run_dir().path_join("people_atlas_ti1_%d" % randi())
 	DirAccess.make_dir_recursive_absolute(dir)
 	var cells := frames + start_cells + stop_cells
@@ -60,6 +60,10 @@ static func write_transition_atlas(frames: int = 8, start_cells: int = 6, stop_c
 		"stop": {"first": frames + start_cells, "remain_m": stop_r, "entry_phase": 0.625},
 		"stand_cell": frames,
 	}
+	# Optional TI1 settle: the stop's last cells played by time after arrival (walk_m: metres of
+	# walking time from the first settle cell).
+	if settle != null:
+		(takes["stop"] as Dictionary)["settle"] = settle
 	if takes_override != null:
 		takes = takes_override
 	var meta := {"format": 2, "frames": frames, "held_frame": 3, "cells": cells, "columns": columns, "stride_m": 1.5,
