@@ -5,7 +5,11 @@ Created By Shane BlackbuRn
 **Decisions this follows:** 8139638309 (compare both before choosing; keep the current walk until one is
 approved; never change the simulation speed or the frozen founder appearance to suit the footage).
 **Raw previews:** approved by Shano on 30 December 2026 (PR #3, 8235535769).
-**Status:** for Shano's choice. Nothing changes in the game until one option is approved.
+**Status: decided 31 December 2026: Shano chose option (a).**
+- 35_01 stays as the walk loop.
+- The subject-69 clips are references only, for speed-matched starts, stops and turns built to 35_01's
+  stride and pace with the knee option on.
+- Nothing changes in the game until those transitions pass their own private review.
 
 The video is private review material and is never published: the B4 licence limits do not allow raw or
 stand-alone motion. This file holds only measurements. Every render uses the neutral MakeHuman test
