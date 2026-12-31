@@ -1,4 +1,10 @@
-# B4: proposal for using the approved transitions in the game (for review; nothing built)
+# B4: proposal for using the approved transitions in the game
+
+**Status: approved by Shano on 31 December 2026:**
+- **TI1:** start and stop by distance, with the captured standing pose.
+- **TI2:** a stills-first trial.
+- **TI3:** stays unbuilt.
+
 
 Created By Shane BlackbuRn
 
