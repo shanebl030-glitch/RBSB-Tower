@@ -285,13 +285,20 @@ Created By Shane BlackbuRn
   kept, the travel removed, and both steps re-placed on the spot by leg IK. It begins in the captured
   standing pose (start_69_01 frame 0) and ends in that pose turned 90°, back to the camera.
 - Retargeted with exactly the take settings (same ground calibration: pelvis shift 22.3 mm).
-- Measured on the shoe mesh after retargeting: planted foot slide left 2.1 mm and 0.2 mm, right 1.9 mm
-  over the main stance and 10.7 mm over the blend into the turn; pelvis turns −4.4° → 85.6°.
+- Measured on the shoe mesh after retargeting (v2, below): planted-foot slide 0.5–3.4 mm over every stance;
+  pelvis turns −4.4° → 85.6°.
 - 16 cells at equal time steps, rendered with the atlas camera held on the standing spot; appended to the
   generic format-2 atlas after the stop (cells 128–143), with `takes.pivot = {first, walk_m, times_s}`.
-- Start match: the first pivot cell differs from the standing cell on about 10 % of the figure's pixels
-  (legs only; 478 of 4,761 px at 192 px, 1,059 of 10,326 px at 288 px). It shows as a small leg shift
-  where the turn starts and ends. Under review with the clip.
+- Start match (v2): the first pivot cell matches the standing cell (6 of 4,761 px differ at 192 px and 11 of
+  10,326 px at 288 px, all edge anti-aliasing). In the real game at 3× zoom the frame where the turn starts
+  changes 0 px.
+- Leg shift fixed (v2, after Shano's review: "Fix leg shift first"). The first build differed from the standing
+  cell on about 10 % of the figure's pixels (legs only), a visible leg shift where the turn started and ended.
+  Cause: the retarget takes each foot's flat rest angle from calibration frames. The start take uses its own
+  frames 499/418 (walking mid-stance), whose feet differ from the standing feet by 5.5° (left) and 10.5°
+  (right); the pivot had used a standing frame. Fix: an opt-in retarget setting takes the feet's reference
+  (and flat-foot ankle height) from the start take's frames, filtered identically. The default retarget is
+  unchanged: the approved 35_01 bake comes out byte-identical.
 - Texture memory: 9 atlas rows instead of 8 (+12.5 % for the generic set).
 
 **Game.**
@@ -311,7 +318,7 @@ Created By Shane BlackbuRn
   settle's time; boarders are at least two-thirds round as they step in, only turn further back, and are
   fully round for the last quarter of the step in.
 
-**Real game (private generic set, demo tower, 3× zoom).** A queue head stood at the doors, turned in 17
+**Real game (private generic set, demo tower, 3× zoom; same timings with v2).** A queue head stood at the doors, turned in 17
 ticks, held facing the doors for 123 ticks, turned back over 11 ticks as the doors opened, and stepped
 in from the standing pose.
 
