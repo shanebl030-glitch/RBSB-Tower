@@ -50,7 +50,7 @@ character, never the founder.
 | (b) 69_01 | walk from standing | 0.98 | 109 | **1.07** | 13.2 / 6.6 | 0 | – | start 0.77 |
 | (b) 82_08 | stand, then walk | 0.91 | 97 | 1.13 | 17.3 / 6.4 | 12.8 | – | start 1.12 |
 | (b) 16_33 | slow walk, stop | 1.05 | – | – | 14.1 / 4.7 | 0 | – | stop 0.78 |
-| (b) 69_20 | 90° right turn | 0.79 | (slows in turn) | – | 22.6 / 8.8 | 16.7 | **−72°** | – |
+| (b) 69_20 | 90° right turn | 0.79 | (slows in turn) | – | 22.6 / 8.8 | 16.7 | **−72°** (corrected: about −95°, see below) | – |
 | (b) 69_24 | 90° left turn | 0.99 | 98 | – | 15.4 / 7.2 | 8.2 | **+93°** | – |
 | (b) 69_16 | turn in place | 0 | – | – | 32.4 / 7.8 | 8.4 | 334° total | – |
 
@@ -95,3 +95,8 @@ The game's clock already makes walkers step faster than life, and the shorter su
 - **Engine:** nothing has been tried in the engine yet. The renders are offline Blender renders of the
   neutral test character.
 - **Licence:** a live CMU licence check is still required before any public release (unchanged).
+
+## Correction (31 December 2026)
+The 69_20 turn angle above (−72°) compared the first and last moments of the take, and the subject drifts back
+near its end. The turn itself plateaus at **about −95°**, and in the right-turn transition it measures −93°. See
+`docs/B4-TRANSITIONS.md`.
