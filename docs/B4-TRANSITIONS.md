@@ -8,7 +8,9 @@ Created By Shane BlackbuRn
 - The method follows proposal T1 (8113206162): phase-matched cross-blends, the planted foot held, root motion
   from the capture.
 
-**Status:** private review. Nothing is in the game. The private preview video went to Shano only, because the B4
+**Status: approved by Shano on 31 December 2026:** 69_01 start, 16_33 stop, 69_24 left turn, 69_20 right turn.
+The 82_08 start stays an unused alternative. How the game uses these takes is a separate proposal:
+`docs/B4-TRANSITIONS-INTEGRATION-PROPOSAL.md`. Nothing is in the game yet. The private preview video went to Shano only, because the B4
 licence limits keep motion renders private. This file holds measurements only: no motion files, no renders.
 Every render uses the neutral MakeHuman test character, never the founder.
 
