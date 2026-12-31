@@ -124,3 +124,57 @@ stand inside a lobby or office; the format pins move to 18). QA: `--qa=interior-
 and `--qa=interior-stairs-movie` (clip).
 
 Created By Shane BlackbuRn
+
+## Stair walking fix (31 December 2026)
+
+Shano reported that "some people walk up and down the stairs correctly but others still slide up
+and down". This applies to every flight, interior or in a stair core.
+
+**Cause, measured over a day on the demo tower.** The walk cycle on stairs was chosen from
+`x + 0.6 × |y|`, which assumes height above ground always grows with progress. Each figure below
+compares how far the cycle advanced with how far the feet moved:
+
+- **Going up:** the cycle kept pace with the feet (0.95).
+- **Going down:** height shrinks, which cancels the sideways movement. The cycle hardly moved, and
+  slightly backwards (−0.15), while the person glided down. That is the slide.
+- **Below ground:** the same formula would invert, so going up would slide. This was worked out from
+  the formula; the demo tower has no basement stairs.
+- **Facing:** it was fixed for the whole climb. On the short stretch between a landing point and the
+  foot of the flight, people faced against their motion.
+- **Classic figures:** on stairs, their legs swung at only about 15 % of normal speed in both
+  directions.
+
+**Fix (presentation only: travel times, the simulation and saves unchanged).**
+`SimLayer.stairs_walk` gives the feet (the existing stair path), the facing and the walk-cycle
+distance:
+
+- **The cycle** advances by the length walked along the path, in every direction and below ground.
+- **Lining up:** at both ends it matches the ordinary floor walk, spreading at most half a stride
+  along the climb, so stepping on and off keeps the step.
+- **Facing:** each part of the path at least half a stride long is walked facing its way. The short
+  steps back between a landing point and the end of the flight (8 px and 2 px in a one-bay core:
+  1–4 frames at 1×) are taken facing the flight, with the feet planted. People don't turn round for
+  a frame.
+- **Who uses it:** sprite people, the founder (with his own set's stride) and Classic figures.
+
+**Tests (written first, watched fail).**
+
+- `tests/unit/test_stair_walk.gd`:
+  - the cycle keeps pace with the feet up and down, above and below ground and across the ground
+    floor;
+  - only the short steps back run it backwards;
+  - the flight is climbed facing along it;
+  - long stretches face their way;
+  - the cycle meets the floor walk at both ends.
+- `tests/integration/test_stair_walk_drawing.gd`, over a working day:
+  - every stair climber keeps pace (no point slower than half or faster than 1.5 × the feet);
+  - steps back are under 15 % of the length;
+  - the drawn facing and sprite cell are the stair walk's.
+
+**Known limits.**
+
+- The founder drawn as his Classic figure (when his set is missing) lines up with the generic set's
+  stride, not the Classic swing. His pace is still right; only the hand-over at the ends can be off.
+- Not yet checked on owner hardware.
+
+Created By Shane BlackbuRn

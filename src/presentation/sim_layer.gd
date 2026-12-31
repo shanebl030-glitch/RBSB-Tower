@@ -527,16 +527,9 @@ func person_view(p: Person, queue_slot: int = 0) -> Variant:
 		Person.State.ON_STAIRS:
 			if leg == null:
 				return null
-			var k := 1.0 - clampf((p.timer - alpha) / TransportNetwork.STAIR_TICKS_PER_FLOOR, 0.0, 1.0)
-			var lo := mini(p.floor, leg.to_floor)
-			var going_up := leg.to_floor > p.floor
-			# Feet on the flight: TransportArt draws it rising from x0 (left, lower floor) to x1
-			# (right, upper floor) across the stairwell (ST2: on a continuous path, see below).
-			var flight := TransportArt.stairs_flight_x(state.get_room(leg.link_id))
-			var lower_x := x_to_world(p.x if going_up else leg.x)
-			var upper_x := x_to_world(leg.x if going_up else p.x)
-			var at := stairs_path_point(lower_x, upper_x, flight, floor_surface_y(lo), floor_surface_y(lo + 1), k if going_up else 1.0 - k)
-			return Vector3(at.x, at.y, 1.0 if leg.x >= p.x else -1.0)
+			var w := stairs_walk_view(p)
+			var at: Vector2 = w[0]
+			return Vector3(at.x, at.y, w[1])
 		Person.State.WAITING:
 			# Their place in the queue (see queue_places), on the side for their direction.
 			return _queue_view(p, float(queue_slot))
@@ -590,6 +583,99 @@ static func stairs_path_point(lower_x: float, upper_x: float, flight: Vector2, l
 			return pts[i].lerp(pts[i + 1], clampf(want / lens[i], 0.0, 1.0) if lens[i] > 0.0 else 1.0)
 		want -= lens[i]
 	return d
+
+
+## Stair walking (31 December 2026): someone on the stairs, `k` (0..1) of the way through their
+## climb, going up or down: [feet (world), facing (+1 right / -1 left), walk-cycle distance]. The
+## feet follow stairs_path_point. Each part of the path is walked facing the way the feet go (the
+## path first runs back from the landing point to the foot of the flight, or ends that way going
+## down). The cycle distance is what the ordinary walk reads as x * facing: it advances by the
+## length walked along the path, in every direction and below ground, so feet never slide; it is
+## lined up (by at most half a stride, spread along the climb) with the floor walk at both ends,
+## so stepping on and off the stairs keeps the step.
+static func stairs_walk(lower_x: float, upper_x: float, flight: Vector2, lo_y: float, hi_y: float, k: float,
+		going_up: bool, stride: float) -> Array:
+	var pts: Array[Vector2] = [Vector2(lower_x, lo_y)]
+	if flight.y > flight.x:
+		pts.append(Vector2(flight.x, lo_y))
+		pts.append(Vector2(flight.y, hi_y))
+	pts.append(Vector2(upper_x, hi_y))
+	if not going_up:
+		pts.reverse()
+	var lens: Array[float] = []
+	var dirs: Array[float] = []
+	var total := 0.0
+	for i in pts.size() - 1:
+		lens.append(pts[i].distance_to(pts[i + 1]))
+		dirs.append(signf(pts[i + 1].x - pts[i].x) if lens[i] > 0.0 else 0.0)
+		total += lens[i]
+	var overall := signf(pts[-1].x - pts[0].x)
+	# Facing per part: the way the feet go. A part shorter than half a stride (a step back between a
+	# landing point and the end of the flight) or with no sideways movement keeps the facing of the
+	# nearest longer part, so nobody turns round for a frame or two.
+	var face: Array[float] = []
+	for i in dirs.size():
+		face.append(dirs[i] if lens[i] >= stride / 2.0 else 0.0)
+	var fixed := face.duplicate()
+	for i in face.size():
+		if fixed[i] != 0.0:
+			continue
+		for d in range(1, face.size()):
+			if i - d >= 0 and fixed[i - d] != 0.0:
+				face[i] = fixed[i - d]
+				break
+			if i + d < face.size() and fixed[i + d] != 0.0:
+				face[i] = fixed[i + d]
+				break
+		if face[i] == 0.0:
+			face[i] = overall if overall != 0.0 else 1.0
+	# Cycle change per part: its length when walked the way they face (and on the flight), minus it
+	# on a flat step back (feet planted, a small step backwards).
+	var sgn: Array[float] = []
+	var net := 0.0
+	for i in lens.size():
+		var flat := absf(pts[i + 1].y - pts[i].y) < 1e-6
+		sgn.append(-1.0 if flat and dirs[i] != 0.0 and dirs[i] != face[i] else 1.0)
+		net += sgn[i] * lens[i]
+	var want := clampf(k, 0.0, 1.0) * total
+	var seg := lens.size() - 1
+	var into := lens[seg]
+	var acc := 0.0
+	var walked := 0.0
+	for i in lens.size():
+		if want <= acc + lens[i] or i == lens.size() - 1:
+			seg = i
+			into = want - acc
+			break
+		acc += lens[i]
+		walked += sgn[i] * lens[i]
+	walked += sgn[seg] * into
+	var at := pts[seg].lerp(pts[seg + 1], clampf(into / lens[seg], 0.0, 1.0) if lens[seg] > 0.0 else 1.0)
+	var start := pts[0].x * face[0]
+	if total <= 0.0 or stride <= 0.0:
+		return [at, face[seg], start]
+	var finish := pts[-1].x * face[-1]
+	var gap := fposmod(finish - start - net + stride / 2.0, stride) - stride / 2.0
+	return [at, face[seg], start + walked + gap * want / total]
+
+
+## stairs_walk for a person on the stairs now (at the paint's alpha); the stride of their figure
+## lines the cycle up with the ordinary walk (the Classic figure uses the same distance).
+func stairs_walk_view(p: Person) -> Array:
+	var leg := p.current_leg()
+	var k := 1.0 - clampf((p.timer - alpha) / TransportNetwork.STAIR_TICKS_PER_FLOOR, 0.0, 1.0)
+	var lo := mini(p.floor, leg.to_floor)
+	var going_up := leg.to_floor > p.floor
+	var flight := TransportArt.stairs_flight_x(state.get_room(leg.link_id))
+	var lower_x := x_to_world(p.x if going_up else leg.x)
+	var upper_x := x_to_world(leg.x if going_up else p.x)
+	var sheet := founder_sprites if p.kind == Person.Kind.FOUNDER and founder_sprites != null else sprites
+	var stride := sheet.stride_px(look(p).height) if sheet != null else STAIR_CLASSIC_STRIDE
+	return stairs_walk(lower_x, upper_x, flight, floor_surface_y(lo), floor_surface_y(lo + 1), k, going_up, stride)
+
+
+## The Classic figure's leg swing repeats every 2π / 0.33 px of walking (its phase is x * 0.33).
+const STAIR_CLASSIC_STRIDE := TAU / 0.33
 
 
 ## ST2: the feet of someone out on the street: on the pavement, a little in front of the building
@@ -963,7 +1049,10 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 		PeopleArt.draw_lying(rec, lie[0], lie[1], look(p), shade, detail, lie[2])
 		drawn_lying += 1
 	else:
-		var phase := foot.x * 0.33 + (foot.y * 0.2 if p.state == Person.State.ON_STAIRS else 0.0)
+		# (on the stairs: the length walked along the flight, so the legs keep pace up and down)
+		var phase := foot.x * 0.33
+		if p.state == Person.State.ON_STAIRS and p.current_leg() != null:
+			phase = float(stairs_walk_view(p)[2]) * facing * 0.33
 		var type_phase := anim_time * 9.0 + float(p.id % 97) if typing else -1.0
 		var founder := p.kind == Person.Kind.FOUNDER
 		var as_sprite := _batch != null and sit <= 0.0 and not typing
@@ -1017,7 +1106,9 @@ func _sprite_cell(p: Person, foot: Vector2, facing: float, moving: bool, sheet: 
 		if _settle.has(p.id) and sheet == sprites:
 			return Vector2i(int(_settle[p.id]), SpritePeople.MODE_SETTLE)
 		return Vector2i(sheet.stand_cell(), -1)
-	var dist := foot.x + (absf(foot.y) * 0.6 * facing if p.state == Person.State.ON_STAIRS else 0.0)
+	var dist := foot.x
+	if p.state == Person.State.ON_STAIRS and p.current_leg() != null:
+		dist = float(stairs_walk_view(p)[2]) * facing # (frame_for reads x * facing: the stair cycle)
 	var idp := SpritePeople.phase_for_id(p.id)
 	var mo: Variant = _motion.get(p.id)
 	if mo == null or not sheet.has_transitions():
