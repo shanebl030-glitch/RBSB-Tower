@@ -185,4 +185,53 @@ settle: it went from about the third-last stop cell straight to the standing fra
 - *Before.* Previously the game jumped from about 2,100–2,700 differing pixels straight to standing.
 - *Texture memory.* Unchanged: the atlas keeps its 16 × 8 grid.
 
+## TI1-F: the founder's own takes (built 31 December 2026; awaiting Shano's private review)
+
+The TI1 proposal said the founder's private set "would be rendered with the same takes, so his identity
+and motion stay consistent". This is that step. It is presentation only: the simulation, saves and travel
+times are unchanged (a test runs his day with and without his takes and compares the save hash).
+
+**Assets (private, never committed or published).**
+- The approved takes (69_01 start, 16_33 stop) were re-baked on his frozen character spec, with the same
+  retarget settings as the generic takes. His approved appearance steps followed unchanged: the dark shoe,
+  the gold polo image and the face refinement.
+- Identity check at the rest pose (front and side): both take files are pixel-identical to his approved
+  walk file (maximum difference 0). The raw bake before those steps differs (maximum 223), which shows
+  the check can fail.
+- His format-2 set: the loop cells 0–33 are pixel-identical to his approved set at all four tiers
+  (48/96/192/288, maximum difference 0). It adds 52 start cells and 42 stop cells, with the settle
+  from cell 35 (7 cells). The standing cell is the captured standing pose, as for everyone.
+- Hand-off figures, founder (generic in brackets):
+  - start exit phase 0.7335 (0.733), match RMS 14.4 mm (13.1);
+  - stop entry phase 0.7330 (0.732), match RMS 20.7 mm (18.7);
+  - standing vs stop end 75 mm (63);
+  - pelvis-ahead −5.2 mm start, −5.4 mm stop (−4.8, −5.0).
+- His approved format-1 set is backed up privately with SHA-256 sums.
+
+**Drawing.**
+- The founder stands at his point in a room (outside cafés he holds no spot), so his walks start and end
+  there. A walk that began from standing (seen standing at the previous layout, first leg) plays his
+  start take. The last walk into a room where he stands plays his stop, then his settle by time after
+  arriving. Cafés and lift approaches work as for everyone else.
+- His cells come only from his own set, and only when it carries valid takes. With an old set (format 1)
+  he is drawn exactly as before.
+- What the drawing remembers of his walk is never saved. Just after loading a save in the middle of a
+  walk, or when it first sees him close to arriving, the drawing does not know where the walk began. He
+  then walks on the loop and stands without a settle, which is today's behaviour.
+
+**Tests (written first; they failed before the change).** `tests/integration/test_ti1f_founder.gd`:
+- he plays his start, stop and settle, all from his own set, with the settle only after his stop and
+  only forwards;
+- every set-off from standing on a walk long enough for it plays his start (23 of 25 in the test day; the
+  other two were walks too short to fit both takes, which then fit the stop alone, as for everyone);
+- an old set gives exactly his loop and standing cells;
+- the save is identical with and without his takes.
+
+**Real game, private set (3× zoom, one set-off and one arrival).**
+- 1×: standing 4 frames, start 19, fitted step 97, stop 13, settle 6, then standing.
+- Quarter speed: the same order.
+
+**Gate.** A private clip and stills go to Shano only. Nothing ships in a beta until he accepts it. TI2
+follows.
+
 Created By Shane BlackbuRn

@@ -38,6 +38,12 @@ var _motion: Dictionary = {}
 ## in a room after a walk that played the stop take (rebuilt with the layout; presentation only).
 var _settle: Dictionary = {}
 var _approach_first: Dictionary = {}
+## TI1-F: what the drawing remembers of the founder's walks (presentation only, never saved):
+## standing (seen standing at his point at the last layout), stand_x, trip (trip_since of the walk
+## being drawn), from_stand (that walk began from standing), start_x, leg, first_remain, and
+## arrive = [facing, walk px, from_stand, trip] of the walk that ended in a stop, for his settle.
+## Unknown after loading a save: he then walks on the loop and stands without a settle, as before.
+var _founder_walk: Dictionary = {}
 ## TI1 diagnostics per paint: sprite cells per mode, and walks that had a standstill but no fit.
 var transition_modes: Dictionary = {}
 var transition_misses: int = 0
@@ -970,11 +976,10 @@ func room_view(p: Person) -> Variant:
 		facing = 1.0 if door.x >= at.x else -1.0
 	elif k_in < 1.0 and full > 0.0:
 		facing = 1.0 if target.x >= origin.x else -1.0
-	elif full > 0.0 and rest >= 0.0 and float(place[2]) <= 0.0 and sprites != null and sprites.has_settle() \
-			and p.kind != Person.Kind.FOUNDER:
+	elif full > 0.0 and rest >= 0.0 and float(place[2]) <= 0.0 and _sheet_of(p) != null and _sheet_of(p).has_settle():
 		# Just arrived on foot at a standing place: settle into standing, still facing the way they walked.
 		var walk_facing := 1.0 if target.x >= origin.x else -1.0
-		var sc := _settle_cell(p, foot, walk_facing, rest * WALK_PX_PER_TICK, full, from_place)
+		var sc := _settle_cell(p, foot, walk_facing, rest * WALK_PX_PER_TICK, full, from_place, _sheet_of(p))
 		if sc >= 0:
 			_settle[p.id] = sc
 			facing = walk_facing
@@ -996,12 +1001,15 @@ func _founder_standing(p: Person) -> Variant:
 	if room == null:
 		return null
 	var foot := Vector2(x_to_world(p.x), floor_surface_y(p.floor))
+	_founder_walk["standing"] = true
+	_founder_walk["stand_x"] = foot.x
+	var settle := _founder_settle(p, foot)
 	var o := sim.founder_outing()
 	if o != null and o.task == Outing.Task.OFFICE and o.room_id == room.id and room.type_id == "manager_office" \
 			and p.x == FounderDay.manager_desk_x(room):
 		var seat: Array = RoomArt.manager_seat(Vector2(room.width * WorldGrid.BAY_W, WorldGrid.FLOOR_H))
 		if founder_uses_sprites():
-			return [foot, seat[1], false, 1.0, 0.0, 0.0, null, false]
+			return [foot, settle[1] if not settle.is_empty() else seat[1], false, 1.0, 0.0, 0.0, null, false]
 		var since := float(p.room_since) if p.room_since >= 0 else -INF
 		var rest := float(sim.now()) + alpha - since
 		var until_out := INF if p.next_tick < 0 else float(p.next_tick) - (float(sim.now()) + alpha)
@@ -1009,7 +1017,31 @@ func _founder_standing(p: Person) -> Variant:
 		return [foot, seat[1], false, 1.0, sit, RoomArt.OFFICE_SEAT_H, null, sit >= 1.0]
 	var centre := WorldGrid.room_rect(room.bay, room.floor_index, room.width).get_center().x
 	var facing := 1.0 if centre >= foot.x else -1.0
+	if not settle.is_empty():
+		facing = settle[1] # settling into standing, still facing the way he walked
 	return [foot, facing, false, 1.0, 0.0, 0.0, null, false]
+
+
+## TI1-F: [settle cell, facing] while the founder settles into standing at his point after a walk
+## that played his stop take, else []. From his own set only, and only when it has a settle.
+func _founder_settle(p: Person, foot: Vector2) -> Array:
+	var arr: Array = _founder_walk.get("arrive", [])
+	if arr.is_empty() or founder_sprites == null or not founder_sprites.has_settle() or p.room_since < 0 \
+			or p.room_since < int(arr[3]):
+		return []
+	var rest := float(sim.now()) + alpha - float(p.room_since)
+	if rest < 0.0:
+		return []
+	var sc := _settle_cell(p, foot, float(arr[0]), rest * WALK_PX_PER_TICK, float(arr[1]), bool(arr[2]), founder_sprites)
+	if sc < 0:
+		return []
+	_settle[p.id] = sc
+	return [sc, float(arr[0])]
+
+
+## The sprite set a person is drawn with: the founder's own set (null without one), else the generic.
+func _sheet_of(p: Person) -> SpritePeople:
+	return founder_sprites if p.kind == Person.Kind.FOUNDER else sprites
 
 
 ## M3: whether Shano is drawn with his own sprite set (otherwise the Classic figure).
@@ -1102,8 +1134,8 @@ func _add_sprite(p: Person, foot: Vector2, facing: float, moving: bool, shade: f
 func _sprite_cell(p: Person, foot: Vector2, facing: float, moving: bool, sheet: SpritePeople) -> Vector2i:
 	var h := look(p).height
 	if not moving:
-		# (settle cells come from the generic set; the founder's own set has no takes yet: TI1-F)
-		if _settle.has(p.id) and sheet == sprites:
+		# (settle cells come from the person's own set: _sheet_of)
+		if _settle.has(p.id):
 			return Vector2i(int(_settle[p.id]), SpritePeople.MODE_SETTLE)
 		return Vector2i(sheet.stand_cell(), -1)
 	var dist := foot.x
@@ -1125,13 +1157,14 @@ func _sprite_cell(p: Person, foot: Vector2, facing: float, moving: bool, sheet: 
 ## TI1 refinement: the settle cell `rest_px` (px of walking time) after arriving at the end of a room walk
 ## of length `full`, or -1. Only when that walk played the stop take at its end (asked of plan_walk with
 ## the same arguments as the walk's last moment), so the settle never follows today's walk.
-func _settle_cell(p: Person, foot: Vector2, walk_facing: float, rest_px: float, full: float, from_place: bool) -> int:
+func _settle_cell(p: Person, foot: Vector2, walk_facing: float, rest_px: float, full: float, from_place: bool,
+		sheet: SpritePeople) -> int:
 	var h := look(p).height
-	var c := sprites.settle_cell(rest_px, h)
+	var c := sheet.settle_cell(rest_px, h)
 	if c < 0:
 		return -1
-	var region := full - sprites.stop_len_px(h)
-	var arrive := sprites.plan_walk(sprites.abs_phase(foot.x, walk_facing, h, SpritePeople.phase_for_id(p.id)), h,
+	var region := full - sheet.stop_len_px(h)
+	var arrive := sheet.plan_walk(sheet.abs_phase(foot.x, walk_facing, h, SpritePeople.phase_for_id(p.id)), h,
 			full if from_place else INF, 0.001, from_place, true, region)
 	return c if arrive.y == SpritePeople.MODE_STOP else -1
 
@@ -1156,12 +1189,71 @@ func _note_lift_approach(p: Person, feet: Vector2) -> void:
 	_motion[p.id] = [INF, remain, false, true, maxf(float(first[1]), remain)]
 
 
+## TI1-F: the founder's corridor walks with his own takes. He stands at his point in a room (no
+## spot outside cafés), so the walk itself starts and ends there: a walk that began from standing
+## (seen standing at the last layout, first leg) plays his start; the last walk into a room where
+## he stands plays his stop. Everything else (cafés, lifts) as for everyone. Presentation only.
+func _note_founder_walk(p: Person, feet: Vector2, facing: float) -> void:
+	var w := _founder_walk
+	var was_standing: bool = w.get("standing", false)
+	w["standing"] = false
+	if founder_sprites == null or not founder_sprites.has_transitions() or p.state != Person.State.WALKING:
+		return
+	var leg := p.current_leg()
+	if leg == null or leg.kind != TransportNetwork.LegKind.WALK:
+		return
+	if int(w.get("trip", -2)) != p.trip_since:
+		w["trip"] = p.trip_since
+		w["from_stand"] = was_standing and p.leg_index == 0
+		w["start_x"] = float(w.get("stand_x", feet.x))
+		w["arrive"] = []
+		w["leg"] = -1
+	var end_x := x_to_world(leg.x)
+	var remain := absf(end_x - feet.x)
+	if int(w["leg"]) != p.leg_index:
+		w["leg"] = p.leg_index
+		w["first_remain"] = remain
+	var from_stand: bool = w["from_stand"] and p.leg_index == 0
+	var walked := absf(feet.x - float(w["start_x"])) if from_stand else INF
+	var room := state.get_room(p.room_id)
+	var to_stand := not p.leaving and p.leg_index == p.legs.size() - 1 and room != null \
+			and not RoomSpots.shares_spots(state.rules.get_type(room.type_id))
+	var known := absf(end_x - float(w["start_x"])) if from_stand else maxf(float(w["first_remain"]), remain)
+	if to_stand:
+		_motion[p.id] = [walked, remain, from_stand, true, known]
+		w["arrive"] = [facing, known, from_stand, p.trip_since]
+	elif from_stand:
+		var mo: Variant = _motion.get(p.id)
+		if mo != null:
+			var m: Array = mo # walking to a lift (_note_lift_approach): the start as well
+			m[0] = walked
+			m[2] = true
+		else:
+			_motion[p.id] = [walked, INF, true, false, INF]
+
+
 ## TI1 diagnostics: cells per mode for every sprite person laid out now (no drawing).
 func transition_census() -> Dictionary:
 	var out: Dictionary = {}
 	for c: Vector2i in transition_cells().values():
 		out[c.y] = int(out.get(c.y, 0)) + 1
 	return out
+
+
+## TI1-F diagnostics: the founder's Vector2i(cell, mode) from his own set as laid out now, or
+## Vector2i(-1, -3) when he is not drawn with his own sprites (absent, seated, Classic, no set).
+func founder_cell() -> Vector2i:
+	if sprites == null or founder_sprites == null:
+		return Vector2i(-1, -3)
+	for e: Array in _layout_entries():
+		var p: Person = sim.people[e[0]]
+		if p.kind != Person.Kind.FOUNDER:
+			continue
+		var sit: float = e[5] if e.size() > 5 else 0.0
+		if sit > 0.0 or (e.size() > 7 and e[7] != null):
+			return Vector2i(-1, -3)
+		return _sprite_cell(p, e[1], e[2], e[3], founder_sprites)
+	return Vector2i(-1, -3)
 
 
 ## TI1: person id -> Vector2i(cell, mode) for every ordinary person laid out now (sprite style).
@@ -1383,6 +1475,8 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 					feet = at
 		if not exiting.has(pid) and not _leaving_queue.has(pid):
 			_note_lift_approach(p, feet)
+		if p.kind == Person.Kind.FOUNDER:
+			_note_founder_walk(p, feet, facing)
 		var shade := 1.0
 		if p.state == Person.State.WALKING and p.current_leg() != null and p.current_leg().kind == TransportNetwork.LegKind.STREET:
 			# ST2: stepping out into the sky's light (and back into the lobby's).

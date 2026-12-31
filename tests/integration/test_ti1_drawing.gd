@@ -140,7 +140,8 @@ func test_arrivals_settle_into_standing_by_time() -> void:
 	check(bad.is_empty(), "settle only follows the stop and plays forwards: %s" % ", ".join(bad.slice(0, 5)))
 
 
-## The founder's own set has no takes yet (TI1-F): he never gets a settle cell from the generic set.
+## The founder is never given a settle cell from the generic set: with his own set without takes (an
+## old set), he has none at all (TI1-F: test_ti1f_founder covers his own takes).
 func test_the_founder_never_gets_a_settle_cell_from_the_generic_set() -> void:
 	GameController.founder_atlas_dir_override = B1Fixtures.write_atlas(8, 3, [48, 96, 192], "founder")
 	await _open(B1Fixtures.write_transition_atlas(8, 6, 5, 8, null, [48, 96, 192], "", {"from": 3, "walk_m": [0.0, 0.3]}))
