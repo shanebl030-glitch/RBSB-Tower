@@ -278,7 +278,7 @@ beta until it is accepted.
 
 Created By Shane BlackbuRn
 
-## TI2 build status (31 December 2026): built, awaiting Shano's review
+## TI2 build status (31 December 2026): built; accepted by Shano (v2)
 
 **Asset (private, git-ignored, never published).**
 - Made in place from the approved 69_24 left turn (frames 330–520, 1.59 s): the body's own motion is
@@ -328,5 +328,14 @@ in from the standing pose.
 - The turn memory starts when the game is loaded, so a head standing at the doors in a loaded save turns
   again after the settle's time.
 - At high speeds the turn may be skipped between paints (drawing only).
+
+Created By Shane BlackbuRn
+
+## TI2 accepted (Shano, 31 December 2026)
+
+Shano reviewed the v2 clip (leg shift fixed) and answered "Accept TI2". This accepts the lift-queue pivot for the
+generic set as built in c32203a with the v2 private asset. It does not cover the founder's pivot (TI2-F, next, on
+his frozen spec, under its own review), TI3, room interiors or any public use of a likeness, and it authorises no
+merge or release. The asset stays private. Owner-hardware frame time and memory are still to be measured.
 
 Created By Shane BlackbuRn
