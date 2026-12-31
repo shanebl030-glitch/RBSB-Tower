@@ -377,3 +377,34 @@ Integration (installing it in his private set, tests that he pivots only as a qu
 real-game clip) waits for Shano's approval of the motion.
 
 Created By Shane BlackbuRn
+
+### TI2-F candidate v3: right-leg fix (after Shano's review)
+
+**Shano's feedback:** "It's just not a natural human turn … It's the right leg that is not natural."
+
+**Cause found.** The right foot stayed planted, pointing the old way, while the hips turned. The thigh turned with the
+hips, so the right knee twisted up to 154° away from the pelvis direction, buckling inwards across the other leg. In
+the real capture that twist never exceeds 13°.
+
+**Fix.** Two opt-in settings in the private pivot builder; the accepted generic pivot is rebuilt byte-identical
+without them.
+- The planted foot swivels on its ball with the captured foot's own rotation (about 30° before the right step).
+- The knee bends where it points in the standing pose, turned with the foot, so it stays over the toes.
+
+**Measured.**
+
+| Check | First candidate | v3 |
+| --- | --- | --- |
+| Right-knee twist against the pelvis, max | 154° | 27° |
+| Left-knee twist against the pelvis, max | 113° | 40° |
+| Rest-pose identity (max difference) | 0 | 0 |
+| First cell vs his standing cell | 1 / 8 px | 4 / 8 px (192 / 288 px, edge anti-aliasing only) |
+| Last cell vs first candidate's last cell | n/a | 0 / 1 px |
+
+- Distinct from the generic turn: arms, head and rhythm are unchanged from the first candidate. On the same figure,
+  28–65 % of pixels differ in every middle cell.
+- Time budget unchanged (1.59 s, 16 cells). No new motion source.
+
+Status: awaiting Shano's visual approval; not installed.
+
+Created By Shane BlackbuRn
