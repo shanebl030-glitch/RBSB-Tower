@@ -1139,7 +1139,8 @@ func open_pause_menu() -> void:
 
 
 func open_settings() -> void:
-	var d := Dialogs.SettingsDialog.new(settings, _sprite_people() != null)
+	var sheet := _sprite_people()
+	var d := Dialogs.SettingsDialog.new(settings, sheet != null, sheet.style_note() if sheet != null else SpritePeople.PLACEHOLDER_NOTE)
 	d.changed.connect(func() -> void:
 		_apply_settings()
 		settings.save_settings())
@@ -1151,7 +1152,8 @@ func open_help() -> void:
 
 
 func open_about() -> void:
-	Dialogs.AboutDialog.new(SpritePeople.ATTRIBUTION if _sprite_people() != null else "").open_in(modal_host)
+	var sheet := _sprite_people()
+	Dialogs.AboutDialog.new(sheet.attribution() if sheet != null else "").open_in(modal_host)
 
 
 func has_modal() -> bool:

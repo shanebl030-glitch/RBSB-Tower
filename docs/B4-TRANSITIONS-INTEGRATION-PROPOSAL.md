@@ -87,3 +87,51 @@ This is not built. It needs its own source review (69_16, turn in place) before 
 
 Unchanged: simulation speed, travel times, the frozen founder appearance, B4 licence and privacy limits, and
 the live CMU licence check before any public release. No merge, release or publication.
+
+## TI1 build status (31 December 2026): built, awaiting review
+**What is in the code**
+- `SpritePeople` reads atlas format 2: a grid holding the walk loop, then the start take, then the stop take.
+  - Per-take tables: start by distance since setting off (0–2.228 m); stop by remaining distance (1.565–0 m).
+  - Hand-off phases: start exit 0.733, stop entry 0.732.
+  - Standing uses the start take's first frame.
+- Invalid or missing tables drop the takes and keep the walk; format-1 sets load as before.
+- `plan_walk` picks start + stop, stop only, start only or the loop alone. It trims the loop's stride by at most
+  12 % over at most 4 strides, so each take begins in step. Nothing jumps or plays backwards.
+- Drawn: room walks (setting off, arriving from the door, place to place), the walk to a lift queue, and queue
+  shuffles. Simulation positions, times and saves are not touched.
+- The Settings People note and the About credit now name the start (subject 69) and stop (subject 16) captures
+  when the takes are installed.
+
+**Tests** (written first, all passing in this container):
+- `tests/unit/test_ti1_transitions.gd`: 15 tests;
+- `tests/integration/test_ti1_drawing.gd`: 2 tests, including an identical save hash with and without takes.
+
+**Measured in this container** (demo tower, private generic atlas, morning 07:30–10:00 and evening 16:30–19:00),
+counting drawn walking-person samples:
+
+| Span | Loop only | Start take | Stop take | Loop adjusted to meet a take |
+|---|---|---|---|---|
+| Morning | 2,160 | 142 | 332 | 625 |
+| Evening | 2,604 | 149 | 300 | 1,094 |
+
+- Walks that end in a standstill but are too short for the takes keep the plain loop and are counted:
+  787 samples in the morning and 661 in the evening.
+- Queue shuffles are only 5–11 px long, so they always keep the loop.
+
+**Memory and frame time** (software renderer in this container; owner-hardware figures still needed):
+- texture memory 26.8 MB → 93.3 MB (+66.5 MB), almost all from the native 288 px tier (123 cells instead of 34);
+- frame time unchanged within run-to-run noise.
+
+**Known limits**
+- The weight shift at the start and the settle at the stop follow distance, so they run at walking speed.
+  This is deliberate: travel times do not change.
+- When the stop take ends, the person switches to the standing frame. That is a small pop: up to 63 mm at the
+  wrists, about 1.5 px at tower zoom. Possible refinement: hold the stop's last pose instead.
+- In a lift queue only the person stopping at the door edge plays the stop take. People further back shuffle
+  with the loop.
+- A re-plan at a landing just after a stop take can still pop. The lift-approach alignment restarts after a
+  reload mid-approach.
+- The founder keeps format 1 (no takes) for this gate. Re-rendering his set is a separate step (TI1-F), checked
+  against his approved, frozen appearance.
+
+Created By Shane BlackbuRn

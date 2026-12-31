@@ -239,3 +239,22 @@ func test_walking_left_uses_the_same_takes_mirrored() -> void:
 	var left := sp.plan_walk(sp.abs_phase(-100.0, -1.0, H, 0.2), H, 10.0, 200.0, true, true)
 	check_eq(right, left, "distances, not directions, choose the cell")
 	check(sp.quad(Vector2(0, 0), -1.0, H, right.x, 1.0).flip, "drawn mirrored when facing left")
+
+
+func test_the_settings_note_says_what_the_installed_set_does() -> void:
+	var old := SpritePeople.load_from(B1Fixtures.write_atlas(8, 3))
+	check_eq(old.style_note(), SpritePeople.PLACEHOLDER_NOTE, "old set: the placeholder note as before")
+	var sp := _sheet()
+	check(sp.style_note().contains("start and stop"), "with takes: says people start and stop with captured motion")
+	check(sp.style_note().contains("held pose"), "and that standing is still one held pose")
+	check(not sp.style_note().contains("placeholder pose until"), "no longer claims the walk-frame placeholder")
+
+
+func test_the_about_credit_names_every_captured_subject_in_use() -> void:
+	var old := SpritePeople.load_from(B1Fixtures.write_atlas(8, 3))
+	check_eq(old.attribution(), SpritePeople.ATTRIBUTION, "old set: the walk's credit as before")
+	var sp := _sheet()
+	var a := sp.attribution()
+	check(a.begins_with(SpritePeople.ATTRIBUTION), "keeps the walk's credit")
+	check(a.contains("subject 69") and a.contains("subject 16"), "adds the start (69) and stop (16) subjects")
+	check(a.contains("NSF EIA-0196217"), "keeps the NSF acknowledgement")

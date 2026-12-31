@@ -28,6 +28,9 @@ const FOUNDER_SUBJECT := "founder"
 const ATTRIBUTION := "People sprites rendered from MakeHuman assets (CC0 1.0, makehumancommunity.org) with MPFB. Walk motion: CMU Graphics Lab Motion Capture Database, subject 35 trial 01 (BVH conversion by Bruce Hahne). The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 const PLACEHOLDER_NOTE := "Standing, queuing and waiting use a held frame from the walk: a placeholder pose until captured idle motion is approved."
 
+## TI1: the settings note when the installed set has the start and stop takes.
+const TRANSITIONS_NOTE := "People start and stop walking with captured motion (preview). Standing is one held pose from that capture; idle movement is not made yet."
+
 ## One sprite to draw: where (world px), which atlas cell, mirrored or not.
 class Quad:
 	var tier: int
@@ -173,6 +176,23 @@ static func _load(dir: String, founder: bool) -> SpritePeople:
 		if sp.transitions_reason != "":
 			sp._clear_takes()
 	return sp
+
+
+## Required credit for the installed set: the walk, plus (TI1) the start and stop takes' subjects.
+func attribution() -> String:
+	if not has_transitions():
+		return ATTRIBUTION
+	return ATTRIBUTION + " Start and stop motion: the same database, subject 69 trial 01 and subject 16 trial 33, blended into the walk."
+
+
+## What the People style note should say for this set.
+func style_note() -> String:
+	return TRANSITIONS_NOTE if has_transitions() else PLACEHOLDER_NOTE
+
+
+## How far before a standstill the stop take begins, for a figure `height` px tall (0 without takes).
+func stop_len_px(height: float) -> float:
+	return stop_remain[0] * height / char_height_m if has_transitions() else 0.0
 
 
 ## Rows of cells in each tier's atlas.

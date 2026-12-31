@@ -30,6 +30,14 @@ var _batch: SpriteBatch = null
 ## FS1: Shano's own set (private; null when not installed). Used only while `sprites` is on
 ## (MakeHuman style) and only for the founder; without it he is drawn as his Classic figure.
 var founder_sprites: SpritePeople = null
+## TI1: per person while walking with a known standstill: [px since setting off (INF unknown), px
+## left (INF unknown), from standing, to standing, known straight length to the end (INF unknown)].
+## Filled by the layout each paint; read when choosing sprite cells. Presentation only.
+var _motion: Dictionary = {}
+var _approach_first: Dictionary = {}
+## TI1 diagnostics per paint: sprite cells per mode, and walks that had a standstill but no fit.
+var transition_modes: Dictionary = {}
+var transition_misses: int = 0
 var _founder_batch: SpriteBatch = null
 ## This frame: the founder drawn with his own sprites (0 or 1) / as his Classic figure.
 var drawn_founder_sprites: int = 0
@@ -160,6 +168,8 @@ func _draw() -> void:
 	if state == null:
 		return
 	drawn_sprites = 0
+	transition_modes.clear()
+	transition_misses = 0
 	drawn_founder_sprites = 0
 	drawn_founder_classic = 0
 	sprite_tiers.clear()
@@ -815,6 +825,8 @@ func room_view(p: Person) -> Variant:
 	# Where the walk to this place starts, and when.
 	var origin := door
 	var origin_shade := 1.0
+	# TI1: true when the walk to this place began from standing at a previous place.
+	var from_place := false
 	var t0 := -INF if p.room_since < 0 else float(p.room_since)
 	# Once the walk from the previous place is surely over (longer ago than crossing the room and
 	# sitting or lying down), where it began no longer changes anything drawn: skip looking it up.
@@ -830,10 +842,12 @@ func room_view(p: Person) -> Variant:
 			origin = pp[0]
 			origin_shade = pp[3]
 			t0 = float(seg.start)
+			from_place = true
 			# Came in only just before this activity began: start from where they then were.
 			if p.room_since >= 0 and float(seg.start - p.room_since) < door.distance_to(origin) / WALK_PX_PER_TICK + 2.0:
 				origin = door.lerp(origin, clampf(float(seg.start - p.room_since) * WALK_PX_PER_TICK / maxf(door.distance_to(origin), 0.001), 0.0, 1.0))
 				origin_shade = lerpf(1.0, origin_shade, 0.5)
+				from_place = false
 	var full := origin.distance_to(target)
 	var k_in := clampf((now - t0) * WALK_PX_PER_TICK / full, 0.0, 1.0) if full > 0.0 else 1.0
 	var at := origin.lerp(target, k_in)
@@ -856,6 +870,12 @@ func room_view(p: Person) -> Variant:
 	var foot := door.lerp(at, k_out)
 	shade = lerpf(1.0, shade, k_out)
 	var moving := k_in < 1.0 or k_out < 1.0
+	if k_out < 1.0:
+		# Setting off towards the door, then walking on into the corridor in the ordinary step.
+		_motion[p.id] = [(1.0 - k_out) * out_d, k_out * out_d, k_in >= 1.0, false, INF]
+	elif k_in < 1.0:
+		# Arriving at their place: from standing at a previous place, or walking in from the door.
+		_motion[p.id] = [k_in * full if from_place else INF, (1.0 - k_in) * full, from_place, true, full]
 	var facing: float = place[1]
 	if k_out < 1.0:
 		facing = 1.0 if door.x >= at.x else -1.0
@@ -966,14 +986,79 @@ func _add_sprite(p: Person, foot: Vector2, facing: float, moving: bool, shade: f
 		sheet = sprites
 		batch = _batch
 	var h := look(p).height
-	var dist := foot.x + (absf(foot.y) * 0.6 * facing if p.state == Person.State.ON_STAIRS else 0.0)
-	var frame := sheet.frame_for(dist, facing, h, moving, SpritePeople.phase_for_id(p.id))
-	var q := sheet.quad(foot, facing, h, frame, _zoom_now)
+	var cm := _sprite_cell(p, foot, facing, moving, sheet)
+	transition_modes[cm.y] = int(transition_modes.get(cm.y, 0)) + 1
+	var q := sheet.quad(foot, facing, h, cm.x, _zoom_now)
 	var tex := sheet.textures[q.tier]
 	batch.add(q, shade, Vector2(tex.get_width(), tex.get_height()))
 	drawn_sprites += 1
 	sprite_tiers[q.tier] = sprite_tiers.get(q.tier, 0) + 1
 	max_sprite_magnification = maxf(max_sprite_magnification, sheet.magnification(h * _zoom_now))
+
+
+## TI1: the atlas cell and mode (Vector2i) for a sprite person: the start or stop take where their
+## walk has a known standstill (SpritePeople.plan_walk), else the loop exactly as before. Standing:
+## the set's standing cell (-1 mode). Mode -2: walking with a standstill known but nothing fitting.
+func _sprite_cell(p: Person, foot: Vector2, facing: float, moving: bool, sheet: SpritePeople) -> Vector2i:
+	var h := look(p).height
+	if not moving:
+		return Vector2i(sheet.stand_cell(), -1)
+	var dist := foot.x + (absf(foot.y) * 0.6 * facing if p.state == Person.State.ON_STAIRS else 0.0)
+	var idp := SpritePeople.phase_for_id(p.id)
+	var mo: Variant = _motion.get(p.id)
+	if mo == null or not sheet.has_transitions():
+		return Vector2i(sheet.frame_for(dist, facing, h, true, idp), SpritePeople.MODE_LOOP)
+	var m: Array = mo
+	var known: float = m[4]
+	var region := known - sheet.stop_len_px(h) if known < INF else INF
+	var plan := sheet.plan_walk(sheet.abs_phase(dist, facing, h, idp), h, m[0], m[1], m[2], m[3], region)
+	if plan.y == SpritePeople.MODE_LOOP and (bool(m[2]) or bool(m[3])):
+		transition_misses += 1
+	return plan
+
+
+## TI1: someone walking to a lift is drawn arriving at the door edge on their queue side
+## (_lift_approach); that is where they stop. The approach for lining up the step is bounded by how
+## far from the doors they were first seen on this leg (remembered per person, presentation only).
+func _note_lift_approach(p: Person, feet: Vector2) -> void:
+	if p.state != Person.State.WALKING:
+		return
+	var leg := p.current_leg()
+	var next := p.leg_index + 1
+	if leg == null or next >= p.legs.size() or p.legs[next].kind != TransportNetwork.LegKind.LIFT or leg.x == p.x:
+		return
+	var edge := x_to_world(leg.x) + queue_side(signi(p.legs[next].to_floor - p.legs[next].floor)) * QUEUE_START
+	var remain := absf(feet.x - edge)
+	var key := "%d:%d:%d" % [p.leg_index, leg.x, p.floor]
+	var first: Array = _approach_first.get(p.id, [])
+	if first.is_empty() or first[0] != key:
+		first = [key, remain]
+		_approach_first[p.id] = first
+	_motion[p.id] = [INF, remain, false, true, maxf(float(first[1]), remain)]
+
+
+## TI1 diagnostics: cells per mode for every sprite person laid out now (no drawing).
+func transition_census() -> Dictionary:
+	var out: Dictionary = {}
+	for c: Vector2i in transition_cells().values():
+		out[c.y] = int(out.get(c.y, 0)) + 1
+	return out
+
+
+## TI1: person id -> Vector2i(cell, mode) for every ordinary person laid out now (sprite style).
+func transition_cells() -> Dictionary:
+	var out: Dictionary = {}
+	if sprites == null:
+		return out
+	for e: Array in _layout_entries():
+		var p: Person = sim.people[e[0]]
+		if p.kind == Person.Kind.FOUNDER:
+			continue
+		var sit: float = e[5] if e.size() > 5 else 0.0
+		if sit > 0.0 or (e.size() > 7 and e[7] != null):
+			continue
+		out[p.id] = _sprite_cell(p, e[1], e[2], e[3], sprites)
+	return out
 
 
 ## Where a boarder crossing the doors is drawn: Vector3(world x, feet y, facing). They move from
@@ -1055,6 +1140,7 @@ func people_layout() -> Dictionary:
 ## entries add sit and seat height), in draw order: people in rooms first (back row first), then
 ## the queue lane, then people crossing doors and walking.
 func _layout_entries(view: Rect2 = Rect2()) -> Array:
+	_motion.clear()
 	var out: Array = []
 	var front: Array = []
 	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car
@@ -1101,6 +1187,11 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 		if v != null:
 			var pv: Vector3 = v
 			var walking := absf(pv.z - queue_side(p.lift_direction())) < 0.01
+			if walking and place >= 0.0:
+				# TI1: walking out from the doors to their place (they stopped at the doors).
+				var off := QUEUE_START + place * QUEUE_GAP
+				var d := QUEUE_START + (sim.now() - p.wait_since + alpha) * WALK_PX_PER_TICK
+				_motion[pid] = [d - QUEUE_START, maxf(off - d, 0.0), true, true, off - QUEUE_START]
 			var feet := Vector2(pv.x, pv.y - QUEUE_LANE_RISE)
 			var facing := pv.z
 			if _queued_at.has(pid) and not _queue_shift.has(pid):
@@ -1116,6 +1207,8 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 					var at := (qs[0] as Vector2).lerp(feet, k)
 					if absf(feet.x - at.x) > 0.01:
 						facing = signf(feet.x - at.x)
+					var len := (qs[0] as Vector2).distance_to(feet)
+					_motion[pid] = [k * len, (1.0 - k) * len, true, true, len]
 					feet = at
 					walking = true
 			out.append([pid, feet, facing, walking, QUEUE_SHADE])
@@ -1168,6 +1261,8 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 					if absf(feet.x - at.x) > 0.01:
 						facing = signf(feet.x - at.x)
 					feet = at
+		if not exiting.has(pid) and not _leaving_queue.has(pid):
+			_note_lift_approach(p, feet)
 		var shade := 1.0
 		if p.state == Person.State.WALKING and p.current_leg() != null and p.current_leg().kind == TransportNetwork.LegKind.STREET:
 			# ST2: stepping out into the sky's light (and back into the lobby's).
@@ -1178,6 +1273,9 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 	for pid: int in _street_from.keys():
 		if not street_now.has(pid):
 			_street_from.erase(pid)
+	for pid: int in _approach_first.keys():
+		if not _motion.has(pid):
+			_approach_first.erase(pid)
 	for pid: int in _leaving_queue.keys():
 		var lp: Person = sim.people.get(pid)
 		if lp == null or lp.state != Person.State.WALKING:

@@ -547,7 +547,7 @@ class SaveLoadDialog extends ModalDialog:
 class SettingsDialog extends ModalDialog:
 	signal changed
 
-	func _init(settings: SettingsStore, people_sprites_installed: bool = false) -> void:
+	func _init(settings: SettingsStore, people_sprites_installed: bool = false, people_note: String = SpritePeople.PLACEHOLDER_NOTE) -> void:
 		super()
 		name = "SettingsDialog"
 		add_title("Settings")
@@ -586,7 +586,7 @@ class SettingsDialog extends ModalDialog:
 				func(i: int) -> void:
 					settings.choose_people_style(SettingsStore.PEOPLE_STYLES[i])
 					changed.emit())
-		var note := SpritePeople.PLACEHOLDER_NOTE + " Sitting, sleeping and lift riders stay Classic for now."
+		var note := people_note + " Sitting, sleeping and lift riders stay Classic for now."
 		if not people_sprites_installed:
 			var mh := content.find_child("PeopleStyleChoice1", true, false) as Button
 			if mh != null:
