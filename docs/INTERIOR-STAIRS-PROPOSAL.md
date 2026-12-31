@@ -177,4 +177,21 @@ distance:
   stride, not the Classic swing. His pace is still right; only the hand-over at the ends can be off.
 - Not yet checked on owner hardware.
 
+**Rendered check and owner playtest (Private Beta 8, build 799afa5).**
+
+- **Rendered check (official engine, software renderer).**
+  - **Test tower:** a lift-free tower with basement (−2/−1), street-level (−1/0), ground (0/1) and
+    upper flights.
+  - **Run:** in real time at 1×, 3× and 10×, plus pause and save/reload mid-climb.
+  - **Who:** sprite people (96 looks), the founder's own set, and Classic figures.
+  - **Result:** no walk cycle ran backwards or stalled on the treads, on any flight, in either
+    direction, at any speed.
+  - **Before the fix, on the same tower:** the old cycle ran at −0.22× going down above ground,
+    and at −0.14 to −0.22× going up the basement and street-level flights. That is why sliding
+    was seen both ways.
+- **Owner playtest (1 January 2027, NZ, James 8262115179).** Shano installed Beta 8 and confirmed
+  the stair sliding is fixed. This clears the stair-sliding hold.
+  - It does **not** accept the future tread-contact stair motion, which remains a separate B4 gate.
+  - It does not cover every hardware, save-upgrade or speed case.
+
 Created By Shane BlackbuRn
