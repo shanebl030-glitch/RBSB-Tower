@@ -33,10 +33,16 @@ static func write_atlas(frames: int = 8, held: int = 3, sizes: Array = [48, 96, 
 ## take (`start_cells`) and a stop take (`stop_cells`), `columns` cells per row, with the takes'
 ## distance tables and hand-off phases. `takes_override` replaces the "takes" entry (invalid tables).
 static func write_transition_atlas(frames: int = 8, start_cells: int = 6, stop_cells: int = 5, columns: int = 8,
-		takes_override: Variant = null, sizes: Array = [48, 96, 192], subject: String = "", settle: Variant = null) -> String:
+		takes_override: Variant = null, sizes: Array = [48, 96, 192], subject: String = "", settle: Variant = null,
+		pivot: Variant = null) -> String:
 	var dir := TestCase.run_dir().path_join("people_atlas_ti1_%d" % randi())
 	DirAccess.make_dir_recursive_absolute(dir)
 	var cells := frames + start_cells + stop_cells
+	# Optional TI2 pivot: {"walk_m": [...]} appended after the stop (its cells counted in), "first" optional.
+	var pivot_n := 0
+	if pivot is Dictionary and typeof((pivot as Dictionary).get("walk_m")) == TYPE_ARRAY:
+		pivot_n = ((pivot as Dictionary)["walk_m"] as Array).size()
+	cells += pivot_n
 	var rows := ceili(float(cells) / float(columns))
 	var tiers := {}
 	for px: int in sizes:
@@ -64,6 +70,11 @@ static func write_transition_atlas(frames: int = 8, start_cells: int = 6, stop_c
 	# walking time from the first settle cell).
 	if settle != null:
 		(takes["stop"] as Dictionary)["settle"] = settle
+	if pivot is Dictionary:
+		var pv: Dictionary = (pivot as Dictionary).duplicate()
+		if not pv.has("first"):
+			pv["first"] = frames + start_cells + stop_cells
+		takes["pivot"] = pv
 	if takes_override != null:
 		takes = takes_override
 	var meta := {"format": 2, "frames": frames, "held_frame": 3, "cells": cells, "columns": columns, "stride_m": 1.5,

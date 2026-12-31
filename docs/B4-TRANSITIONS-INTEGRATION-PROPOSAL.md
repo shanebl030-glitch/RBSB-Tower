@@ -277,3 +277,49 @@ place and never stand at it.
 beta until it is accepted.
 
 Created By Shane BlackbuRn
+
+## TI2 build status (31 December 2026): built, awaiting Shano's review
+
+**Asset (private, git-ignored, never published).**
+- Made in place from the approved 69_24 left turn (frames 330–520, 1.59 s): the body's own motion is
+  kept, the travel removed, and both steps re-placed on the spot by leg IK. It begins in the captured
+  standing pose (start_69_01 frame 0) and ends in that pose turned 90°, back to the camera.
+- Retargeted with exactly the take settings (same ground calibration: pelvis shift 22.3 mm).
+- Measured on the shoe mesh after retargeting: planted foot slide left 2.1 mm and 0.2 mm, right 1.9 mm
+  over the main stance and 10.7 mm over the blend into the turn; pelvis turns −4.4° → 85.6°.
+- 16 cells at equal time steps, rendered with the atlas camera held on the standing spot; appended to the
+  generic format-2 atlas after the stop (cells 128–143), with `takes.pivot = {first, walk_m, times_s}`.
+- Start match: the first pivot cell differs from the standing cell on about 10 % of the figure's pixels
+  (legs only; 478 of 4,761 px at 192 px, 1,059 of 10,326 px at 288 px). It shows as a small leg shift
+  where the turn starts and ends. Under review with the clip.
+- Texture memory: 9 atlas rows instead of 8 (+12.5 % for the generic set).
+
+**Game.**
+- `SpritePeople` reads the optional pivot; an invalid one is dropped with a reason and the takes kept.
+- Only the head of a lift queue, once standing at the doors for the settle's time, turns to face them at
+  the take's own pace and holds it. When their car's doors begin to open at their floor, they turn back.
+  The turn back lasts at most the door opening plus one transfer less two ticks, so they are round before
+  the step in ends. If the car leaves without them, they turn to the doors again from where they were.
+- Presentation only: queue order, boarding, travel times and saves are unchanged (identical save hash).
+- The founder's set has no pivot yet, so he stays in profile.
+
+**Tests (written first; seen failing, now passing).**
+- `tests/unit/test_ti2_pivot.gd`: 5 tests (loading, forwards by time and hold, backwards, invalid
+  tables, sets without one).
+- `tests/integration/test_ti2_pivot_drawing.gd`: 2 tests. Only queue heads (or that person boarding)
+  pivot; everyone else is drawn exactly as without it; the save is identical; nobody turns before the
+  settle's time; boarders are at least two-thirds round as they step in, only turn further back, and are
+  fully round for the last quarter of the step in.
+
+**Real game (private generic set, demo tower, 3× zoom).** A queue head stood at the doors, turned in 17
+ticks, held facing the doors for 123 ticks, turned back over 11 ticks as the doors opened, and stepped
+in from the standing pose.
+
+**Known limits.**
+- Someone who gives up on a queue while facing the doors (L1 lunch-goers) turns to profile at once as
+  they walk off.
+- The turn memory starts when the game is loaded, so a head standing at the doors in a loaded save turns
+  again after the settle's time.
+- At high speeds the turn may be skipped between paints (drawing only).
+
+Created By Shane BlackbuRn

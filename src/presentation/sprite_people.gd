@@ -75,10 +75,20 @@ var transitions_reason: String = ""
 ## as metres of walking at the walk's own pace, rising from 0 (one value per settle cell).
 ## Mode for a settle cell drawn after arriving (census only).
 const MODE_SETTLE := 4
+## TI2: a pivot cell (census only).
+const MODE_PIVOT := 5
 var settle_from: int = -1
 var settle_walk: PackedFloat32Array = PackedFloat32Array()
 ## Why a set's settle was not used ("" when it was, or the set has none).
 var settle_reason: String = ""
+## TI2 (approved "stop then pivot", 31 December 2026): an optional on-the-spot pivot, from the standing
+## pose (facing along the corridor) to facing away from the camera, played by time like the settle and
+## backwards to turn back. `pivot_walk` is that time as metres of walking at the walk's own pace, rising
+## from 0 (one value per cell); the cells follow on from `pivot_first`. -1 / empty without one.
+var pivot_first: int = -1
+var pivot_walk: PackedFloat32Array = PackedFloat32Array()
+## Why a set's pivot was not used ("" when it was, or the set has none).
+var pivot_reason: String = ""
 var stride_m: float = 0.0
 var char_height_m: float = 0.0
 var textures: Dictionary[int, Texture2D] = {}
@@ -261,6 +271,37 @@ func _read_takes(t: Variant) -> String:
 	stop_entry_phase = float(np)
 	_stand_cell = stand
 	settle_reason = _read_settle(sp_.get("settle"))
+	pivot_reason = _read_pivot(d.get("pivot"))
+	return ""
+
+
+## Reads the optional pivot; "" when valid or absent, else the reason (the takes stay in use without it).
+func _read_pivot(v: Variant) -> String:
+	pivot_first = -1
+	pivot_walk = PackedFloat32Array()
+	if v == null:
+		return ""
+	if typeof(v) != TYPE_DICTIONARY:
+		return "pivot is not a dictionary"
+	var d: Dictionary = v
+	var raw: Variant = d.get("walk_m")
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() < 2 or (raw as Array).size() > 64:
+		return "pivot walk_m missing, too short or too long"
+	var w := PackedFloat32Array()
+	for x: Variant in raw:
+		if not (x is int or x is float) or not is_finite(float(x)) or float(x) < 0.0 or float(x) > 10.0:
+			return "pivot walk_m must be finite numbers up to 10 m"
+		w.append(float(x))
+	if w[0] != 0.0:
+		return "pivot walk_m must start at 0"
+	for i in range(1, w.size()):
+		if w[i] <= w[i - 1]:
+			return "pivot walk_m must rise"
+	var f: Variant = d.get("first")
+	if not (f is int or f is float) or int(f) < frames or int(f) + w.size() > cells:
+		return "pivot cells outside the atlas or over the walk loop"
+	pivot_first = int(f)
+	pivot_walk = w
 	return ""
 
 
@@ -293,6 +334,37 @@ func _read_settle(v: Variant) -> String:
 	settle_from = int(f)
 	settle_walk = w
 	return ""
+
+
+func has_pivot() -> bool:
+	return has_transitions() and pivot_first >= 0
+
+
+## The pivot's last cell: standing, facing away from the camera (-1 without a pivot).
+func pivot_away_cell() -> int:
+	return pivot_first + pivot_walk.size() - 1 if has_pivot() else -1
+
+
+## How long the pivot lasts, as px of walking for a figure `height` px tall (0 without).
+func pivot_px(height: float) -> float:
+	return pivot_walk[-1] * height / char_height_m if has_pivot() else 0.0
+
+
+## The pivot cell `t_px` (px of walking time) after it began: playing forwards, then holding the
+## facing-away cell; -1 before it begins or without a pivot.
+func pivot_cell(t_px: float, height: float) -> int:
+	if not has_pivot() or t_px < 0.0:
+		return -1
+	return pivot_first + _rising_index(pivot_walk, t_px * char_height_m / height + 1e-5)
+
+
+## Turning back: the pivot played backwards `t_px` after it began, from facing away round to the
+## first cell; -1 once it is over (the standing or walking cell follows), before it begins, or without one.
+func pivot_back_cell(t_px: float, height: float) -> int:
+	if not has_pivot() or t_px < 0.0 or t_px > pivot_px(height):
+		return -1
+	var back := pivot_walk[-1] - t_px * char_height_m / height
+	return pivot_first + _rising_index(pivot_walk, maxf(back, 0.0) + 1e-5)
 
 
 func has_settle() -> bool:
@@ -332,6 +404,8 @@ func _clear_takes() -> void:
 	_stand_cell = -1
 	settle_from = -1
 	settle_walk = PackedFloat32Array()
+	pivot_first = -1
+	pivot_walk = PackedFloat32Array()
 
 
 ## Loop phase in cycles [0, 1) for a figure at world x, as the walk has always been drawn (the

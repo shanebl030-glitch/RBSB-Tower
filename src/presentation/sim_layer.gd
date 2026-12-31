@@ -37,6 +37,16 @@ var _motion: Dictionary = {}
 ## TI1 refinement: person id -> the stop's settle cell for someone who has just arrived at their place
 ## in a room after a walk that played the stop take (rebuilt with the layout; presentation only).
 var _settle: Dictionary = {}
+## TI2 (approved "stop then pivot", 31 December 2026): the head of a lift queue turns on the spot to
+## face the doors once standing there for the settle's time, holds it, and turns back when their car's
+## doors open. `_pivot` maps person id -> the pivot cell drawn now (rebuilt with the layout);
+## `_pivot_turn` remembers each turn as [angle (0 profile .. 1 facing the doors) at t0, t0 in ticks,
+## direction +1 turning to the doors / -1 turning back]; `_pivot_still` the tick each head was first
+## seen standing at the front. Presentation only, for the sim it was made for.
+var _pivot: Dictionary = {}
+var _pivot_turn: Dictionary = {}
+var _pivot_still: Dictionary = {}
+var _pivot_sim: TowerSim = null
 var _approach_first: Dictionary = {}
 ## TI1-F: what the drawing remembers of the founder's walks (presentation only, never saved):
 ## standing (seen standing at his point at the last layout), stand_x, trip (trip_since of the walk
@@ -1040,6 +1050,70 @@ func _founder_settle(p: Person, foot: Vector2) -> Array:
 
 
 ## The sprite set a person is drawn with: the founder's own set (null without one), else the generic.
+## TI2: advances every queue head's and boarder's turn to time `t` (ticks) and fills `_pivot`. The turn
+## to the doors starts once a head has stood at the front for the settle's time and plays at the take's
+## own pace; the turn back starts when their car's doors begin to open at their floor and lasts at most
+## the door opening plus one transfer less two ticks, so they are round before the step in ends. If the car leaves
+## without them they turn to the doors again from where they were (no jump). Only sets with a pivot.
+func _update_pivots(heads: Dictionary, boarders: Dictionary, t: float) -> void:
+	if _pivot_sim != sim:
+		_pivot_sim = sim
+		_pivot_turn.clear()
+		_pivot_still.clear()
+	for pid: int in _pivot_still.keys():
+		if not heads.has(pid):
+			_pivot_still.erase(pid)
+	for pid: int in _pivot_turn.keys():
+		if not heads.has(pid) and not boarders.has(pid):
+			_pivot_turn.erase(pid)
+	for pid: int in heads:
+		if not _pivot_still.has(pid):
+			_pivot_still[pid] = t
+	for pid: int in heads.keys() + boarders.keys():
+		var p: Person = sim.people[pid]
+		var sheet := _sheet_of(p)
+		if sheet == null or not sheet.has_pivot():
+			continue
+		var h := look(p).height
+		var t_fwd := maxf(1.0, sheet.pivot_px(h) / WALK_PX_PER_TICK)
+		# (doors are first seen opening one tick after they start; finish a tick before the step ends)
+		var t_back := minf(t_fwd, float(LiftCar.DOOR_TICKS + LiftCar.TRANSFER_TICKS - 2))
+		var want := -1.0 if boarders.has(pid) or _doors_opening_for(p) else 1.0
+		var m: Array = _pivot_turn.get(pid, [])
+		if m.is_empty():
+			if want < 0.0:
+				continue # (never turned: nothing to turn back)
+			m = [0.0, float(_pivot_still[pid]) + sheet.settle_px(h) / WALK_PX_PER_TICK, 1.0]
+		elif float(m[2]) != want:
+			m = [_pivot_angle(m, t, t_fwd, t_back), t, want]
+		_pivot_turn[pid] = m
+		var a := _pivot_angle(m, t, t_fwd, t_back)
+		if a > 0.0:
+			_pivot[pid] = sheet.pivot_cell(a * sheet.pivot_px(h), h)
+
+
+## TI2: the turn's angle (0 profile .. 1 facing the doors) at `t` for a remembered turn.
+static func _pivot_angle(m: Array, t: float, t_fwd: float, t_back: float) -> float:
+	var d := t - float(m[1])
+	if float(m[2]) > 0.0:
+		return clampf(float(m[0]) + maxf(d, 0.0) / t_fwd, 0.0, 1.0)
+	return clampf(float(m[0]) - maxf(d, 0.0) / t_back, 0.0, 1.0)
+
+
+## TI2: whether the car of the queue `p` stands in is opening its doors at their floor, or has them open
+## and is going their way (they will step in): the moment to turn back to the doors' side.
+func _doors_opening_for(p: Person) -> bool:
+	if not _queue_of.has(p.id):
+		return false
+	var key: Vector3i = _queue_of[p.id]
+	var car: LiftCar = sim.cars.get(key.x)
+	if car == null or not car.at_floor() or car.floor_index() != key.y:
+		return false
+	if car.door == LiftCar.Door.OPENING:
+		return true
+	return car.door == LiftCar.Door.OPEN and car.stop_dir == p.lift_direction()
+
+
 func _sheet_of(p: Person) -> SpritePeople:
 	return founder_sprites if p.kind == Person.Kind.FOUNDER else sprites
 
@@ -1133,6 +1207,8 @@ func _add_sprite(p: Person, foot: Vector2, facing: float, moving: bool, shade: f
 ## the set's standing cell (-1 mode). Mode -2: walking with a standstill known but nothing fitting.
 func _sprite_cell(p: Person, foot: Vector2, facing: float, moving: bool, sheet: SpritePeople) -> Vector2i:
 	var h := look(p).height
+	if _pivot.has(p.id) and sheet == _sheet_of(p):
+		return Vector2i(int(_pivot[p.id]), SpritePeople.MODE_PIVOT)
 	if not moving:
 		# (settle cells come from the person's own set: _sheet_of)
 		if _settle.has(p.id):
@@ -1353,6 +1429,9 @@ func people_layout() -> Dictionary:
 func _layout_entries(view: Rect2 = Rect2()) -> Array:
 	_motion.clear()
 	_settle.clear()
+	_pivot.clear()
+	var heads: Dictionary = {} # queue heads standing at the doors (TI2)
+	var boarders: Dictionary = {}
 	var out: Array = []
 	var front: Array = []
 	var exiting: Dictionary = {} # person id -> car id, for people crossing out of a car
@@ -1425,6 +1504,8 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 					walking = true
 			out.append([pid, feet, facing, walking, QUEUE_SHADE])
 			queued_now[pid] = feet
+			if not walking and place >= 0.0 and place < 0.001:
+				heads[pid] = true
 	# Boarders crossing the doors: from their place in the queue to their slot in the car.
 	for lid: int in sim.cars:
 		var car := sim.cars[lid]
@@ -1436,6 +1517,8 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 			continue
 		var v := crossing_view(car, r)
 		out.append([p.id, Vector2(v.x, v.y), v.z, true, 1.0])
+		boarders[p.id] = true
+	_update_pivots(heads, boarders, t_now)
 	# Walkers and climbers: the front lane (people just off a car step out of their slot).
 	var street_now: Dictionary = {}
 	for pid: int in ids:
