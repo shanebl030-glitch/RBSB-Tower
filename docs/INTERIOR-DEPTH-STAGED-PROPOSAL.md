@@ -25,25 +25,49 @@ rollout. The targeted night-glass fix (stage 0) is done, in the same commit as t
 - **Test:** `test_p32_view::test_night_window_glass_is_drawn_behind_the_people`. It failed before the fix.
 - **Evidence:** a private true-1× before/after video at 21:20 and 300 % zoom, in Classic and MakeHuman.
 
-## Stage 1: a written layer-order contract, with a test for every room type
-Each room draws in fixed depth bands:
+## Stage 1: a written layer-order contract, with an audit for every room type (done; for QA)
+Started on Shano's go-ahead. The contract is written in `src/presentation/depth_order.gd` (`DepthOrder`). It
+describes the view's real bands, back to front:
 
-| Band | Contents |
-|---|---|
-| 1 | back wall, windows and the view through them (day and night) |
-| 2 | back furniture: wardrobes, counters, screens |
-| 3 | people, ordered by depth row (stage 3) |
-| 4 | front furniture parts that physically stand in front of a person (desk modesty panels, sofa arms, bed duvet) |
-| 5 | room dimming |
-| 6 | building structure |
-| 7 | UI marks |
+| Band | Layer | May draw |
+|---|---|---|
+| 0 | Ground | sky, city, street, pavement |
+| 1 | Rooms | every room's art: back wall, painted daytime window view, furniture (all behind people) |
+| 2 | Shafts | lift shafts and stair flights, in front of the rooms they pass through |
+| 3 | NightGlass | the night seen through the flats' windows |
+| 4 | People | everyone, cars, queues; covers that lie over a person (a sleeper's duvet) are drawn here with them |
+| 5 | Lighting | translucent dimming of unlit rooms (whole room, evenly), street lamps, exit-sign glow; never opaque |
+| 6 | Structure | roof edges and the end facade columns; never inside a room where people stand |
+| 7+ | Effects, PeopleMarks, PlacementPreview, ShaftHandles | construction effects and UI |
 
-- **Acceptance:**
-  - an automated check per room type (office, café, flat, manager's office, lobby, stairs, shafts) and per
-    band;
-  - day, dusk and night stills at 100 %, 200 % and 300 % zoom, Classic and MakeHuman;
-  - no drawing change except fixes found by the audit.
-- **Cost:** small; drawing only.
+`DepthOrder.audit(view)` checks a live view against this and lists the faults in words:
+- the layer order;
+- every room drawn in its band (rooms in Rooms; shafts and flights in Shafts);
+- night glass only inside flats;
+- dimming never above 0.9 alpha (the night shade is 0.78), and street lamps outside rooms;
+- no opaque structure geometry inside any room's people zone (the room less 2 px at each wall).
+
+**Tests** (`tests/integration/test_depth_order.gd`, written first, 6 tests):
+- every room type (lobby, café, office, flat, stairs, lift, Manager's Office, plus a flight through rooms)
+  keeps the contract at day 12:00, dusk 18:40, night 23:00 and dawn 06:20, each at 100, 200 and 300 %;
+- the contract names every layer of the view in order;
+- the audit is shown to catch each kind of break: night glass moved over the people, a flat drawn in the
+  wrong layer, opaque geometry over a room's people (with translucent and wall-line cases that must not be
+  flagged), and dimming turned opaque.
+
+**Finding:** the audit found no faults beyond the night glass fixed in stage 0, so stage 1 changes no
+drawing. It only names the four layers that had no node name (Ground, Structure, Effects,
+PlacementPreview).
+
+**Evidence (private, sent to Shano):**
+- day, dusk and night at 100, 200 and 300 % in Classic and MakeHuman, with 0 audit faults in all 18;
+- a café at lunch and the Manager's Office with a flight at night, at 300 %.
+
+The stills also show, as expected, the items for the later stages:
+- customers and residents on the counter side stand **in front of** kitchen counters and the café counter
+  (stage 3, depth rows);
+- seated MakeHuman customers fall back to Classic figures (stage 4);
+- the café crowd is one repeated MakeHuman figure (stage 5).
 
 ## Stage 2: furniture contact geometry (before any new pose is baked)
 - Every seat, bed and desk gets explicit anchors, defined once in the room layout:
@@ -87,7 +111,7 @@ Each room draws in fixed depth bands:
   - the founder stays unique, and no generic character resembles him.
 
 ## Proposed order
-Stage 0 (done) → 1 → 2 → 3 → 4 → 5. TI3 stays paused as Shano decided:
+Stage 0 (done) → 1 (done) → 2 → 3 → 4 → 5. TI3 stays paused as Shano decided:
 - the generic turn is integrated, awaiting final in-game acceptance;
 - the founder's own turn is prepared privately, awaiting his preview.
 

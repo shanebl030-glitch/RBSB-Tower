@@ -40,8 +40,10 @@ const NIGHT_GROUND := Color(0.42, 0.47, 0.6)
 const NIGHT_STRUCTURE := Color(0.55, 0.6, 0.72)
 
 
+## The drawing order below is a written contract: see DepthOrder (and its test).
 func _ready() -> void:
 	ground = GroundLayer.new()
+	ground.name = "Ground"
 	add_child(ground)
 	rooms_root = Node2D.new()
 	rooms_root.name = "Rooms"
@@ -59,14 +61,17 @@ func _ready() -> void:
 	lighting.name = "Lighting"
 	add_child(lighting)
 	structure = StructureLayer.new()
+	structure.name = "Structure"
 	add_child(structure)
 	effects = Effects.new()
+	effects.name = "Effects"
 	add_child(effects)
 	marks = PeopleMarks.new()
 	marks.name = "PeopleMarks"
 	marks.layer = sim_layer
 	add_child(marks)
 	preview = PlacementPreview.new()
+	preview.name = "PlacementPreview"
 	add_child(preview)
 	shaft_handles = ShaftHandles.new()
 	shaft_handles.name = "ShaftHandles"

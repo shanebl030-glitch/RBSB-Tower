@@ -7,6 +7,18 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Interior depth stage 1: written layer-order contract and audit (1 January 2027)
+- `DepthOrder` writes down which layer may draw what, back to front, and audits a live view against it.
+  It checks the layer order, rooms in their bands, night glass, translucent dimming and no opaque structure
+  over a room's people.
+- Tested in the real game for every room type at day, dusk, night and dawn, at 100, 200 and 300 %. The audit
+  is shown to catch each kind of break.
+- No drawing change: the audit found nothing beyond the night glass already fixed. The four unnamed view
+  layers now have names.
+- Details: `docs/INTERIOR-DEPTH-STAGED-PROPOSAL.md`, stage 1.
+
+Created By Shane BlackbuRn
+
 ### Fix: night window glass no longer covers people indoors (owner playtest, 1 January 2027)
 - At night the dark glass of the flats' windows was drawn above the people layer, covering the heads and
   bodies of anyone in front of a window while their legs stayed visible.
