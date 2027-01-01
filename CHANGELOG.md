@@ -7,6 +7,20 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### TI1-F, TI2, TI2-F: starting, stopping and turning at the lift (approved by Shano; private beta 9)
+- **TI1-F (accepted):** the founder's own private set gains his own start, stop and settle, as
+  everyone else got in TI1. He no longer snaps between walking and standing.
+- **TI2 (accepted, v2):** the person at the head of a lift queue stands, turns on the spot to face
+  the doors (back to the camera) and waits. As their car's doors open they turn back round, then step in.
+  - Only queue heads turn; everyone else is drawn as before.
+  - If the car leaves without them, they turn to the doors again.
+- **TI2-F (accepted, v3):** the founder's turn is his own motion, not the generic one. The planted foot
+  swivels on its ball and the knee stays over the toes.
+- **Drawing only:** the simulation, travel times, saves and settings are unchanged, and a set without a
+  pivot draws exactly as before.
+- The motion data and sprite sets are private and never committed (CMU motion data terms).
+- Tests: `test_ti2_pivot`, `test_ti2_pivot_drawing`, `test_ti1f_founder`, `test_ti2f_founder_pivot`.
+
 ### IS1–IS3: interior stairs through rooms (approved 8211901247; for review)
 - A stair flight may now pass through a lobby (away from its entrance), café, office, flat or the
   Manager's Office, like a lift shaft does, for **$2,000 extra per room it passes through**.
