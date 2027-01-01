@@ -7,6 +7,18 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Fix: night window glass no longer covers people indoors (owner playtest, 1 January 2027)
+- At night the dark glass of the flats' windows was drawn above the people layer, covering the heads and
+  bodies of anyone in front of a window while their legs stayed visible.
+- The glass now has its own layer, over the rooms and behind the people. The dimming of unlit rooms is
+  unchanged.
+- **Drawing only:** simulation and saves unchanged.
+- Test: `test_p32_view::test_night_window_glass_is_drawn_behind_the_people`.
+- Staged proposal for interior depth, furniture contact and varied people:
+  `docs/INTERIOR-DEPTH-STAGED-PROPOSAL.md`.
+
+Created By Shane BlackbuRn
+
 ### TI3: people turn round on the spot instead of flipping (approved by Shano for integration, 1 January 2027)
 - Shano rejected both proposed sources as unnatural. A new turn was authored from published research on
   how people turn round on the spot (original motion, from the captured standing pose only):

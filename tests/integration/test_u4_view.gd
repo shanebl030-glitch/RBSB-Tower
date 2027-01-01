@@ -138,7 +138,7 @@ func test_lighting_dims_only_the_rooms_own_floor_never_the_shaft() -> void:
 		if r.intersects(shaft):
 			check(_overlap_x(r, shaft) <= 0.01, "a dark rect %s never covers the shaft %s" % [r, shaft])
 	check_eq(dimmed, float((office.width - 3) * WorldGrid.BAY_W), "the office's own uncovered floor is dimmed")
-	for w: Rect2 in game.view.lighting.night_windows():
+	for w: Rect2 in game.view.night_glass.night_windows():
 		check(_overlap_x(w, shaft) <= 0.01, "a flat's night window %s avoids the shaft" % w)
 	var flat := game.state.base_at(4, 4)
 	var lay := RoomLayout.for_room(game.state, flat)

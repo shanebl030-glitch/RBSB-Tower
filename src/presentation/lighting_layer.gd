@@ -17,12 +17,9 @@ var _rects: Dictionary[int, Rect2] = {}
 var _holes: Dictionary[int, Array] = {}
 var _signs: PackedVector2Array = PackedVector2Array()
 var _sign_alpha: float = 0.0
-var _windows: Array[Rect2] = []
 var _lamps: PackedVector2Array = PackedVector2Array()
 var _lamp_alpha: float = 0.0
-var _window_night: float = 0.0
-## The night seen through a window (P3.2): the painted daytime view is covered after dusk.
-const NIGHT_GLASS := Color(0.05, 0.08, 0.17)
+## (The night seen through the flats' windows is drawn by NightGlassLayer, behind the people.)
 
 
 ## Replaces what is drawn. `darkness`: room id -> how dark (0-1); `rects`: room id -> world rect;
@@ -37,15 +34,6 @@ func set_lighting(darkness: Dictionary[int, float], rects: Dictionary[int, Rect2
 	_holes = holes
 	_signs = signs
 	_sign_alpha = sign_alpha
-	queue_redraw()
-
-
-## Flat windows (world rects) and how strongly the night shows through them (0 by day).
-func set_windows(windows: Array[Rect2], night: float) -> void:
-	if windows == _windows and is_equal_approx(night, _window_night):
-		return
-	_windows = windows
-	_window_night = night
 	queue_redraw()
 
 
@@ -64,15 +52,6 @@ func street_lamps() -> PackedVector2Array:
 
 func street_lamp_alpha() -> float:
 	return _lamp_alpha
-
-
-func window_night() -> float:
-	return _window_night
-
-
-## The window rects currently darkened (tests).
-func night_windows() -> Array[Rect2]:
-	return _windows if _window_night > 0.0 else ([] as Array[Rect2])
 
 
 ## How dark room `room_id` is drawn (0 = not dimmed).
@@ -113,14 +92,6 @@ func _pieces(id: int) -> Array[Rect2]:
 
 
 func _draw() -> void:
-	if _window_night > 0.0:
-		for w: Rect2 in _windows:
-			draw_rect(w, Color(NIGHT_GLASS, _window_night))
-			# A few lit windows of the city beyond, in the glass.
-			var k := int(w.position.x * 7.0 + w.position.y * 3.0)
-			for i in 3:
-				var p := w.position + Vector2(fposmod(k * (i + 3) * 1.37, w.size.x - 4.0) + 1.0, w.size.y * (0.45 + 0.15 * i))
-				draw_rect(Rect2(p, Vector2(2, 1.5)), Color(1.0, 0.85, 0.5, 0.6 * _window_night))
 	for id: int in _darkness:
 		var a: float = _darkness[id]
 		if a > 0.0 and _rects.has(id):

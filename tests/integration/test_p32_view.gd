@@ -169,9 +169,28 @@ func test_flat_windows_show_the_night_outside_after_dark() -> void:
 	for g: Rect2 in RoomArt.apartment_windows():
 		glass.append(Rect2(rect.position + g.position, g.size))
 	await _to(2, 12 * 3600)
-	check_eq(game.view.lighting.window_night(), 0.0, "by day the windows show the painted daytime view")
+	check_eq(game.view.night_glass.window_night(), 0.0, "by day the windows show the painted daytime view")
 	await _to(2, 23 * 3600)
-	check(game.view.lighting.window_night() >= 0.7, "at night the glass is dark: %.2f" % game.view.lighting.window_night())
-	var drawn: Array[Rect2] = game.view.lighting.night_windows()
+	check(game.view.night_glass.window_night() >= 0.7, "at night the glass is dark: %.2f" % game.view.night_glass.window_night())
+	var drawn: Array[Rect2] = game.view.night_glass.night_windows()
 	for g: Rect2 in glass:
 		check(drawn.has(g), "the flat's window %s is darkened" % g)
+
+
+## Owner playtest (James 8288648399): at night the dark window glass covered indoor people's heads and torsos,
+## because it was drawn in the lighting layer above the people. The glass and the night view through it belong
+## to the wall behind them: it is drawn behind the people, and nothing drawn above the people paints it. The
+## dimming of unlit rooms stays above them (it dims the whole room, people included, as before).
+func test_night_window_glass_is_drawn_behind_the_people() -> void:
+	await _to(2, 23 * 3600)
+	var v := game.view
+	var glass: Node2D = v.get_node_or_null("NightGlass")
+	check(glass != null, "the night glass has its own layer")
+	if glass == null:
+		return
+	check(glass.get_index() < v.sim_layer.get_index(), "it is drawn before (behind) the people: %d < %d" % [glass.get_index(), v.sim_layer.get_index()])
+	check(glass.get_index() > v.rooms_root.get_index(), "and over the rooms' painted daytime view")
+	check(not (glass.night_windows() as Array).is_empty(), "the flats' windows are dark at night")
+	for n: Node in v.get_children():
+		if n.get_index() > v.sim_layer.get_index():
+			check(not n.has_method("night_windows"), "%s, drawn over the people, paints no window glass" % n.name)

@@ -20,6 +20,8 @@ var sim_layer: SimLayer
 var marks: PeopleMarks
 ## P3.2: dims rooms with their lights off (above the people, below the building frame).
 var lighting: LightingLayer
+## The night through the flats' windows: over the rooms, behind the people (owner playtest fix).
+var night_glass: NightGlassLayer
 var effects: Effects
 var preview: PlacementPreview
 ## Lift-shaft end handles and their resize preview (U2), above everything else in the world.
@@ -47,6 +49,9 @@ func _ready() -> void:
 	shafts_root = Node2D.new()
 	shafts_root.name = "Shafts"
 	add_child(shafts_root)
+	night_glass = NightGlassLayer.new()
+	night_glass.name = "NightGlass"
+	add_child(night_glass)
 	sim_layer = SimLayer.new()
 	sim_layer.name = "People"
 	add_child(sim_layer)
@@ -344,7 +349,7 @@ func refresh_lighting() -> void:
 			for k in r.height:
 				signs.append(v.position + Vector2(11, k * WorldGrid.FLOOR_H + TransportArt.CEIL + 9.5))
 	lighting.set_lighting(darkness, rects, signs, 0.35 + 0.65 * (1.0 - d), holes)
-	lighting.set_windows(windows, 0.85 * (1.0 - d))
+	night_glass.set_windows(windows, 0.85 * (1.0 - d))
 	lighting.set_street_lamps(GroundLayer.lamp_heads(state.rules.plot_width), clampf((1.0 - d) * 1.4 - 0.2, 0.0, 1.0))
 	ground.modulate = NIGHT_GROUND.lerp(Color.WHITE, d)
 	sim_layer.sky_daylight = d # ST2: people out on the street take the same light
