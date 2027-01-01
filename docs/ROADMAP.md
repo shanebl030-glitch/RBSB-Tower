@@ -71,6 +71,44 @@ benchmarks and Shano's approval before any code.
   - A requirement applies only once its facility has shipped. Legacy saves get a defined
     starting rating.
 
+## Owner requirement: stair fatigue, transport preference and complaints (recorded 1 January 2027; design input only, not started)
+
+Recorded from James's PR #3 comment 8268540821 at Shano's request. It belongs with transport, satisfaction
+and the manager's reports. Escalators are already planned for 0.4.0 (7903692369, 7903879877). It needs a
+staged proposal and approval before any code. It authorises no build, merge, release or change to the
+approved animation scope.
+
+- **Owner intent:** people grow tired after climbing several flights and complain when suitable lift or
+  escalator service is missing. Shano suggests 3–6 upward flights as the starting range for noticeable
+  fatigue. That is a tunable gameplay heuristic, not a physiological rule.
+- **Recommended design, for the proposal:**
+  - Count real upward floors climbed on actual trips. Keep this separate from individual steps and from
+    the existing floor-link object.
+  - Keep ascent and descent distinct. Give each person a deterministic tolerance, and let fatigue recover
+    with rest.
+  - Short stair trips stay attractive. As fatigue grows, people prefer a reachable lift (later an
+    escalator), weighing its wait and transfer costs.
+  - No hard cutoffs that strand people where stairs are the only route. Show a clear
+    accessibility/unserved-transport warning where no suitable route exists instead.
+  - Sustained or repeated heavy stair use lowers satisfaction and produces rate-limited, actionable
+    complaints tied to real destinations, routes and service availability.
+  - Shano's offline manager investigates and reports recurring problem places. It suggests lift or
+    escalator improvements but never spends or builds automatically, and checks later whether things
+    improved.
+- **The proposal must cover:** thresholds, UI, persistence and save migration, deterministic routing and
+  performance trade-offs.
+- **Tests:**
+  - short versus long trips;
+  - stairs-only towers;
+  - missing, full and busy lifts;
+  - multi-tower routes;
+  - recovery;
+  - complaints that don't spam;
+  - save and reload;
+  - larger populations.
+- The simulation behaviour is kept separate from visible tired animations, which may be staged later
+  under their own B4 gate.
+
 ## Owner requirement: MakeHuman people keep one identity in every activity (recorded 28 December 2026; acceptance criterion)
 
 Recorded from PR #3 comment 8145681557 (James, at Shano's request, after Shano's B3.2 playtest:
