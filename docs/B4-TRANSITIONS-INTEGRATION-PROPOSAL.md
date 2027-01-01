@@ -55,6 +55,7 @@ because the game currently has no start, stop or turn states. This proposal is d
 
 ### TI3: reversing direction (180°)
 This is not built. It needs its own source review (69_16, turn in place) before anything is designed.
+Source review done 1 January 2027, see `docs/B4-TI3-SOURCE-REVIEW.md`. Still not built; awaiting Shano's choice.
 
 ## Assets, privacy and licence
 - **Atlases:** start and stop frames would be rendered into the existing private atlas format, with one
