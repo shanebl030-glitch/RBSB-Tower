@@ -19,7 +19,9 @@ jobs:
     # 60, not 45: with the L1 lunch tests the job took 43m56s on a green run (52648053168) and
     # the next run (52661773205) was cut off at 45m in a late packaging step after every test
     # had passed. The limit only guards against hangs; no step is skipped or shortened.
-    timeout-minutes: 60
+    # 90, not 60: run 53126842081 (TI3) passed every step but was cut off at 60m during the final
+    # artefact upload; its test step took 45m30s against 36m23s on the run before (53111882482).
+    timeout-minutes: 90
     steps:
       # Test the exact commit that was pushed (for pull requests GitHub would otherwise check out a
       # temporary merge commit), so reports can name the tested revision unambiguously.
