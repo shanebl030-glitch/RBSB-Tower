@@ -430,3 +430,63 @@ Created By Shane BlackbuRn
 This acceptance is not approval of a beta, merge or public release.
 
 Created By Shane BlackbuRn
+
+## TI2 timing: the lift pivot at normal speed (beta 9 playtest; candidate awaiting Shano's approval, 1 January 2027)
+
+**Report (James 8273331650).** After installing beta 9, Shano found the pivot turn very fast even at
+normal (1×) game speed, which made the movement hard to appreciate.
+
+**Cause (measured in the real game with the private sets).** At 1× the game runs 30 game seconds per real
+second, and the turn was timed in game ticks.
+- **Turn to the doors:** it took as long as walking the take's distance (about 17 ticks), which is
+  **0.57 s** of real time.
+- **Turn back:** it began only when the doors started opening, and had to fit inside the opening
+  (at most 11 ticks). In practice that was **0.33 s**.
+- **The motion itself** lasts 1.58 s in real time.
+- **The approved private previews** were rendered at quarter speed (about 6.9 s) for review, which is
+  why they looked so much slower than the game.
+
+| 1×, real game, 08:00–09:00 (generic) | beta 9 | candidate |
+|---|---|---|
+| Turn to the doors (median) | 17 ticks = 0.57 s | 48 ticks = 1.60 s |
+| Turn back (median, all cases) | 10 ticks = 0.33 s | 24 ticks = 0.80 s |
+| Turn back from fully round (median; range) | 10 ticks = 0.33 s | 42 ticks = 1.40 s (26–46) |
+| Distinct cells to the doors, 60 fps / 30 fps | 16 / 16 | 16 / 16 |
+| Distinct cells to the doors at 3× / 10× (60 fps) | 12 / 5 | 16 / 11 |
+| Founder clip (11:52), to the doors / back | 0.60 s / 0.35 s | 1.58 s / 1.55 s |
+
+**Candidate (commit 1212833, drawing only).**
+- **Turn to the doors:** plays at the motion's real duration (`times_s` in the set, 1.58 s) at 1×, in
+  game time. 3× and 10× stay proportionally faster, as the rest of the game does. A set without
+  `times_s` keeps the walking pace.
+- **Turn back:** starts as the person's car arrives, so it is no longer squeezed into the door opening.
+  - The arrival is predicted by the car's own rules through a new read-only
+    `LiftCar.ticks_until_open_for`. This covers a car passing on its way, a car that reverses at the
+    floor, and a car that closes and reopens for a late arrival. It answers "not certain" when the car
+    stops elsewhere first, has its doors open elsewhere, or is idle.
+  - The turn back is paced to finish by the time the doors are open: at the real pace where there is
+    time, faster where there is less.
+  - The old door-opening start remains as the fallback.
+  - If the car leaves without them, they turn to the doors again from wherever they are, with no jump.
+  - Someone whose car arrives too soon for a natural turn doesn't start one. They stand, then step in,
+    instead of the 0.6 s flick seen in beta 9.
+- **Simulation untouched.** `LiftCar.plan_step` now calls `plan_step_from(pos, dir)`, and the
+  heading-at-opening rule is extracted from `_commit_batch`. Both are pure refactors, so the prediction
+  and the simulation share one rule. Nothing changes in queue order, boarding, travel times, doors or
+  saves.
+- **Tests:**
+  - `test_lift_open_prediction` (7): the prediction equals what the real car then does, and is -1
+    when that is not certain.
+  - `test_ti2_timing` (3): real pace at 1×; the turn back typically starts at least 1 s before the doors open;
+    identical save hash with and without the timing.
+  - `times_s` validation in `test_ti2_pivot`.
+- **QA:**
+  - Pause freezes the turn (0 of 60 frames changed).
+  - Resume continues cell by cell, with no jump larger than one cell.
+  - Save/load: the turn restarts from profile after loading (drawing state is not saved, as in the
+    accepted TI2), with no jumps afterwards.
+  - At 12 fps-equivalent sampling, 11 of the 16 cells show.
+
+**Not changed:** the approved generic and founder motions and the frozen founder appearance, foot
+contact, queue behaviour, travel times and save determinism.
+
