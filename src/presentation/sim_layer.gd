@@ -1051,10 +1051,16 @@ func _founder_settle(p: Person, foot: Vector2) -> Array:
 
 ## The sprite set a person is drawn with: the founder's own set (null without one), else the generic.
 ## TI2: advances every queue head's and boarder's turn to time `t` (ticks) and fills `_pivot`. The turn
-## to the doors starts once a head has stood at the front for the settle's time and plays at the take's
-## own pace; the turn back starts when their car's doors begin to open at their floor and lasts at most
-## the door opening plus one transfer less two ticks, so they are round before the step in ends. If the car leaves
-## without them they turn to the doors again from where they were (no jump). Only sets with a pivot.
+## to the doors starts once a head has stood at the front for the settle's time. With the set's real
+## duration (TI2 timing, Shano's beta 9 playtest) it plays at the motion's real pace at 1x
+## (PIVOT_TICKS_PER_SECOND), else at walking pace. The turn back starts as their car arrives: when the
+## car's own state shows it will open at their floor within the time the turn back needs
+## (_doors_open_eta), or at the latest when its doors begin to open, and it is paced to be round by the
+## time the doors are open (never longer than the real pace). If the car leaves without them they turn
+## to the doors again from where they were (no jump). Only sets with a pivot. Reads the simulation only.
+const PIVOT_TICKS_PER_SECOND := 30.0 # = SimClock.GAME_SECONDS_PER_REAL_SECOND at 1x
+
+
 func _update_pivots(heads: Dictionary, boarders: Dictionary, t: float) -> void:
 	if _pivot_sim != sim:
 		_pivot_sim = sim
@@ -1076,28 +1082,62 @@ func _update_pivots(heads: Dictionary, boarders: Dictionary, t: float) -> void:
 			continue
 		var h := look(p).height
 		var t_fwd := maxf(1.0, sheet.pivot_px(h) / WALK_PX_PER_TICK)
+		if sheet.pivot_seconds() > 0.0:
+			t_fwd = maxf(1.0, sheet.pivot_seconds() * PIVOT_TICKS_PER_SECOND)
 		# (doors are first seen opening one tick after they start; finish a tick before the step ends)
-		var t_back := minf(t_fwd, float(LiftCar.DOOR_TICKS + LiftCar.TRANSFER_TICKS - 2))
-		var want := -1.0 if boarders.has(pid) or _doors_opening_for(p) else 1.0
+		var t_late := minf(t_fwd, float(LiftCar.DOOR_TICKS + LiftCar.TRANSFER_TICKS - 2))
 		var m: Array = _pivot_turn.get(pid, [])
+		var a_now := _pivot_angle(m, t) if not m.is_empty() else 0.0
+		var eta := INF
+		var opening := boarders.has(pid) or _doors_opening_for(p)
+		if not opening:
+			# (a turning-back head keeps turning back while its car is still on its way: no flicker)
+			var horizon := t_fwd * (2.0 if not m.is_empty() and float(m[2]) < 0.0 else 1.0)
+			eta = _doors_open_eta(p, horizon)
+		var want := 1.0
+		if opening:
+			want = -1.0
+		elif eta <= a_now * t_fwd + 0.5 or (not m.is_empty() and float(m[2]) < 0.0 and eta < INF):
+			want = -1.0
 		if m.is_empty():
-			if want < 0.0:
-				continue # (never turned: nothing to turn back)
-			m = [0.0, float(_pivot_still[pid]) + sheet.settle_px(h) / WALK_PX_PER_TICK, 1.0]
+			if want < 0.0 or eta < t_fwd:
+				continue # (never turned, or no time to turn and wait: nothing to turn back)
+			m = [0.0, float(_pivot_still[pid]) + sheet.settle_px(h) / WALK_PX_PER_TICK, 1.0, t_fwd]
 		elif float(m[2]) != want:
-			m = [_pivot_angle(m, t, t_fwd, t_back), t, want]
+			var a := a_now
+			var dur := t_fwd
+			if want < 0.0:
+				# round by the time the doors are open: at the real pace if there is time, else faster
+				var left := eta if eta < INF else t_late
+				dur = minf(t_fwd, maxf(1.0, left) / maxf(a, 1e-3))
+			m = [a, t, want, dur]
 		_pivot_turn[pid] = m
-		var a := _pivot_angle(m, t, t_fwd, t_back)
-		if a > 0.0:
-			_pivot[pid] = sheet.pivot_cell(a * sheet.pivot_px(h), h)
+		var ang := _pivot_angle(m, t)
+		if ang > 0.0:
+			_pivot[pid] = sheet.pivot_cell(ang * sheet.pivot_px(h), h)
 
 
-## TI2: the turn's angle (0 profile .. 1 facing the doors) at `t` for a remembered turn.
-static func _pivot_angle(m: Array, t: float, t_fwd: float, t_back: float) -> float:
-	var d := t - float(m[1])
+## TI2: the turn's angle (0 profile .. 1 facing the doors) at `t` for a remembered turn
+## [angle at t0, t0, +1 to the doors / -1 back, ticks a full turn takes in that direction].
+static func _pivot_angle(m: Array, t: float) -> float:
+	var d := maxf(t - float(m[1]), 0.0)
 	if float(m[2]) > 0.0:
-		return clampf(float(m[0]) + maxf(d, 0.0) / t_fwd, 0.0, 1.0)
-	return clampf(float(m[0]) - maxf(d, 0.0) / t_back, 0.0, 1.0)
+		return clampf(float(m[0]) + d / float(m[3]), 0.0, 1.0)
+	return clampf(float(m[0]) - d / float(m[3]), 0.0, 1.0)
+
+
+## TI2 timing: ticks until the car of `p`'s queue has its doors open at their floor for their
+## direction, predicted by the car's own rules (LiftCar.ticks_until_open_for), or INF when that is not
+## certain within `horizon` ticks.
+func _doors_open_eta(p: Person, horizon: float) -> float:
+	if not _queue_of.has(p.id):
+		return INF
+	var key: Vector3i = _queue_of[p.id]
+	var car: LiftCar = sim.cars.get(key.x)
+	if car == null:
+		return INF
+	var eta := car.ticks_until_open_for(sim.people, key.y, p.lift_direction(), int(ceil(horizon)))
+	return float(eta) if eta >= 0 else INF
 
 
 ## TI2: whether the car of the queue `p` stands in is opening its doors at their floor, or has them open

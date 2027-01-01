@@ -87,6 +87,9 @@ var settle_reason: String = ""
 ## from 0 (one value per cell); the cells follow on from `pivot_first`. -1 / empty without one.
 var pivot_first: int = -1
 var pivot_walk: PackedFloat32Array = PackedFloat32Array()
+## TI2 timing: the pivot's real seconds per cell (optional `times_s`, one per walk_m entry); empty when
+## the set has none, and the turn is then played at walking pace.
+var pivot_times: PackedFloat32Array = PackedFloat32Array()
 ## Why a set's pivot was not used ("" when it was, or the set has none).
 var pivot_reason: String = ""
 var stride_m: float = 0.0
@@ -279,6 +282,7 @@ func _read_takes(t: Variant) -> String:
 func _read_pivot(v: Variant) -> String:
 	pivot_first = -1
 	pivot_walk = PackedFloat32Array()
+	pivot_times = PackedFloat32Array()
 	if v == null:
 		return ""
 	if typeof(v) != TYPE_DICTIONARY:
@@ -300,8 +304,23 @@ func _read_pivot(v: Variant) -> String:
 	var f: Variant = d.get("first")
 	if not (f is int or f is float) or int(f) < frames or int(f) + w.size() > cells:
 		return "pivot cells outside the atlas or over the walk loop"
+	var tm := PackedFloat32Array()
+	if d.has("times_s"):
+		var rt: Variant = d.get("times_s")
+		if typeof(rt) != TYPE_ARRAY or (rt as Array).size() != w.size():
+			return "pivot times_s must have one time per walk_m entry"
+		for x: Variant in rt:
+			if not (x is int or x is float) or not is_finite(float(x)) or float(x) < 0.0 or float(x) > 10.0:
+				return "pivot times_s must be finite seconds up to 10 s"
+			tm.append(float(x))
+		if tm[0] != 0.0:
+			return "pivot times_s must start at 0"
+		for i in range(1, tm.size()):
+			if tm[i] <= tm[i - 1]:
+				return "pivot times_s must rise"
 	pivot_first = int(f)
 	pivot_walk = w
+	pivot_times = tm
 	return ""
 
 
@@ -338,6 +357,11 @@ func _read_settle(v: Variant) -> String:
 
 func has_pivot() -> bool:
 	return has_transitions() and pivot_first >= 0
+
+
+## TI2 timing: the pivot's real duration in seconds (its last time), or 0 when the set gives none.
+func pivot_seconds() -> float:
+	return float(pivot_times[-1]) if has_pivot() and not pivot_times.is_empty() else 0.0
 
 
 ## The pivot's last cell: standing, facing away from the camera (-1 without a pivot).

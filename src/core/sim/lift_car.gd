@@ -205,8 +205,14 @@ const PLAN_MOVE := 2
 ## changing anything: Vector2i(PLAN_IDLE / PLAN_OPEN / PLAN_MOVE, direction afterwards). The
 ## simulation acts on it; drawing uses it to keep a car passing a floor moving smoothly.
 func plan_step(people: Dictionary) -> Vector2i:
-	var f := floor_index()
-	var d := dir
+	return plan_step_from(people, pos, dir)
+
+
+## plan_step for the car standing at step `p_pos` (a floor) heading `p_dir`, with everything else as it
+## is now. Reads only; plan_step is this at the car's own position.
+func plan_step_from(people: Dictionary, p_pos: int, p_dir: int) -> Vector2i:
+	var f := bottom + p_pos / steps_per_floor
+	var d := p_dir
 	if d == 0:
 		var target := _nearest_request(people, f)
 		if target == NO_FLOOR:
@@ -227,10 +233,49 @@ func plan_step(people: Dictionary) -> Vector2i:
 				return Vector2i(PLAN_OPEN, _first_waiting_direction(people, f))
 			return Vector2i(PLAN_IDLE, 0)
 	# Move one step (bounded by the shaft).
-	var next := pos + d
+	var next := p_pos + d
 	if next < 0 or next > (top - bottom) * steps_per_floor:
 		return Vector2i(PLAN_IDLE, 0)
 	return Vector2i(PLAN_MOVE, d)
+
+
+## TI2 timing (drawing only): ticks until this car's doors are open at floor `f` for people going
+## `d`, following the car's own rules (tick and plan_step_from) with the calls as they are now, or -1 when
+## that is not certain within `horizon` ticks (another stop first, the other direction, idle, leaving).
+## Changes nothing. New calls can change what really happens; callers keep a fallback.
+func ticks_until_open_for(people: Dictionary, f: int, d: int, horizon: int) -> int:
+	var here := at_floor() and floor_index() == f
+	match door:
+		Door.OPENING:
+			return timer if here else -1
+		Door.OPEN:
+			return 0 if here and stop_dir == d else -1
+	var t := 0
+	var q := pos
+	var dd := dir
+	if door == Door.CLOSING:
+		t = timer
+		if passengers.is_empty() and not _requests_beyond(floor_index(), dir):
+			dd = 0
+	while t <= horizon:
+		if q % steps_per_floor == 0:
+			var plan := plan_step_from(people, q, dd)
+			if plan.x == PLAN_OPEN:
+				var g := bottom + q / steps_per_floor
+				if g != f:
+					return -1
+				var staying := 0
+				for pid: int in passengers:
+					if people_dest_cache.get(pid, f) != f:
+						staying += 1
+				var h := _heading_at_open(people, f, plan.y, staying)
+				return t + 1 + DOOR_TICKS if (h if h != 0 else 1) == d else -1
+			if plan.x != PLAN_MOVE:
+				return -1
+			dd = plan.y
+		q += dd
+		t += 1
+	return -1
 
 
 func _open() -> void:
@@ -306,13 +351,7 @@ func _commit_batch(people: Dictionary) -> void:
 			batch.append(pid)
 		else:
 			staying += 1
-	# With nothing left ahead, take people the other way instead of leaving them behind.
-	if staying == 0 and not _requests_beyond(f, dir):
-		var d := _first_waiting_direction(people, f)
-		if d != 0:
-			dir = d
-	if dir == 0:
-		dir = _first_waiting_direction(people, f)
+	dir = _heading_at_open(people, f, dir, staying)
 	stop_dir = dir if dir != 0 else 1
 	var room := capacity - staying
 	for pid: int in waiting.get(f, []):
@@ -324,6 +363,20 @@ func _commit_batch(people: Dictionary) -> void:
 
 
 ## Riders due out on this floor, in boarding order (P2-DESIGN 7.1's exits).
+## The car's heading once its doors finish opening at `f` after arriving heading `heading`, with
+## `staying` passengers not getting off there (reads only; _commit_batch and ticks_until_open_for).
+func _heading_at_open(people: Dictionary, f: int, heading: int, staying: int) -> int:
+	var h := heading
+	# With nothing left ahead, take people the other way instead of leaving them behind.
+	if staying == 0 and not _requests_beyond(f, h):
+		var d := _first_waiting_direction(people, f)
+		if d != 0:
+			h = d
+	if h == 0:
+		h = _first_waiting_direction(people, f)
+	return h
+
+
 func due_exits() -> Array[int]:
 	var f := floor_index()
 	var out: Array[int] = []

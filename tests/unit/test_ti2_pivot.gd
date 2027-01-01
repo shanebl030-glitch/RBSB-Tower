@@ -78,3 +78,29 @@ func test_a_set_without_a_pivot_has_none() -> void:
 	check_eq(sp.pivot_reason, "", "and nothing to report")
 	check_eq(sp.pivot_cell(0.0, H), -1, "nothing to play")
 	check_eq(sp.pivot_back_cell(0.0, H), -1, "nor to turn back")
+
+
+## TI2 timing (Shano's beta 9 playtest, James 8273331650): the set may carry the motion's real
+## duration (`times_s`, seconds per cell, rising from 0, one per walk_m entry). The turn is then played
+## at that real pace at 1x instead of at walking pace. Without it, the walking pace stays.
+func test_the_pivot_reads_its_real_duration() -> void:
+	var sp := SpritePeople.load_from(B1Fixtures.write_transition_atlas(8, 6, 5, 8, null, [48, 96, 192], "", null,
+			{"walk_m": [0.0, 0.3, 0.6, 0.9], "times_s": [0.0, 0.4, 0.8, 1.2]}))
+	check(sp.has_pivot(), "loads (%s)" % sp.pivot_reason)
+	check(is_equal_approx(sp.pivot_seconds(), 1.2), "its real duration is the last time (%f)" % sp.pivot_seconds())
+	check_eq(_pivoting().pivot_seconds(), 0.0, "without times_s: none (walking pace is used)")
+	check_eq(_plain().pivot_seconds(), 0.0, "no pivot: none")
+
+
+func test_invalid_times_drop_the_pivot_with_a_reason() -> void:
+	var bad := [
+		{"walk_m": [0.0, 0.3, 0.6, 0.9], "times_s": [0.0, 0.4, 0.8]},
+		{"walk_m": [0.0, 0.3, 0.6, 0.9], "times_s": [0.1, 0.4, 0.8, 1.2]},
+		{"walk_m": [0.0, 0.3, 0.6, 0.9], "times_s": [0.0, 0.8, 0.4, 1.2]},
+		{"walk_m": [0.0, 0.3, 0.6, 0.9], "times_s": [0.0, 0.4, 0.8, 1.0e9]},
+		{"walk_m": [0.0, 0.3, 0.6, 0.9], "times_s": "x"},
+	]
+	for pv: Dictionary in bad:
+		var sp := SpritePeople.load_from(B1Fixtures.write_transition_atlas(8, 6, 5, 8, null, [48, 96, 192], "", null, pv))
+		check(sp != null and sp.has_transitions(), "the takes stay (%s)" % str(pv))
+		check(sp != null and not sp.has_pivot() and sp.pivot_reason != "", "the pivot is dropped with a reason (%s)" % str(pv))
