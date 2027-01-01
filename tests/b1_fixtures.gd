@@ -34,7 +34,7 @@ static func write_atlas(frames: int = 8, held: int = 3, sizes: Array = [48, 96, 
 ## distance tables and hand-off phases. `takes_override` replaces the "takes" entry (invalid tables).
 static func write_transition_atlas(frames: int = 8, start_cells: int = 6, stop_cells: int = 5, columns: int = 8,
 		takes_override: Variant = null, sizes: Array = [48, 96, 192], subject: String = "", settle: Variant = null,
-		pivot: Variant = null) -> String:
+		pivot: Variant = null, turn: Variant = null) -> String:
 	var dir := TestCase.run_dir().path_join("people_atlas_ti1_%d" % randi())
 	DirAccess.make_dir_recursive_absolute(dir)
 	var cells := frames + start_cells + stop_cells
@@ -43,6 +43,11 @@ static func write_transition_atlas(frames: int = 8, start_cells: int = 6, stop_c
 	if pivot is Dictionary and typeof((pivot as Dictionary).get("walk_m")) == TYPE_ARRAY:
 		pivot_n = ((pivot as Dictionary)["walk_m"] as Array).size()
 	cells += pivot_n
+	# Optional TI3 turn: {"times_s": [...]} appended after the pivot (its cells counted in), "first" optional.
+	var turn_n := 0
+	if turn is Dictionary and typeof((turn as Dictionary).get("times_s")) == TYPE_ARRAY:
+		turn_n = ((turn as Dictionary)["times_s"] as Array).size()
+	cells += turn_n
 	var rows := ceili(float(cells) / float(columns))
 	var tiers := {}
 	for px: int in sizes:
@@ -75,6 +80,11 @@ static func write_transition_atlas(frames: int = 8, start_cells: int = 6, stop_c
 		if not pv.has("first"):
 			pv["first"] = frames + start_cells + stop_cells
 		takes["pivot"] = pv
+	if turn is Dictionary:
+		var tv: Dictionary = (turn as Dictionary).duplicate()
+		if not tv.has("first"):
+			tv["first"] = frames + start_cells + stop_cells + pivot_n
+		takes["turn"] = tv
 	if takes_override != null:
 		takes = takes_override
 	var meta := {"format": 2, "frames": frames, "held_frame": 3, "cells": cells, "columns": columns, "stride_m": 1.5,

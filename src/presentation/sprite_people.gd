@@ -77,6 +77,8 @@ var transitions_reason: String = ""
 const MODE_SETTLE := 4
 ## TI2: a pivot cell (census only).
 const MODE_PIVOT := 5
+## TI3: a 180-degree standing turn cell (census only).
+const MODE_TURN := 6
 var settle_from: int = -1
 var settle_walk: PackedFloat32Array = PackedFloat32Array()
 ## Why a set's settle was not used ("" when it was, or the set has none).
@@ -92,6 +94,14 @@ var pivot_walk: PackedFloat32Array = PackedFloat32Array()
 var pivot_times: PackedFloat32Array = PackedFloat32Array()
 ## Why a set's pivot was not used ("" when it was, or the set has none).
 var pivot_reason: String = ""
+## TI3 (look approved by Shano, 1 January 2027): an optional authored 180-degree standing turn, from the
+## standing pose facing the rendered way to standing facing the other way (its last cell matches the mirrored
+## standing cell). Played by real time: `turn_times` are its seconds per cell, rising from 0; the cells follow
+## on from `turn_first`. -1 / empty without one.
+var turn_first: int = -1
+var turn_times: PackedFloat32Array = PackedFloat32Array()
+## Why a set's turn was not used ("" when it was, or the set has none).
+var turn_reason: String = ""
 var stride_m: float = 0.0
 var char_height_m: float = 0.0
 var textures: Dictionary[int, Texture2D] = {}
@@ -275,6 +285,40 @@ func _read_takes(t: Variant) -> String:
 	_stand_cell = stand
 	settle_reason = _read_settle(sp_.get("settle"))
 	pivot_reason = _read_pivot(d.get("pivot"))
+	turn_reason = _read_turn(d.get("turn"))
+	return ""
+
+
+## TI3: reads the optional 180-degree turn; "" when valid or absent, else the reason (the takes stay in use).
+func _read_turn(v: Variant) -> String:
+	turn_first = -1
+	turn_times = PackedFloat32Array()
+	if v == null:
+		return ""
+	if typeof(v) != TYPE_DICTIONARY:
+		return "turn is not a dictionary"
+	var d: Dictionary = v
+	var deg: Variant = d.get("turn_deg")
+	if not (deg is int or deg is float) or int(deg) != 180:
+		return "turn_deg must be 180"
+	var raw: Variant = d.get("times_s")
+	if typeof(raw) != TYPE_ARRAY or (raw as Array).size() < 2 or (raw as Array).size() > 64:
+		return "turn times_s missing, too short or too long"
+	var tm := PackedFloat32Array()
+	for x: Variant in raw:
+		if not (x is int or x is float) or not is_finite(float(x)) or float(x) < 0.0 or float(x) > 10.0:
+			return "turn times_s must be finite seconds up to 10 s"
+		tm.append(float(x))
+	if tm[0] != 0.0:
+		return "turn times_s must start at 0"
+	for i in range(1, tm.size()):
+		if tm[i] <= tm[i - 1]:
+			return "turn times_s must rise"
+	var f: Variant = d.get("first")
+	if not (f is int or f is float) or int(f) < frames or int(f) + tm.size() > cells:
+		return "turn cells outside the atlas or over the walk loop"
+	turn_first = int(f)
+	turn_times = tm
 	return ""
 
 
@@ -364,6 +408,24 @@ func pivot_seconds() -> float:
 	return float(pivot_times[-1]) if has_pivot() and not pivot_times.is_empty() else 0.0
 
 
+## TI3: whether the set carries the 180-degree standing turn.
+func has_turn() -> bool:
+	return has_transitions() and turn_first >= 0
+
+
+## TI3: the turn's real duration in seconds (0 without one).
+func turn_seconds() -> float:
+	return float(turn_times[-1]) if has_turn() else 0.0
+
+
+## TI3: the turn cell `t_s` seconds after it began (drawn facing the way they faced before it), or -1 before it
+## begins, once it is over (they then stand facing the other way) and without a turn.
+func turn_cell(t_s: float) -> int:
+	if not has_turn() or t_s < 0.0 or t_s >= turn_seconds():
+		return -1
+	return turn_first + _rising_index(turn_times, t_s + 1e-5)
+
+
 ## The pivot's last cell: standing, facing away from the camera (-1 without a pivot).
 func pivot_away_cell() -> int:
 	return pivot_first + pivot_walk.size() - 1 if has_pivot() else -1
@@ -430,6 +492,8 @@ func _clear_takes() -> void:
 	settle_walk = PackedFloat32Array()
 	pivot_first = -1
 	pivot_walk = PackedFloat32Array()
+	turn_first = -1
+	turn_times = PackedFloat32Array()
 
 
 ## Loop phase in cycles [0, 1) for a figure at world x, as the walk has always been drawn (the

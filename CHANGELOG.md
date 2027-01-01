@@ -7,6 +7,23 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### TI3: people turn round on the spot instead of flipping (approved by Shano for integration, 1 January 2027)
+- Shano rejected both proposed sources as unnatural. A new turn was authored from published research on
+  how people turn round on the spot (original motion, from the captured standing pose only):
+  - the head leads, then the chest and hips;
+  - four lifted 60° steps, inside foot first;
+  - no sliding, and the feet never cross;
+  - 2.2 s at 1×.
+- MakeHuman people standing in a room now turn round with it before setting off the other way (for the
+  door or their next place), and after walking in when their place faces the other way.
+  - Elsewhere, or when there isn't time, the change stays instant as before.
+  - The founder keeps his instant change until his own variant is approved.
+- **Drawing only:** the simulation, travel times and saves are unchanged. Private sprite frames only.
+- Checked at 1×, 3× and 10×, at 60 and 30 fps, and across pause, save and reload.
+- Tests: `test_ti3_turn`, `test_ti3_turn_drawing`. Details: `docs/B4-TI3-SOURCE-REVIEW.md` §5–6.
+
+Created By Shane BlackbuRn
+
 ### TI2 timing: the lift turn at its natural pace (approved by Shano, 1 January 2027; after beta 9)
 - Shano's beta 9 playtest: the turn at the lift was too fast at normal speed (0.57 s to face the
   doors, 0.33 s to turn back).

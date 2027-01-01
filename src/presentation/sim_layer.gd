@@ -44,6 +44,8 @@ var _settle: Dictionary = {}
 ## direction +1 turning to the doors / -1 turning back]; `_pivot_still` the tick each head was first
 ## seen standing at the front. Presentation only, for the sim it was made for.
 var _pivot: Dictionary = {}
+## TI3: person id -> the 180-degree turn cell drawn now (rebuilt with the layout; see room_view).
+var _turn: Dictionary = {}
 var _pivot_turn: Dictionary = {}
 var _pivot_still: Dictionary = {}
 var _pivot_sim: TowerSim = null
@@ -934,8 +936,10 @@ func room_view(p: Person) -> Variant:
 	var from_place := false
 	var t0 := -INF if p.room_since < 0 else float(p.room_since)
 	# Once the walk from the previous place is surely over (longer ago than crossing the room and
-	# sitting or lying down), where it began no longer changes anything drawn: skip looking it up.
-	var walked := seg != null and now - float(seg.start) > float(room.width * WorldGrid.BAY_W) / WALK_PX_PER_TICK + SIT_TICKS + LIE_TICKS + 4.0
+	# sitting or lying down, or than the settle plus two TI3 turns), where it began no longer changes
+	# anything drawn: skip looking it up.
+	var walked := seg != null and now - float(seg.start) > float(room.width * WorldGrid.BAY_W) / WALK_PX_PER_TICK \
+			+ maxf(SIT_TICKS + LIE_TICKS, _turn_hold_ticks(p)) + 4.0
 	if walked and (p.room_since < 0 or p.room_since <= seg.start):
 		origin = target
 		origin_shade = float(place[3])
@@ -993,6 +997,10 @@ func room_view(p: Person) -> Variant:
 		if sc >= 0:
 			_settle[p.id] = sc
 			facing = walk_facing
+	if not moving and float(place[2]) <= 0.0 and int(place[4]) != RoomActivity.POSE_LIE:
+		var tf: Variant = _room_turn(p, room, seg, act, place, door, at, origin, target, full, from_place, now, t0, until_out)
+		if tf != null:
+			facing = tf
 	var seat_h: float = place[2]
 	var sit := clampf(rest / SIT_TICKS, 0.0, 1.0) if seat_h > 0.0 and not moving else 0.0
 	var lying: Variant = null
@@ -1000,6 +1008,76 @@ func room_view(p: Person) -> Variant:
 		lying = [place[5], place[6], place[7]]
 	var typing := act == RoomActivity.DESK and sit >= 1.0
 	return [foot, facing, moving, shade, sit, seat_h, lying, typing]
+
+
+## TI3: how long after arriving the room drawing still needs where the walk began: the settle and the turn
+## after walking in, plus one more turn, so a turn before setting off never appears part-way through (0 without
+## a turn).
+func _turn_hold_ticks(p: Person) -> float:
+	var sheet := _sheet_of(p)
+	if sheet == null or not sheet.has_turn():
+		return 0.0
+	var settle := sheet.settle_px(look(p).height) / WALK_PX_PER_TICK if sheet.has_settle() else 0.0
+	return settle + 2.0 * sheet.turn_seconds() * PIVOT_TICKS_PER_SECOND
+
+
+## TI3 (look approved by Shano, 1 January 2027; docs/B4-TI3-SOURCE-REVIEW.md §6): a standing person at their
+## place turns round on the spot with their set's authored 180-degree turn, played at its real pace at 1x
+## (PIVOT_TICKS_PER_SECOND), instead of flipping in one frame:
+##   (a) before setting off the other way: for the door, or for their next place; the turn ends the moment their
+##       walk begins (the set-off is known in advance: next_tick, or the activity's end);
+##   (b) after walking in when their place faces the other way: once the settle is over (only when their walk
+##       ended standing: the stop and settle played).
+## Only when the whole turn fits in the time they stand there (else today's instant change); only their own set's
+## turn (the founder's set has none yet, so he never turns with the generic one). Drawing only: reads the
+## simulation. Fills `_turn` and returns the facing to draw during the turn (the way they faced before it), or null.
+func _room_turn(p: Person, room: RoomInstance, seg: RoomActivity.Segment, act: int, place: Array, door: Vector2,
+		at: Vector2, origin: Vector2, target: Vector2, full: float, from_place: bool, now: float, t0: float,
+		until_out: float) -> Variant:
+	var sheet := _sheet_of(p)
+	if sheet == null or not sheet.has_turn():
+		return null
+	var T := sheet.turn_seconds() * PIVOT_TICKS_PER_SECOND
+	var stand_facing: float = place[1]
+	# When their next walk begins, and which way (the earlier of leaving for the door and moving to the next place).
+	var next_in := INF
+	var next_dir := 0.0
+	if until_out < INF and absf(door.x - at.x) > 0.01:
+		next_in = until_out - door.distance_to(at) / WALK_PX_PER_TICK
+		next_dir = signf(door.x - at.x)
+	if seg != null and float(seg.stop) - now <= 2.0 * T + 1.0 and float(seg.stop) - now < next_in:
+		var nxt: RoomActivity.Segment = _segment_at(p, seg.stop, room)
+		if nxt != null and nxt.act != act:
+			var np := _place_world(sim.place_of(p), nxt.act, p.spot)
+			if not np.is_empty() and absf((np[0] as Vector2).x - target.x) > 0.01:
+				next_in = float(seg.stop) - now
+				next_dir = signf((np[0] as Vector2).x - target.x)
+	# How long they have stood here, and how long the settle after walking in lasts (only when it played).
+	var arr_rest := INF if t0 == -INF else now - (t0 + full / WALK_PX_PER_TICK)
+	var walked_in := full > 0.0 and arr_rest < INF
+	var walk_facing := 1.0 if target.x >= origin.x else -1.0
+	var settle_t := 0.0
+	if walked_in and sheet.has_settle() and _settle_cell(p, at, walk_facing, 0.0, full, from_place, sheet) >= 0:
+		settle_t = sheet.settle_px(look(p).height) / WALK_PX_PER_TICK
+	# (b) only after a walk that ended standing (its stop and settle played); else today's instant change
+	var b_turn := walked_in and settle_t > 0.0 and walk_facing != stand_facing and settle_t + T - arr_rest <= next_in + 1e-6 \
+			and arr_rest - settle_t + next_in >= T - 1e-6
+	# (b) after walking in
+	if b_turn and arr_rest >= settle_t and arr_rest < settle_t + T:
+		var cb := sheet.turn_cell((arr_rest - settle_t) / PIVOT_TICKS_PER_SECOND)
+		if cb >= 0:
+			_turn[p.id] = cb
+			return walk_facing
+	# (a) before setting off the other way
+	if next_dir != 0.0 and next_dir != stand_facing and next_in > 0.0 and next_in <= T:
+		var begun := arr_rest - (T - next_in) # how long they had stood when the turn began
+		var after := settle_t + (T if b_turn else 0.0) if walked_in else 0.0
+		if begun >= after - 1e-6:
+			var ca := sheet.turn_cell((T - next_in) / PIVOT_TICKS_PER_SECOND)
+			if ca >= 0:
+				_turn[p.id] = ca
+				return stand_facing
+	return null
 
 
 ## M1: the founder in an office, flat or lobby (no spot): standing at his point (where his trip
@@ -1249,6 +1327,8 @@ func _sprite_cell(p: Person, foot: Vector2, facing: float, moving: bool, sheet: 
 	var h := look(p).height
 	if _pivot.has(p.id) and sheet == _sheet_of(p):
 		return Vector2i(int(_pivot[p.id]), SpritePeople.MODE_PIVOT)
+	if _turn.has(p.id) and sheet == _sheet_of(p) and not moving:
+		return Vector2i(int(_turn[p.id]), SpritePeople.MODE_TURN)
 	if not moving:
 		# (settle cells come from the person's own set: _sheet_of)
 		if _settle.has(p.id):
@@ -1470,6 +1550,7 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 	_motion.clear()
 	_settle.clear()
 	_pivot.clear()
+	_turn.clear()
 	var heads: Dictionary = {} # queue heads standing at the doors (TI2)
 	var boarders: Dictionary = {}
 	var out: Array = []
