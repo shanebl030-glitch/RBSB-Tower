@@ -86,3 +86,43 @@ options A and B side by side in real time, plus an A feet close-up, on the neutr
 No build, merge, release or beta is implied.
 
 Created By Shane BlackbuRn
+
+## 5. Update (same day): Shano rejected both; a research-based authored turn (TI3 v2)
+Shano's verdict on options A and B: "not a natural foot turning and leg as well". Asked to look up how people
+actually turn round and model that.
+
+**Research used** (published standing-turn studies, healthy adults):
+- Body parts start turning **top-down**: eyes, then head, then trunk, then pelvis, then the lead foot, then the
+  trail foot.
+- A 180° standing turn takes about **4 steps** in healthy adults, and about 1.7–3.0 s depending on pace.
+- The foot on the turning side usually moves first.
+- **Step turns** (a wide base, with weight kept between the feet) are preferred over pivoting on one foot.
+
+Sources: the Sensors 2021 study of turn speed and whole-body coordination; the Applied Sciences 2022 study of
+turn amplitude; the Scientific Reports 2023 study of sex differences in standing turns; Gait & Posture 2005
+(180° standing turn, young and older women); Gait & Posture 2014 (segment onset when turning on the spot).
+Exact latency tables could not be read, because the publishers' sites are blocked in this environment.
+
+**TI3 v2:** an original turn, authored only from the approved standing pose. No new motion source and nothing
+downloaded.
+- **Timing:** 2.2 s. The head leads the pelvis by about 0.3 s (up to 37°), and the spine carries part of that lead.
+- **Steps:** four lifted steps of 60°: left to 60°, right to 120°, left to 180°, then the right closes to 180°.
+  - Before each lift the weight shifts over the standing foot.
+  - The heel rises first and the foot lands flat.
+  - Each foot follows a near-straight path, curving slightly away from the standing foot.
+- **Centre:** the turn is about the spot between the feet.
+
+**First attempt found faulty and fixed before showing:** rotating about the hip joint (which is in front of the
+ankles) made the feet cross, with a 19 mm ankle gap.
+
+**Measured on the baked neutral character:**
+- The feet never cross: the ankle gap stays at least 95 mm.
+- Planted feet move 16 mm/s at worst, which is effectively no sliding.
+- The stepping foot lifts 43–61 mm.
+- The start and end match the standing pose within 5.3 mm, the second turned exactly 180°.
+
+**Private video sent to Shano:** `TI3-v2-authored-turn-PRIVATE.mp4`, in real time and at half speed.
+
+Still a proposal: nothing is wired into the game.
+
+Created By Shane BlackbuRn
