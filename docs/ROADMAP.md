@@ -109,6 +109,37 @@ approved animation scope.
 - The simulation behaviour is kept separate from visible tired animations, which may be staged later
   under their own B4 gate.
 
+## Owner-requested UX improvement: direct lift floor-stop toggles (recorded 1 January 2027; proposal at the next suitable gate)
+
+Recorded from James's PR #3 comment 8273718712 at Shano's request. It is a UI shortcut to the accepted B3.3
+served-floor zoning (8148228436), not a new routing design. It waits until the beta 9 pivot-speed
+investigation is done, and authorises no merge, release or beta acceptance.
+
+- **Behaviour:** in Select/Inspect mode, clicking the floor number shown inside a lift shaft toggles that
+  shaft's stop at that floor. Clicking it again restores the stop.
+  - A bypassed floor's number stays clickable.
+  - The inspector's "Stops at" controls stay in sync.
+- **States:** enabled, bypassed and locked stops must be clearly distinguishable without relying on
+  colour alone. Use the existing dim/striped bypass marking, a clear hover tooltip and an easily
+  recognised state.
+- **Reuse, with no duplicate zoning logic:**
+  - the existing authoritative zoning command;
+  - the locked ground and end-floor rules;
+  - reachability validation;
+  - rerouting of queues and riders;
+  - free undo/redo and save persistence.
+- **Safeguards:**
+  - no accidental toggles while panning, building or following;
+  - no bypass of existing checks;
+  - a rejected toggle shows the existing reason and changes nothing.
+- **Tests:**
+  - clicks at different zoom levels;
+  - independent adjacent shafts;
+  - locked and unreachable floors;
+  - active riders and queues;
+  - undo/redo;
+  - save and reload.
+
 ## Owner requirement: MakeHuman people keep one identity in every activity (recorded 28 December 2026; acceptance criterion)
 
 Recorded from PR #3 comment 8145681557 (James, at Shano's request, after Shano's B3.2 playtest:
