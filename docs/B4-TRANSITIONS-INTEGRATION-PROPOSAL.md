@@ -408,3 +408,25 @@ without them.
 Status: awaiting Shano's visual approval; not installed.
 
 Created By Shane BlackbuRn
+
+## TI2-F accepted by Shano (v3), 1 January 2027
+
+**Shano:** "Approve founder pivot". The v3 candidate (right-leg fix) is approved as the founder's own pivot.
+
+**Integration.**
+- His private set (`private_assets/founder`, git-ignored) gains the pivot table and 16 cells after his existing 128
+  (9 atlas rows, as the generic set). The previous set was backed up privately with checksums first.
+- Its source note names his own turn, not the generic one.
+- No game code change: the accepted TI2 drawing takes each person's pivot from their own set.
+
+**Tests.** `tests/integration/test_ti2f_founder_pivot.gd`, on synthetic atlases; his real set stays private.
+- He turns at a lift queue head (or while boarding) only, and only with his own set's pivot cells.
+- An older founder set without a pivot keeps him in profile even when the generic set has one.
+- His day's save is identical with and without his pivot.
+- These passed on the first run, because the code already supported them. To prove they can fail, I temporarily
+  broke the drawing so his turn came from the generic set: 2 of the 3 tests failed with the expected reasons
+  (606 frames outside his pivot range; 799 turning frames from an old set). The real code is restored.
+
+This acceptance is not approval of a beta, merge or public release.
+
+Created By Shane BlackbuRn
