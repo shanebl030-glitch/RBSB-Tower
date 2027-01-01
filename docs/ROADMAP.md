@@ -140,6 +140,35 @@ investigation is done, and authorises no merge, release or beta acceptance.
   - undo/redo;
   - save and reload.
 
+## Owner-requested improvement: glass elevators (recorded 1 January 2027; design input only, not started)
+
+Recorded from James's PR #3 comment 8273935979 at Shano's request. It is a future transport and
+presentation improvement. It needs its own preview and approval gate, and authorises no build, merge,
+release or beta.
+
+- **Owner intent:** glass lifts, so riders are visibly inside the moving car, including between floors.
+- **Recommended proposal:**
+  - Offer glass cars and transparent shafts as an optional, player-selectable style beside the existing
+    enclosed lifts.
+  - Its own gate decides whether it is a visual upgrade or a separate buildable type, its price, and
+    save compatibility.
+- **Drawing rules:**
+  - Draw the real passengers and occupancy on board, never decorative duplicates, at sensible places
+    in the car.
+  - Cover glass tint and reflections, clipping and occlusion, door animation and floor transitions.
+  - Keep MakeHuman identities, Shano included.
+  - Coordinate with the B4 lift-riding poses, explicit preview fallbacks where needed, and the 2.5D
+    perspective.
+- **Must stay correct:** car capacity, dispatch, routing, floor-stop toggles and zoning, and saves.
+- **QA:**
+  - empty and full cars;
+  - boarding and exiting;
+  - multiple shafts;
+  - different zooms and speeds;
+  - following named riders;
+  - performance at large populations.
+- **Before implementation:** preview visually distinct options. No private likeness assets go on GitHub.
+
 ## Owner requirement: MakeHuman people keep one identity in every activity (recorded 28 December 2026; acceptance criterion)
 
 Recorded from PR #3 comment 8145681557 (James, at Shano's request, after Shano's B3.2 playtest:
