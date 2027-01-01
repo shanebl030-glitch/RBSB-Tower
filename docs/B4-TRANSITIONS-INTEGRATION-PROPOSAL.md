@@ -431,7 +431,7 @@ This acceptance is not approval of a beta, merge or public release.
 
 Created By Shane BlackbuRn
 
-## TI2 timing: the lift pivot at normal speed (beta 9 playtest; candidate awaiting Shano's approval, 1 January 2027)
+## TI2 timing: the lift pivot at normal speed (beta 9 playtest; approved by Shano, 1 January 2027)
 
 **Report (James 8273331650).** After installing beta 9, Shano found the pivot turn very fast even at
 normal (1×) game speed, which made the movement hard to appreciate.
@@ -489,4 +489,8 @@ second, and the turn was timed in game ticks.
 
 **Not changed:** the approved generic and founder motions and the frozen founder appearance, foot
 contact, queue behaviour, travel times and save determinism.
+
+**Approved by Shano, 1 January 2027 ("Approve turn timing"),** after reviewing the private before/after
+footage at true 1× speed. It is approved for inclusion in the next private beta. Clearing the beta 9 gate,
+any merge or any release remains separate.
 

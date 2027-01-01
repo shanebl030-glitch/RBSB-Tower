@@ -7,6 +7,20 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### TI2 timing: the lift turn at its natural pace (approved by Shano, 1 January 2027; after beta 9)
+- Shano's beta 9 playtest: the turn at the lift was too fast at normal speed (0.57 s to face the
+  doors, 0.33 s to turn back).
+- The turn to the doors now plays at the motion's real duration (about 1.6 s at 1×; proportionally
+  faster at 3× and 10×).
+- The turn back starts as the person's car arrives, predicted by the car's own rules
+  (`LiftCar.ticks_until_open_for`, read-only). It finishes before the doors are open, falling back to
+  the door opening as before.
+- When the car arrives too soon for a natural turn, the person stands and steps in instead of
+  flicking round.
+- **Drawing only:** queue order, boarding, travel times and saves are unchanged. `plan_step_from` and
+  `_heading_at_open` are pure refactors, so the prediction and the simulation share one rule.
+- Tests: `test_lift_open_prediction`, `test_ti2_timing`, plus `times_s` checks in `test_ti2_pivot`.
+
 ### TI1-F, TI2, TI2-F: starting, stopping and turning at the lift (approved by Shano; private beta 9)
 - **TI1-F (accepted):** the founder's own private set gains his own start, stop and settle, as
   everyone else got in TI1. He no longer snaps between walking and standing.
