@@ -7,6 +7,20 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Hotfix: saving after demolishing cafés (1 January 2027)
+- **Fixed (critical, from Shano's playtest, reported by James):** after demolishing a café that had
+  served visitors or lunch guests that day, every save until midnight was refused ("The daily accounts
+  list visitors for a room that takes none."). The previous save was always left intact.
+- **Fixed:** that café's takings for the day were silently left out of the day's income at midnight.
+  They are now set aside when it goes and paid at close, and undo gives them back to the restored café.
+- **Save format 19** is written only from such a demolition until that day closes. Other saves keep their
+  format. Loading checks the new record strictly, and the first format 19 save keeps a `pre-19` copy of the
+  slot. Details: `docs/SAVES.md`.
+- Regression tests: `tests/integration/test_cafe_demolish_save.gd`, 7 tests. It reproduced the refusal on the
+  current source and on beta 10's source before the fix.
+
+Created By Shane BlackbuRn
+
 ### TI2 timing: the lift turn at its natural pace (approved by Shano, 1 January 2027; after beta 9)
 - Shano's beta 9 playtest: the turn at the lift was too fast at normal speed (0.57 s to face the
   doors, 0.33 s to turn back).

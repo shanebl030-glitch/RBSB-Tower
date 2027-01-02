@@ -11,6 +11,8 @@ extends RefCounted
 const MAX_PEOPLE := 200_000
 const MAX_LEGS := 512
 const MAX_PERSON_ID := 1_000_000_000
+## Demolished cafés whose takings today wait for the close (far above any real day's demolitions).
+const MAX_CLOSED := 10_000
 
 
 static func restore(state: TowerState, data: Variant) -> Variant:
@@ -482,8 +484,9 @@ static func _book(sim: TowerSim, raw: Variant) -> Variant:
 	if typeof(raw) != TYPE_DICTIONARY:
 		return "The simulation has no daily accounts."
 	var d: Dictionary = raw
-	if d.size() != 4 or typeof(d.get("visits")) != TYPE_ARRAY or typeof(d.get("today")) != TYPE_ARRAY \
-			or typeof(d.get("history")) != TYPE_ARRAY or typeof(d.get("lunch_visits")) != TYPE_ARRAY:
+	if d.size() != 5 or typeof(d.get("visits")) != TYPE_ARRAY or typeof(d.get("today")) != TYPE_ARRAY \
+			or typeof(d.get("history")) != TYPE_ARRAY or typeof(d.get("lunch_visits")) != TYPE_ARRAY \
+			or typeof(d.get("closed")) != TYPE_ARRAY:
 		return "The simulation's daily accounts have an invalid structure."
 	var book := sim.book
 	var limit := GameRules.MAX_MONEY
@@ -509,6 +512,24 @@ static func _book(sim: TowerSim, raw: Variant) -> Variant:
 			return "The daily accounts list lunch guests for a room that takes none."
 		last_id = rid.value
 		book.lunch_visits[rid.value] = n.value
+	# Hotfix: takings today of cafés demolished since. Each names a room that existed (its id was
+	# issued) and is gone, of a type that takes visitors, with something actually earned.
+	last_id = 0
+	if (d["closed"] as Array).size() > MAX_CLOSED:
+		return "The daily accounts list too many demolished cafés."
+	for e: Variant in d["closed"]:
+		var bad := "The daily accounts list takings for a demolished room that is invalid."
+		if typeof(e) != TYPE_ARRAY or (e as Array).size() != 4 or typeof(e[1]) != TYPE_STRING:
+			return bad
+		var rid := _int_at(e, 0, last_id + 1, sim.state.next_id() - 1)
+		var v := _int_at(e, 2, 0, MAX_PEOPLE)
+		var l := _int_at(e, 3, 0, MAX_PEOPLE)
+		var t := sim.rules.get_type(String(e[1]))
+		if not (rid.ok and v.ok and l.ok) or v.value + l.value <= 0 or t == null or t.capacity <= 0 \
+				or sim.state.get_room(rid.value) != null:
+			return bad
+		last_id = rid.value
+		book.closed[rid.value] = [t.id, v.value, l.value]
 	var today: Array = d["today"]
 	if today.size() != DayBook.TODAY_KEYS.size():
 		return "The daily accounts have invalid figures for today."

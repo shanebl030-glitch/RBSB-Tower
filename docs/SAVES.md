@@ -88,6 +88,31 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
   `slot_N.pre-17-K.rbsbsave`. Builds before ST1 refuse a format 17 file with "made by a newer
   version" and leave it untouched; to go back, copy the newest `pre-17` file over
   `slot_N.rbsbsave` with the game closed (progress since that copy is lost).
+- **Takings of cafés demolished today (save hotfix, 1 January 2027) and format 19.**
+  - **The fault:** found in Shano's playtest and reported by James (PR #3, 8293104018). Demolishing a café
+    that had served visitors or lunch guests that day left its entry in today's accounts.
+    - Every save until midnight was then refused at verification: "The daily accounts list visitors for a
+      room that takes none." The previous save stayed untouched.
+    - At midnight that café's takings were silently left out of the day's income.
+  - **Now:**
+    - The gone café's visitors and lunch guests are set aside as `book.closed`, one
+      `[room id, type, visitors, lunch guests]` entry per café, and paid at close like any café's.
+    - An undo that brings the same room back (ids are never reused) gives them back to it.
+  - **When format 19 is written:** only while such a record exists, that is from the demolition until the day
+    closes. After midnight the slot is written in its own older format again.
+  - **Strict loading:**
+    - Each record must name an id that was issued and is not a standing room, of a type that takes visitors,
+      with something earned.
+    - Ids must be ascending and there may be at most 10,000 records.
+    - A file declaring 18 or older is refused if it holds the record. A format 19 file without it, or with an
+      empty list, is refused.
+  - **Side effect:** loading a format 19 file marks lift re-choices, the founder's day and lunch breaks as
+    seen, as for any file of format 16 or later, so later saves of that tower are format 16 or newer.
+  - **Safety copy:** before the first format 19 save replaces an older valid save, a verified copy is kept as
+    `slot_N.pre-19-K.rbsbsave`.
+  - **Going back:** builds before the hotfix (beta 10 and earlier) refuse a format 19 file with "made by a
+    newer version" and leave it untouched. Save again after midnight, or copy the newest `pre-19` file
+    over `slot_N.rbsbsave` with the game closed (progress since that copy is lost).
 - UTF-8 JSON with `format`, `schema_version` (**7**, **8** while a lift stands inside a lobby, or **9** while a lift passes through another room), `game_version`, `saved_at_unix`, the
   `state`, and a SHA-256 `checksum` of the canonical state.
 - Schema history: **1** = v0.1.0 (construction only). **2** = v0.2.0 in development (adds basements to the

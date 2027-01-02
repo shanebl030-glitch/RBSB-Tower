@@ -42,6 +42,11 @@ const TODAY_KEYS: Array[String] = ["trips", "wait_total", "waits", "max_wait", "
 var visits: Dictionary[int, int] = {}
 ## L1: café room id -> office workers served lunch there today (kept apart from visitors).
 var lunch_visits: Dictionary[int, int] = {}
+## Hotfix (James 8293104018): takings today of cafés that have since been demolished, by the gone
+## room's id -> [type id, visitors, lunch guests]. They are paid at close like any café's, so a
+## demolition never drops what was earned (and the id-keyed maps above only name rooms that exist).
+## Undo (which brings the same id back) returns them to the maps. Saved only in format 19.
+var closed: Dictionary[int, Array] = {}
 var trips: int = 0
 var wait_total: int = 0
 var waits: int = 0
@@ -132,6 +137,7 @@ func close(report: Dictionary) -> void:
 		history.pop_front()
 	visits.clear()
 	lunch_visits.clear()
+	closed.clear()
 	trips = 0
 	wait_total = 0
 	waits = 0
@@ -186,7 +192,26 @@ func to_dict() -> Dictionary:
 	lids.sort()
 	for id: int in lids:
 		lv.append([id, lunch_visits[id]])
-	return {"visits": v, "today": today_array(), "history": h, "lunch_visits": lv}
+	var cl: Array = []
+	var cids: Array[int] = []
+	cids.assign(closed.keys())
+	cids.sort()
+	for id: int in cids:
+		cl.append([id, closed[id][0], closed[id][1], closed[id][2]])
+	return {"visits": v, "today": today_array(), "history": h, "lunch_visits": lv, "closed": cl}
+
+
+## Whether today's accounts hold takings of a demolished café (a save is then written as format 19).
+func has_closed() -> bool:
+	return not closed.is_empty()
+
+
+## Visitors and lunch guests today of cafés that have been demolished since.
+func closed_takings_count() -> Vector2i:
+	var n := Vector2i.ZERO
+	for e: Array in closed.values():
+		n += Vector2i(int(e[1]), int(e[2]))
+	return n
 
 
 ## Today's figures in save order (TODAY_KEYS).

@@ -36,7 +36,10 @@ extends RefCounted
 
 const FORMAT_ID := "rbsb-tower-save"
 ## The newest format this version reads.
-const SCHEMA_VERSION := 18
+const SCHEMA_VERSION := 19
+## Hotfix (James 8293104018): today's accounts hold takings of a café demolished today ("closed" in
+## the book). Written only until that day closes; every other save stays in its older format.
+const CLOSED_TAKINGS_VERSION := 19
 ## IS1: a stair flight passes through a room (older builds would misread the shared cells).
 const INTERIOR_STAIRS_VERSION := 18
 ## ST1: a tower with a street between separate buildings (routes may hold STREET legs).
@@ -105,7 +108,7 @@ const MAX_CLOCK_SECONDS := 1_000_000 * SimClock.SECONDS_PER_DAY
 ## Each migration upgrades by exactly one version.
 static var migrations: Dictionary[int, Callable] = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4, 4: _migrate_4_to_5, 5: _migrate_5_to_6, 6: _migrate_6_to_7, 7: _migrate_7_to_8, 8: _migrate_8_to_9, 9: _migrate_9_to_10, 10: _migrate_10_to_11,
 		11: _migrate_11_to_12, 12: _migrate_12_to_13, 13: _migrate_13_to_14, 14: _migrate_14_to_15, 15: _migrate_15_to_16,
-		16: _migrate_16_to_17, 17: _migrate_17_to_18}
+		16: _migrate_16_to_17, 17: _migrate_17_to_18, 18: _migrate_18_to_19}
 
 
 class DecodeResult:
@@ -145,6 +148,8 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 			for r: Dictionary in book["history"]:
 				for k: String in DayBook.LUNCH_REPORT_KEYS:
 					r.erase(k)
+		if version < CLOSED_TAKINGS_VERSION:
+			(snap["book"] as Dictionary).erase("closed") # none today (version_for)
 		state_dict["sim"] = snap
 	var doc := {
 		"format": FORMAT_ID,
@@ -162,6 +167,8 @@ static func encode(state: TowerState, saved_at_unix: int = -1, sim: TowerSim = n
 ## (B3.2, kept for good), else 10 once the simulation holds the founder or a name (F1/N1), else 9 only while a shaft passes through a room other than a lobby (U4), 8 while
 ## one stands only in lobbies (U3), otherwise 7.
 static func version_for(state: TowerState, sim: TowerSim = null) -> int:
+	if sim != null and sim.book.has_closed():
+		return CLOSED_TAKINGS_VERSION
 	if state.has_stairs_crossing():
 		return INTERIOR_STAIRS_VERSION
 	if TransportNetwork.has_street(state):
@@ -345,6 +352,9 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 			var lunch_problem := _lunch_keys(sim_data, version.value, state.clock.day())
 			if lunch_problem != "":
 				return _fail(out, lunch_problem)
+			var closed_problem := _closed_key(sim_data, version.value)
+			if closed_problem != "":
+				return _fail(out, closed_problem)
 			if version.value < STREET_VERSION and _has_street_leg(sim_data):
 				# ST1: only format 17 files can hold a walk along the street.
 				return _fail(out, "The save file has an invalid structure for its format version.")
@@ -801,6 +811,21 @@ static func _lunch_keys(sim_data: Dictionary, version: int, today: int) -> Strin
 	return ""
 
 
+## Hotfix: "closed" (takings of cafés demolished today) is in format 19 files only, and always there.
+static func _closed_key(sim_data: Dictionary, version: int) -> String:
+	var book: Variant = sim_data.get("book", null)
+	if typeof(book) != TYPE_DICTIONARY:
+		return "" # (SimRestore reports the damaged accounts)
+	if version >= CLOSED_TAKINGS_VERSION:
+		if not (book as Dictionary).has("closed") or typeof(book["closed"]) != TYPE_ARRAY or (book["closed"] as Array).is_empty():
+			return "The save file has an invalid structure for its format version."
+		return ""
+	if (book as Dictionary).has("closed"):
+		return "The save file has an invalid structure for its format version."
+	book["closed"] = []
+	return ""
+
+
 ## ST1: whether any saved person's route holds a STREET leg (malformed entries are left to
 ## SimRestore, which reports them).
 static func _has_street_leg(sim_data: Dictionary) -> bool:
@@ -825,6 +850,12 @@ static func _migrate_16_to_17(doc: Dictionary, _rules: GameRules) -> Variant:
 
 ## Schema 17 -> 18 (IS1): nothing stored changes. Format 18 only allows a stair flight to share
 ## cells with a room, which _build_state refuses in an older file (by the file's own version).
+## Schema 18 -> 19 (hotfix): nothing stored changes. Format 19 adds the takings of cafés demolished
+## today, which decode supplies (none) for an older file and refuses in one (by its own version).
+static func _migrate_18_to_19(doc: Dictionary, _rules: GameRules) -> Variant:
+	return doc.duplicate(true)
+
+
 static func _migrate_17_to_18(doc: Dictionary, _rules: GameRules) -> Variant:
 	return doc.duplicate(true)
 
