@@ -35,13 +35,31 @@ static func build() -> Theme:
 	t.set_type_variation("DialogPanel", "PanelContainer")
 	t.set_stylebox("panel", "DialogPanel", solid)
 
-	var bar := _flat(BG, 0, PANEL_BORDER, 0)
+	# Opaque like the other docked areas (U1): the tower is never drawn half-hidden behind it.
+	var bar := _flat(BG_SOLID, 0, PANEL_BORDER, 0)
 	bar.border_width_bottom = 1
 	bar.set_content_margin_all(8)
 	bar.content_margin_left = 14
 	bar.content_margin_right = 14
 	t.set_type_variation("TopBar", "PanelContainer")
 	t.set_stylebox("panel", "TopBar", bar)
+
+	# Docked HUD areas (U1): opaque, so the tower is never seen half-hidden behind them.
+	var column := _flat(BG_SOLID, 0, PANEL_BORDER, 0)
+	column.border_width_left = 1
+	column.set_content_margin_all(10)
+	t.set_type_variation("DockColumn", "PanelContainer")
+	t.set_stylebox("panel", "DockColumn", column)
+	var strip := _flat(BG_SOLID, 0, PANEL_BORDER, 0)
+	strip.border_width_top = 1
+	strip.set_content_margin_all(6)
+	strip.content_margin_left = 10
+	strip.content_margin_right = 10
+	t.set_type_variation("DockStrip", "PanelContainer")
+	t.set_stylebox("panel", "DockStrip", strip)
+	# Groups inside a dock: no frame of their own.
+	t.set_type_variation("Flat", "PanelContainer")
+	t.set_stylebox("panel", "Flat", StyleBoxEmpty.new())
 
 	var tip := _flat(Color(0.04, 0.06, 0.08, 0.94), 8, Color(1, 1, 1, 0.14), 1)
 	tip.set_content_margin_all(8)
@@ -60,6 +78,20 @@ static func build() -> Theme:
 		sb.content_margin_top = 7
 		sb.content_margin_bottom = 7
 	t.set_stylebox("normal", "Button", normal)
+	# B3.3: compact toggles (the lift inspector's floor chips), so a tall shaft's floors fit.
+	t.set_type_variation("FloorChip", "Button")
+	for state_name: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		# A disabled chip is always a floor the lift stops at and cannot pass (an end, the ground
+		# floor, or the last way to a room): drawn as a dimmed "stops here", never as "passed".
+		var src: StyleBoxFlat = {"normal": normal, "hover": hover, "pressed": pressed, "hover_pressed": pressed,
+			"disabled": _flat(Color(ACCENT, 0.12), 8, Color(ACCENT, 0.45), 1)}[state_name]
+		var chip := src.duplicate() as StyleBoxFlat
+		chip.content_margin_left = 2
+		chip.content_margin_right = 2
+		chip.content_margin_top = 3
+		chip.content_margin_bottom = 3
+		t.set_stylebox(state_name, "FloorChip", chip)
+	t.set_color("font_disabled_color", "FloorChip", Color(TEXT, 0.7))
 	t.set_stylebox("hover", "Button", hover)
 	t.set_stylebox("pressed", "Button", pressed)
 	t.set_stylebox("hover_pressed", "Button", pressed)

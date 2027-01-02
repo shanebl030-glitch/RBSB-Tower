@@ -1,0 +1,26 @@
+#!/bin/sh
+# RBSB-Tower (Beta) launcher, installed as /usr/games/rbsb-tower-beta by the rbsb-tower-beta package.
+# Created By Shane BlackbuRn
+#
+#   rbsb-tower-beta                 start the game (the desktop chooses the graphics card)
+#   rbsb-tower-beta --nvidia        start it on the NVIDIA GPU (PRIME render offload)
+#   rbsb-tower-beta --default-gpu   start it on the default graphics, whatever the desktop prefers
+#
+# Saves and settings live in ~/.local/share/RBSB-Tower-Beta (the game's override.cfg names the
+# folder). The game never needs root, and this launcher refuses to start it as root.
+set -eu
+if [ "$(id -u)" = 0 ]; then
+  echo "rbsb-tower-beta: please start the game as your normal user, not as root." >&2
+  exit 1
+fi
+case "${1:-}" in
+  --nvidia)
+    shift
+    export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only
+    ;;
+  --default-gpu)
+    shift
+    unset __NV_PRIME_RENDER_OFFLOAD __GLX_VENDOR_LIBRARY_NAME __VK_LAYER_NV_optimus DRI_PRIME
+    ;;
+esac
+exec /opt/rbsb-tower-beta/RBSB-Tower.x86_64 "$@"

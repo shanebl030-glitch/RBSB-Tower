@@ -16,7 +16,12 @@ env:
 jobs:
   test-and-build-linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 60, not 45: with the L1 lunch tests the job took 43m56s on a green run (52648053168) and
+    # the next run (52661773205) was cut off at 45m in a late packaging step after every test
+    # had passed. The limit only guards against hangs; no step is skipped or shortened.
+    # 90, not 60: run 53126842081 (TI3) passed every step but was cut off at 60m during the final
+    # artefact upload; its test step took 45m30s against 36m23s on the run before (53111882482).
+    timeout-minutes: 90
     steps:
       # Test the exact commit that was pushed (for pull requests GitHub would otherwise check out a
       # temporary merge commit), so reports can name the tested revision unambiguously.
@@ -88,13 +93,69 @@ jobs:
             -- --qa=hints --qa-out="$PWD/test-output/ci-hints" 2>&1 | tee test-output/ci-hints/log.txt
           grep -q "QA hints: PASS" test-output/ci-hints/log.txt
 
+      - name: B1 lift pickup in the exported game (P1 regression, unstaged basement café tower)
+        run: |
+          mkdir -p test-output/ci-b1
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --qa=b1-pickup --qa-seconds=12 --qa-out="$PWD/test-output/ci-b1" 2>&1 | tee test-output/ci-b1/log.txt
+          grep -q "QA b1-pickup: PASS" test-output/ci-b1/log.txt
+
+      - name: Screenshot and layout checks at 1024x768 and native 2560x1600 (16:10)
+        run: |
+          tools/qa_screens.sh 1024x768 2560x1600
+
+      - name: Asset licensing inventory (every media file listed with SHA-256 and provenance)
+        run: tools/tests/test_asset_inventory.sh
+
+      - name: Benchmark script regression (mocked game and nvidia-smi, no GPU)
+        run: tools/tests/test_bench_script.sh
+      - name: B1 people benchmark script regression test
+        run: tools/tests/test_b1_bench_script.sh
+
+      - name: Save backup and test-profile copy scripts (throwaway homes, synthetic saves)
+        run: tools/tests/test_save_scripts.sh
+
+      - name: Desktop entry installer regression (throwaway home, desktop-file-validate)
+        run: |
+          sudo apt-get install -y -qq desktop-file-utils > /dev/null
+          tools/tests/test_desktop_entry.sh
+
+      - name: System report from the exported build
+        run: |
+          timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" build/linux/RBSB-Tower.x86_64 --resolution 1280x720 \
+            -- --system-report 2>&1 | tee test-output/system-report.txt
+          grep -q "^RBSB-Tower system report" test-output/system-report.txt
+          grep -q "^Created By Shane BlackbuRn" test-output/system-report.txt
+          grep -q "^Hardware acceleration: NO - software rendering" test-output/system-report.txt
+
       - name: Verify the export is reproducible (second export must be byte-identical)
         run: |
-          mkdir -p /tmp/reexport
-          godot --headless --path . --export-release "Linux x86_64" /tmp/reexport/RBSB-Tower.x86_64
-          cmp build/linux/RBSB-Tower.pck /tmp/reexport/RBSB-Tower.pck
-          cmp build/linux/RBSB-Tower.x86_64 /tmp/reexport/RBSB-Tower.x86_64
-          echo "Export reproducible: pack and executable identical"
+          # A second export made exactly as the first (tools/build.sh, which also stamps the
+          # build's commit into the pack) must be byte-identical to it.
+          rm -rf /tmp/first-export && cp -a build /tmp/first-export
+          tools/build.sh
+          if ! cmp /tmp/first-export/linux/RBSB-Tower.pck build/linux/RBSB-Tower.pck; then
+            python3 tools/pck_diff.py --dump /tmp/first-export/linux/RBSB-Tower.pck build/linux/RBSB-Tower.pck || true
+            exit 1
+          fi
+          cmp /tmp/first-export/linux/RBSB-Tower.x86_64 build/linux/RBSB-Tower.x86_64
+          test ! -e data/build_info.json
+          echo "Export reproducible: pack and executable identical (commit stamp included)"
+
+      - name: SU1 update package end to end (ustar archive, test-key signing, strict staging; reproducible)
+        run: tools/tests/test_update_package.sh
+
+      - name: SU2b/PKG2.2 rename never copies across bind mounts (same device number, EXDEV), also with Ubuntu 22.04 coreutils 8.32
+        run: tools/tests/test_rename_bind_mount.sh
+
+      - name: SU2b snapshot on a nearly full disk (real tmpfs ENOSPC)
+        run: tools/tests/test_snapshot_low_space.sh
+
+      - name: SU2b restore on a nearly full disk (real tmpfs ENOSPC, rollback)
+        run: tools/tests/test_restore_low_space.sh
+
+      - name: SU2b save readers agree with the real Load result (6526a9b --save-info, this build --check-save)
+        run: tools/tests/test_save_reader_agreement.sh
 
       - name: Package test candidates and checksums
         run: tools/package.sh
@@ -104,9 +165,150 @@ jobs:
           mkdir -p /tmp/candidate test-output/candidate-smoke
           tar -xzf dist/*-linux-x86_64.tar.gz -C /tmp/candidate
           cd /tmp/candidate/*/ && sha256sum -c SHA256SUMS.txt
+          HOME=/tmp/entry-home ./install-desktop-entry.sh && test -f /tmp/entry-home/.local/share/applications/rbsb-tower.desktop
+          HOME=/tmp/entry-home ./install-desktop-entry.sh --remove
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./RBSB-Tower.x86_64 --resolution 1280x720 \
             -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
           grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/log.txt"
+          # The test-profile launcher keeps all game data inside the package folder.
+          HOME=/tmp/profile-home timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" ./play-test-profile.sh --resolution 1280x720 \
+            -- --qa=smoke --qa-out="$GITHUB_WORKSPACE/test-output/candidate-smoke/profile" 2>&1 | tee "$GITHUB_WORKSPACE/test-output/candidate-smoke/profile-log.txt"
+          grep -q "QA smoke: PASS" "$GITHUB_WORKSPACE/test-output/candidate-smoke/profile-log.txt"
+          test -d test-profile/RBSB-Tower/qa_runs
+          test ! -e /tmp/profile-home/.local/share/RBSB-Tower
+          grep -q "SIL Open Font License" THIRD-PARTY-NOTICES.txt && grep -q "Godot Engine contributors" THIRD-PARTY-NOTICES.txt
+          rm -rf test-profile
+          # Save protection as the owner would use it, on synthetic saves in a throwaway home.
+          mkdir -p /tmp/owner-home/.local/share/RBSB-Tower/saves
+          echo synthetic > /tmp/owner-home/.local/share/RBSB-Tower/saves/slot_1.rbsbsave
+          HOME=/tmp/owner-home ./backup-my-saves.sh
+          HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --yes
+          cmp /tmp/owner-home/.local/share/RBSB-Tower/saves/slot_1.rbsbsave test-profile/RBSB-Tower/saves/slot_1.rbsbsave
+          rm -rf test-profile
+          # The owner's case: the current tower is in an OLD build's test profile (a real v0.1.0
+          # save, described by this game), a stale one in the normal profile. Nothing is guessed.
+          OLD=/tmp/owner-home/Games/old-build
+          mkdir -p "$OLD/test-profile/RBSB-Tower/saves"
+          cp "$GITHUB_WORKSPACE/tests/fixtures/save_schema1_v0.1.0.json" "$OLD/test-profile/RBSB-Tower/saves/slot_1.rbsbsave"
+          HOME=/tmp/owner-home ./find-my-saves.sh | tee /tmp/find.txt
+          grep -q "slot_1.rbsbsave: OK - Day" /tmp/find.txt
+          grep -q "slot_1.rbsbsave: NOT READABLE" /tmp/find.txt
+          ! HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --yes
+          test ! -e test-profile/RBSB-Tower/saves
+          HOME=/tmp/owner-home ./backup-my-saves.sh --from "$OLD" | tee /tmp/backup.txt
+          grep -q "test profile of $OLD" /tmp/backup.txt
+          HOME=/tmp/owner-home ./copy-saves-to-test-profile.sh --from "$OLD" --yes
+          cmp "$OLD/test-profile/RBSB-Tower/saves/slot_1.rbsbsave" test-profile/RBSB-Tower/saves/slot_1.rbsbsave
+          rm -rf test-profile
+          # The installed beta package keeps its tower in its own folder, RBSB-Tower-Beta (PKG1).
+          # It is found, backed up under its own name and copied, by itself and with --from.
+          BETA=/tmp/beta-home/.local/share/RBSB-Tower-Beta
+          mkdir -p "$BETA/saves"
+          cp "$GITHUB_WORKSPACE/tests/fixtures/save_schema1_v0.1.0.json" "$BETA/saves/slot_1.rbsbsave"
+          echo settings > "$BETA/settings.cfg"
+          HOME=/tmp/beta-home ./find-my-saves.sh | tee /tmp/find-beta.txt
+          grep -q "installed beta" /tmp/find-beta.txt
+          HOME=/tmp/beta-home ./backup-my-saves.sh | tee /tmp/backup-beta.txt
+          grep -q "installed beta" /tmp/backup-beta.txt
+          ARCH="$(ls /tmp/beta-home/RBSB-Tower-backups/*.tar.gz)"
+          tar -tzf "$ARCH" | grep -qx "RBSB-Tower-Beta/saves/slot_1.rbsbsave"
+          tar -tzf "$ARCH" | grep -qx "RBSB-Tower-Beta/settings.cfg"
+          grep -q "Restore into: /tmp/beta-home/.local/share " /tmp/beta-home/RBSB-Tower-backups/*.MANIFEST.txt
+          sleep 1
+          HOME=/tmp/beta-home ./backup-my-saves.sh --from "$BETA"
+          test "$(ls /tmp/beta-home/RBSB-Tower-backups/*.tar.gz | wc -l)" -eq 2
+          HOME=/tmp/beta-home ./copy-saves-to-test-profile.sh --from "$BETA" --yes
+          cmp "$BETA/saves/slot_1.rbsbsave" test-profile/RBSB-Tower/saves/slot_1.rbsbsave
+          rm -rf test-profile
+          python3 "$GITHUB_WORKSPACE/tools/asset_inventory_check.py" --root "$GITHUB_WORKSPACE" --package .
+
+      - name: SU1 primitives check (coreutils, util-linux, Godot crypto; test keys only)
+        run: |
+          sudo apt-get install -y -qq strace > /dev/null
+          tools/su1/primitives_check.sh "$GITHUB_WORKSPACE/test-output/su1-primitives.txt"; code=$?
+          cat "$GITHUB_WORKSPACE/test-output/su1-primitives.txt"
+          exit $code
+
+      - name: Packaged benchmark script against the real game (software rendering must be reported as FAIL)
+        run: |
+          sudo apt-get install -y -qq openbox > /dev/null
+          cd /tmp/candidate/*/
+          set +e
+          HOME=/tmp/bench-home RBSB_BENCH_SECS=3 RBSB_BENCH_OUT="$GITHUB_WORKSPACE/test-output/bench-script" \
+            timeout 600 xvfb-run -a -s "-screen 0 2560x1600x24" sh -c 'openbox >/dev/null 2>&1 & sleep 1; ./bench-this-pc.sh'
+          code=$?
+          set -e
+          cat "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          test "$code" -eq 1
+          grep -q "default-gpu-uncapped\] FAIL - software renderer in use (llvmpipe" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          grep -q "mode=fullscreen" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+          grep -q "^OVERALL: INCOMPLETE" "$GITHUB_WORKSPACE/test-output/bench-script/REPORT.txt"
+
+      - name: PKG1 Debian package (two beta versions, reproducible, lintian clean) and a synthetic named save
+        run: |
+          set -euo pipefail
+          tools/deb.sh --beta 1
+          cp dist/deb/rbsb-tower-beta_*~beta1_amd64.deb /tmp/beta1-first.deb
+          tools/deb.sh --beta 1 >/dev/null
+          cmp /tmp/beta1-first.deb dist/deb/rbsb-tower-beta_*~beta1_amd64.deb
+          echo "Package reproducible: a second build is byte-identical"
+          tools/deb.sh --beta 2
+          grep -q "^Private people sprites: not included" dist/deb/PACKAGE-INFO.txt
+          test -z "$(ls dist/deb/*.PRIVATE.deb 2>/dev/null)"
+          sudo apt-get update -qq && sudo apt-get install -y -qq lintian >/dev/null
+          lintian --fail-on error,warning dist/deb/*.deb
+          echo "lintian: no errors or warnings"
+          godot --headless --path . --script res://tools/make_named_save.gd -- --dir="$GITHUB_WORKSPACE/test-output/deb-save"
+          godot --headless --path . -- --save-info="$GITHUB_WORKSPACE/test-output/deb-save/slot_1.rbsbsave" | grep -q "(3 named)"
+
+      - name: Release signing tool, Option A (TEST keys and passphrases only; game-side checks included)
+        run: bash tools/tests/test_release_key.sh
+
+      - name: PKG3 install-helper inputs (two packages trusting a throwaway TEST key; never uploaded as candidates)
+        run: |
+          set -euo pipefail
+          test -z "$(dpkg-deb -c dist/deb/rbsb-tower-beta_*~beta2_amd64.deb | grep '/trust/')"
+          echo "A package built without --trust-key carries no trusted key"
+          K="$RUNNER_TEMP/pkg3-test-keys"; mkdir -p "$K" pkg3-input
+          # The trusted key is made and used exactly as Shano will (rbsb-release: encrypted key,
+          # passphrase through a pipe). TEST passphrase, throwaway folder; "other" is an untrusted key.
+          TP="ci throwaway TEST passphrase $GITHUB_RUN_ID"
+          python3 -I tools/release/rbsb-release keygen "$K/trusted" --passphrase-fd 3 3< <(printf '%s\n' "$TP")
+          cp "$K/trusted/release-key.pub.pem" "$K/trusted.pub.pem"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$K/other.key" 2>/dev/null
+          cp -a dist/deb "$RUNNER_TEMP/deb-normal"
+          for n in 1 2; do
+            tools/deb.sh --beta "$n" --trust-key "$K/trusted.pub.pem" >/dev/null
+            d="rbsb-tower-beta_0.2.0~beta${n}_amd64.deb"
+            cp "dist/deb/$d" pkg3-input/
+            godot --headless --path . --script res://tools/package/deb_manifest.gd -- --deb "$PWD/pkg3-input/$d" --key "$K/trusted.pub.pem" --commit "$(git rev-parse HEAD)"
+            python3 -I tools/release/rbsb-release sign "pkg3-input/$d.manifest.json" --key "$K/trusted/release-key.enc.pem" \
+              --trust "$K/trusted/trust.json" --yes --passphrase-fd 3 3< <(printf '%s\n' "$TP")
+            cmp "$K/trusted/trust.json" <(dpkg-deb --fsys-tarfile "dist/deb/$d" | tar -xO ./opt/rbsb-tower-beta/trust/trust.json)
+            godot --headless --path . --script res://tools/su1/rbsb_sign.gd -- --verify "pkg3-input/$d.manifest.json" "pkg3-input/$d.manifest.json.sig" --trust-key "$K/trusted.pub.pem" | grep -q "^VERIFIED"
+          done
+          d2=pkg3-input/rbsb-tower-beta_0.2.0~beta2_amd64.deb.manifest.json
+          openssl dgst -sha256 -sign "$K/other.key" -out "$d2.other.sig" "$d2"
+          ! godot --headless --path . --script res://tools/su1/rbsb_sign.gd -- --verify "$d2" "$d2.other.sig" --trust-key "$K/trusted.pub.pem"
+          echo "The game's verifier and openssl agree on both signatures"
+          lintian --fail-on error,warning pkg3-input/*.deb
+          rm -rf "$K" dist/deb && mv "$RUNNER_TEMP/deb-normal" dist/deb
+
+      - name: Upload the PKG3 install-helper inputs (TEST key packages; not candidates)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg3-helper-input
+          path: pkg3-input/
+          retention-days: 7
+
+      - name: Upload the Debian packages for the lifecycle tests (Classic people only, synthetic save)
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-lifecycle-input
+          path: |
+            dist/deb/*.deb
+            test-output/deb-save/slot_1.rbsbsave
+          retention-days: 7
 
       - name: Upload test results
         if: always()
@@ -129,3 +331,60 @@ jobs:
           name: rbsb-tower-ci-builds
           path: build/
           retention-days: 7
+
+  # PKG1 (SAFE-UPDATES-DESIGN section 23.6): the package on clean Ubuntu and Linux Mint systems.
+  deb-lifecycle:
+    needs: test-and-build-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "linuxmintd/mint21-amd64", "linuxmintd/mint22-amd64"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb-lifecycle-input
+          path: input
+
+      - name: Install, upgrade, downgrade, damaged and interrupted runs, remove, purge and reinstall (${{ matrix.image }})
+        env:
+          RBSB_DEB_TEST_DISPOSABLE: "1"
+        run: |
+          grep PRETTY_NAME /etc/os-release
+          bash tools/tests/test_deb_lifecycle.sh input/dist/deb/*~beta1_amd64.deb input/dist/deb/*~beta2_amd64.deb input/test-output/deb-save/slot_1.rbsbsave
+
+  # PKG3 (SAFE-UPDATES-DESIGN section 23.7f): the root install helper on clean Ubuntu and Linux Mint.
+  pkg3-helper:
+    needs: test-and-build-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "linuxmintd/mint21-amd64", "linuxmintd/mint22-amd64"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg3-helper-input
+          path: pkg3-input
+
+      - name: Signed update via the install helper; tampered, swapped, linked, foreign, replayed and older inputs refused (${{ matrix.image }})
+        env:
+          RBSB_DEB_TEST_DISPOSABLE: "1"
+        run: bash tools/tests/test_pkg3_helper.sh pkg3-input
+
+      - name: Release signing tool on this system's own Python and OpenSSL (${{ matrix.image }}; TEST keys only)
+        run: |
+          command -v python3 >/dev/null && command -v openssl >/dev/null || { apt-get update -qq && apt-get install -y -qq python3 openssl >/dev/null; }
+          bash tools/tests/test_release_key.sh

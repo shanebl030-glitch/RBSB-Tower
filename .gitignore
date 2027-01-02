@@ -11,3 +11,9 @@ export_credentials.cfg
 *.rbsbsave.bak
 *.rbsbsave.tmp
 /dist/
+# Written by tools/build.sh for the export only (the build's commit), removed afterwards
+/data/build_info.json
+__pycache__/
+*.pyc
+# B1: private pre-rendered people atlases (derived motion; never commit until approved)
+/private_assets/

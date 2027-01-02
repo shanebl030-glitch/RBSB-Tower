@@ -1,0 +1,839 @@
+#!/usr/bin/python3 -I
+# rbsb-release: RBSB-Tower's offline release-signing tool (Option A, James 8196930430;
+# SAFE-UPDATES-DESIGN §14.3 (a); owner guide docs/RELEASE-SIGNING.md).
+#
+# Run by Shano on his own Linux Mint computer, never by CI or Claude for a real key. It makes and
+# uses ONE release key: RSA-3072, stored only encrypted with a passphrase he chooses (PKCS#8,
+# AES-256-CBC, PBKDF2-HMAC-SHA256, 600,000 rounds), by the system's own OpenSSL.
+#
+#   rbsb-release self-test                       check this computer's OpenSSL with a throwaway key
+#   rbsb-release keygen DIR                      make the release key in a new private folder DIR
+#   rbsb-release check-key KEY                   test the passphrase (e.g. on a backup copy)
+#   rbsb-release key-id PUBLIC.pem               print a public key's fingerprint
+#   rbsb-release sign MANIFEST --key KEY --trust TRUST.json [--yes]
+#   rbsb-release verify MANIFEST --trust TRUST.json
+#   rbsb-release trust-new PUBLIC.pem OUT.json
+#   rbsb-release trust-rotate TRUST.json NEW_PUBLIC.pem FROM_BETA OUT.json
+#   rbsb-release trust-revoke TRUST.json KEY_ID OUT.json
+#
+# The passphrase (12 characters to 512 UTF-8 bytes; longer is refused, never truncated) is typed
+# at a terminal prompt (no echo). Tests may instead give
+# --passphrase-fd N: the passphrase is read from that open file descriptor. It is never accepted
+# as an argument, never put in an environment variable, never printed or written to a file, and it
+# reaches OpenSSL only through a pipe (-pass fd:N). The private key reaches OpenSSL the same way
+# when signing, so no copy of it is made. Nothing is ever overwritten; a failed command leaves no
+# partial output (results are built in a private temporary folder and moved into place last).
+#
+# Exit codes: 0 done; 1 refused (the reason is printed); 2 usage error.
+# Needs only Python 3.10+ and OpenSSL 3, both standard on Linux Mint 21 and 22; for signing, dpkg-deb.
+# Created By Shane BlackbuRn
+import base64
+import datetime
+import getpass
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+TOOL_VERSION = "1.1"
+KEY_FILE = "release-key.enc.pem"
+PUB_FILE = "release-key.pub.pem"
+TRUST_FILE = "trust.json"
+ENC_HEADER = b"-----BEGIN ENCRYPTED PRIVATE KEY-----"
+PBKDF2_ROUNDS = 600000
+MIN_PASSPHRASE = 12
+## OpenSSL reads at most 1023 bytes of a passphrase and silently ignores the rest (measured, James
+## 8198582718). 512 UTF-8 bytes is a conservative limit, enforced before OpenSSL sees anything.
+MAX_PASSPHRASE_BYTES = 512
+MAX_KEY_FILE = 16384
+MAX_MANIFEST = 65536
+MAX_DEB = 512 * 1024 * 1024
+MAX_NOTES = 4000
+SIG_BYTES = 384
+PACKAGE = "rbsb-tower-beta"
+ARCH = "amd64"
+SPKI_3072_HEAD = bytes.fromhex("308201a2300d06092a864886f70d01010105000382018f003082018a0282018100")
+SPKI_E65537_TAIL = bytes.fromhex("0203010001")
+VERSION_RE = re.compile(r"^([0-9]+\.[0-9]+\.[0-9]+)~beta([1-9][0-9]{0,3})$")
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+MANIFEST_KEYS = {"architecture", "build_commit", "channel", "deb", "key_id", "kind", "manifest_version",
+                 "notes", "package", "platform", "product", "sequence", "version"}
+TRUST_KEYS = {"highest_accepted_sequence", "history", "keys", "releases", "trust_version"}
+KEY_ENTRY_KEYS = {"key", "key_id", "role", "status", "valid_before", "valid_from"}
+MAX_SAFE_INT = 9007199254740991
+
+
+class Refused(Exception):
+    pass
+
+
+class Usage(Exception):
+    pass
+
+
+# --- OpenSSL, always with an argument list (no shell) and secrets only through pipes -------------
+
+def _env():
+    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C"}
+
+
+def _pipe_with(data):
+    """A pipe already holding `data` (small: key or passphrase), read end returned, write end closed."""
+    r, w = os.pipe()
+    try:
+        os.write(w, data)
+    finally:
+        os.close(w)
+    return r
+
+
+def openssl(args, secrets=(), stdin=None):
+    """Runs openssl. Each secret (bytes) is given through its own pipe; '{0}', '{1}' in args become
+    the matching descriptor numbers. Returns the CompletedProcess."""
+    fds = [_pipe_with(s) for s in secrets]
+    try:
+        argv = ["openssl"] + [a.format(*fds) if "{" in a else a for a in args]
+        try:
+            return subprocess.run(argv, env=_env(), pass_fds=tuple(fds), capture_output=True,
+                                  stdin=stdin if stdin is not None else subprocess.DEVNULL)
+        except FileNotFoundError:
+            raise Refused("OpenSSL is not installed (on Linux Mint: sudo apt install openssl)")
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+def openssl_version():
+    r = openssl(["version"])
+    return r.stdout.decode("ascii", "replace").strip() if r.returncode == 0 else "unknown"
+
+
+# --- Passphrases ---------------------------------------------------------------------------------
+
+def _has_terminal():
+    try:
+        os.close(os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY))
+        return True
+    except OSError:
+        return False
+
+
+def _read_fd(fd):
+    """Exactly one line from the descriptor: never cut short, never just its first line."""
+    data = b""
+    try:
+        while len(data) <= MAX_PASSPHRASE_BYTES + 2:  # room for the limit plus a line ending
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                break
+            data += chunk
+    except OSError as e:
+        raise Refused("cannot read the passphrase from descriptor %d (%s)" % (fd, e.strerror))
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    for ending in (b"\r\n", b"\n"):
+        if data.endswith(ending):
+            data = data[:-len(ending)]
+            break
+    if len(data) > MAX_PASSPHRASE_BYTES:
+        raise Refused("the passphrase is longer than %d bytes; nothing was done" % MAX_PASSPHRASE_BYTES)
+    if b"\n" in data or b"\r" in data:
+        raise Refused("the passphrase input must be exactly one line; nothing was done")
+    return data
+
+
+def get_passphrase(opts, new=False):
+    """The passphrase as bytes: from --passphrase-fd, else typed at the terminal (twice if new)."""
+    if opts.get("passphrase_fd") is not None:
+        pw = _read_fd(opts["passphrase_fd"])
+    elif _has_terminal():
+        if new:
+            pw = getpass.getpass("New passphrase for the release key (%d characters to %d bytes): "
+                                 % (MIN_PASSPHRASE, MAX_PASSPHRASE_BYTES)).encode("utf-8")
+            again = getpass.getpass("Type the same passphrase again: ").encode("utf-8")
+            if pw != again:
+                raise Refused("the two passphrases do not match; nothing was written")
+        else:
+            pw = getpass.getpass("Passphrase for the release key: ").encode("utf-8")
+    else:
+        raise Refused("no terminal to type the passphrase at (run this in a terminal window)")
+    if len(pw) > MAX_PASSPHRASE_BYTES:
+        # Counted in UTF-8 bytes, which is what OpenSSL receives; refused, never truncated.
+        raise Refused("the passphrase is longer than %d bytes (UTF-8); nothing was done" % MAX_PASSPHRASE_BYTES)
+    if b"\n" in pw or b"\r" in pw or b"\x00" in pw:
+        raise Refused("the passphrase cannot contain a line break")
+    if new and len(pw.decode("utf-8", "replace")) < MIN_PASSPHRASE:
+        raise Refused("the passphrase must have at least %d characters; nothing was written" % MIN_PASSPHRASE)
+    if not pw:
+        raise Refused("no passphrase was given")
+    return pw
+
+
+def confirm(question, opts):
+    if opts.get("yes"):
+        return
+    try:
+        fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+    except OSError:
+        raise Refused("nothing was signed: there is no terminal to confirm at (or pass --yes)")
+    try:  # raw descriptor I/O: a terminal cannot seek, so Python's read/write file modes fail on it
+        os.write(fd, question.encode("utf-8"))
+        answer = b""
+        while not answer.endswith(b"\n") and len(answer) < 256:
+            chunk = os.read(fd, 256)
+            if not chunk:
+                break
+            answer += chunk
+    finally:
+        os.close(fd)
+    if answer.decode("utf-8", "replace").strip() != "yes":
+        raise Refused("nothing was signed (you did not type yes)")
+
+
+# --- Canonical JSON, keys and trust files (the game's own rules) ---------------------------------
+
+def canonical(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def strict_json(raw, what):
+    if any(b < 0x20 or b > 0x7E for b in raw):
+        raise Refused("%s contains characters outside printable ASCII" % what)
+
+    def no_duplicates(pairs):
+        d = {}
+        for k, v in pairs:
+            if k in d:
+                raise Refused("%s repeats the key %r" % (what, k))
+            d[k] = v
+        return d
+
+    def no_float(_):
+        raise Refused("%s has a number that is not a whole number" % what)
+
+    try:
+        obj = json.loads(raw.decode("ascii"), object_pairs_hook=no_duplicates, parse_float=no_float,
+                         parse_constant=no_float)
+    except ValueError as e:
+        raise Refused("%s is not valid JSON (%s)" % (what, e))
+    if canonical(obj) != raw:
+        raise Refused("%s is not in canonical form (it must be written by the release tools, unedited)" % what)
+    return obj
+
+
+def is_int(v, lo=0):
+    return type(v) is int and lo <= v <= MAX_SAFE_INT
+
+
+def key_id_of_der(der):
+    return hashlib.sha256(der).hexdigest()
+
+
+def check_spki(der):
+    if len(der) != 422 or not der.startswith(SPKI_3072_HEAD) or not der.endswith(SPKI_E65537_TAIL):
+        raise Refused("release keys must be RSA-3072 with exponent 65537")
+
+
+def pem_of(der):
+    b64 = base64.b64encode(der).decode("ascii")
+    return "-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n" % "\n".join(
+        b64[i:i + 64] for i in range(0, len(b64), 64))
+
+
+def public_der_from_pem_file(path):
+    with open(path, "rb") as f:
+        text = f.read(8192)
+    if b"PRIVATE" in text:
+        raise Refused("%s is a private key; only the public key may be used here" % path)
+    r = openssl(["pkey", "-pubin", "-in", path, "-outform", "DER"])
+    if r.returncode != 0:
+        raise Refused("%s is not a PEM public key" % path)
+    check_spki(r.stdout)
+    return r.stdout
+
+
+def key_entry(der, valid_from):
+    return {"key": base64.b64encode(der).decode("ascii"), "key_id": key_id_of_der(der), "role": "release",
+            "status": "active", "valid_before": 0, "valid_from": valid_from}
+
+
+def load_trust(path):
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(1024 * 1024 + 1)
+    except OSError as e:
+        raise Refused("cannot read the trust file %s (%s)" % (path, e.strerror))
+    t = strict_json(raw, "the trust file")
+    if not isinstance(t, dict) or set(t) != TRUST_KEYS or t["trust_version"] != 1:
+        raise Refused("the trust file does not have the expected fields")
+    if not isinstance(t["keys"], list) or not 1 <= len(t["keys"]) <= 64:
+        raise Refused("the trust file must list 1 to 64 keys")
+    seen = set()
+    active = 0
+    for e in t["keys"]:
+        if not isinstance(e, dict) or set(e) != KEY_ENTRY_KEYS:
+            raise Refused("a key entry in the trust file is malformed")
+        try:
+            der = base64.b64decode(e["key"], validate=True)
+        except (ValueError, TypeError):
+            raise Refused("a key in the trust file is not valid base64")
+        check_spki(der)
+        if key_id_of_der(der) != e["key_id"] or base64.b64encode(der).decode("ascii") != e["key"]:
+            raise Refused("a key in the trust file does not match its fingerprint")
+        if e["role"] != "release" or e["status"] not in ("active", "retired", "revoked") \
+                or not is_int(e["valid_from"], 1) or not is_int(e["valid_before"], 0):
+            raise Refused("a key in the trust file has an invalid role, status or validity")
+        if e["key_id"] in seen:
+            raise Refused("a key is listed twice in the trust file")
+        seen.add(e["key_id"])
+        active += e["status"] == "active"
+    if active > 1:
+        raise Refused("the trust file has more than one active key")
+    if not is_int(t["highest_accepted_sequence"], 0) or not isinstance(t["releases"], list) \
+            or not isinstance(t["history"], list):
+        raise Refused("the trust file is malformed")
+    return t
+
+
+def find_key(trust, key_id):
+    for e in trust["keys"]:
+        if e["key_id"] == key_id:
+            return e
+    return None
+
+
+def key_valid_for(e, sequence):
+    """SAFE-UPDATES-DESIGN §5.3: valid from valid_from; a retired key only below valid_before; never if revoked."""
+    if e["status"] == "revoked" or sequence < e["valid_from"]:
+        return False
+    return e["status"] == "active" or sequence < e["valid_before"]
+
+
+def write_new(path, data, mode=0o644):
+    """Writes a new file without ever replacing one: temporary file, then a hard link into place."""
+    path = os.path.abspath(path)
+    if os.path.lexists(path):
+        raise Refused("%s already exists; nothing was overwritten" % path)
+    fd, tmp = tempfile.mkstemp(prefix=".rbsb-new-", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            raise Refused("%s already exists; nothing was overwritten" % path)
+    finally:
+        os.unlink(tmp)
+
+
+# --- Descriptions (manifests) and packages -------------------------------------------------------
+
+def check_manifest(m):
+    """The game's DebManifest.validate rules, so nothing the game would refuse is ever signed."""
+    if not isinstance(m, dict) or set(m) != MANIFEST_KEYS:
+        raise Refused("the description does not have exactly the expected fields")
+    if m["manifest_version"] != 2 or m["kind"] != "deb":
+        raise Refused("the description is not for an installable package (manifest_version 2, kind deb)")
+    for k, v in (("product", "RBSB-Tower"), ("platform", "linux-x86_64"), ("channel", "beta"),
+                 ("package", PACKAGE), ("architecture", ARCH)):
+        if m[k] != v:
+            raise Refused("%s must be %s" % (k, v))
+    found = VERSION_RE.match(m["version"]) if isinstance(m["version"], str) and len(m["version"]) <= 32 else None
+    if not found or type(m["sequence"]) is not int or m["sequence"] != int(found.group(2)):
+        raise Refused("the version and sequence do not match a beta number")
+    if not isinstance(m["build_commit"], str) or not HEX40.match(m["build_commit"]):
+        raise Refused("the build commit is invalid")
+    if not isinstance(m["key_id"], str) or not HEX64.match(m["key_id"]):
+        raise Refused("the key id is invalid")
+    notes = m["notes"]
+    if not isinstance(notes, str) or len(notes) > MAX_NOTES or any(c != "\n" and not " " <= c <= "~" for c in notes):
+        raise Refused("the notes must be plain text of at most %d characters" % MAX_NOTES)
+    d = m["deb"]
+    if not isinstance(d, dict) or set(d) != {"name", "sha256", "size"}:
+        raise Refused("the package entry is malformed")
+    base = "%s_%s_%s" % (PACKAGE, m["version"], ARCH)
+    if d["name"] not in (base + ".deb", base + ".PRIVATE.deb"):
+        raise Refused("the package file name is not this version's")
+    if type(d["size"]) is not int or not 0 < d["size"] <= MAX_DEB or not isinstance(d["sha256"], str) \
+            or not HEX64.match(d["sha256"]):
+        raise Refused("the package size or digest is invalid")
+
+
+def read_manifest(path):
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        raise Refused("cannot read the description %s (%s)" % (path, e.strerror))
+    if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_MANIFEST:
+        raise Refused("the description is not an ordinary file of at most %d bytes" % MAX_MANIFEST)
+    with open(path, "rb") as f:
+        raw = f.read(MAX_MANIFEST + 1)
+    m = strict_json(raw, "the description")
+    check_manifest(m)
+    return raw, m
+
+
+def check_package(manifest_path, m):
+    """The package must sit beside its description, unchanged: size, SHA-256 and its own control fields."""
+    deb = os.path.join(os.path.dirname(os.path.abspath(manifest_path)), m["deb"]["name"])
+    try:
+        st = os.lstat(deb)
+    except FileNotFoundError:
+        raise Refused("the package %s was not found beside its description" % m["deb"]["name"])
+    if not stat.S_ISREG(st.st_mode):
+        raise Refused("the package %s is not an ordinary file" % m["deb"]["name"])
+    if st.st_size != m["deb"]["size"]:
+        raise Refused("the package's size (%d bytes) is not the described size (%d bytes)" % (st.st_size, m["deb"]["size"]))
+    h = hashlib.sha256()
+    with open(deb, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    if h.hexdigest() != m["deb"]["sha256"]:
+        raise Refused("the package's SHA-256 is not the described one; it has been changed")
+    try:
+        r = subprocess.run(["dpkg-deb", "-f", "--", deb, "Package", "Architecture", "Version"], env=_env(),
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        raise Refused("dpkg-deb is not installed")
+    fields = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line) if r.returncode == 0 else {}
+    got = (fields.get("Package"), fields.get("Architecture"), fields.get("Version"))
+    if got != (PACKAGE, ARCH, m["version"]):
+        raise Refused("the package says %s %s %s, not what its description says (%s %s %s)"
+                      % (got + (PACKAGE, ARCH, m["version"])))
+    return deb
+
+
+# --- The private key file ------------------------------------------------------------------------
+
+def read_private_key(path):
+    """Reads the encrypted key file, refusing links, other owners, loose permissions and plain keys."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        if e.errno == 40:  # ELOOP
+            raise Refused("%s is a symbolic link; give the key file itself" % path)
+        raise Refused("cannot open the key file %s (%s)" % (path, e.strerror))
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise Refused("%s is not an ordinary file" % path)
+        if st.st_uid != os.geteuid():
+            raise Refused("%s belongs to another user" % path)
+        if st.st_mode & 0o077:
+            raise Refused("%s can be read by other users (permissions %o); run: chmod 600 %s"
+                          % (path, stat.S_IMODE(st.st_mode), path))
+        data = f.read(MAX_KEY_FILE + 1)
+    if len(data) > MAX_KEY_FILE:
+        raise Refused("%s is too large to be a release key" % path)
+    if not data.lstrip().startswith(ENC_HEADER):
+        raise Refused("%s is not passphrase-protected (an encrypted PKCS#8 key is required)" % path)
+    return data
+
+
+def public_der_of_private(key_bytes, pw):
+    r = openssl(["pkey", "-in", "/dev/fd/{0}", "-passin", "fd:{1}", "-pubout", "-outform", "DER"],
+                secrets=(key_bytes, pw + b"\n"))
+    if r.returncode != 0:
+        raise Refused("the passphrase is wrong, or that is not the release key file")
+    check_spki(r.stdout)
+    return r.stdout
+
+
+# --- Commands ------------------------------------------------------------------------------------
+
+def cmd_keygen(opts, target, quiet=False):
+    target = os.path.abspath(target)
+    parent = os.path.dirname(target)
+    if os.path.lexists(target):
+        raise Refused("%s already exists; choose a new folder name (nothing was changed)" % target)
+    if not os.path.isdir(parent):
+        raise Refused("the folder %s does not exist" % parent)
+    pw = get_passphrase(opts, new=True)
+    old_umask = os.umask(0o077)
+    work = tempfile.mkdtemp(prefix=os.path.basename(target) + ".rbsb-keygen-", dir=parent)
+    try:
+        key_path = os.path.join(work, KEY_FILE)
+        if not quiet:
+            print("Making the RSA-3072 release key (this takes a few seconds)...", flush=True)
+        gen = subprocess.Popen(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072",
+                                "-pkeyopt", "rsa_keygen_pubexp:65537"], env=_env(), stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # The unencrypted key exists only inside this pipe, never on disk.
+        enc = openssl(["pkcs8", "-topk8", "-v2", "aes-256-cbc", "-v2prf", "hmacWithSHA256", "-iter", str(PBKDF2_ROUNDS),
+                       "-passout", "fd:{0}", "-out", key_path], secrets=(pw + b"\n",), stdin=gen.stdout)
+        gen.stdout.close()
+        gen.wait()
+        if gen.returncode != 0 or enc.returncode != 0:
+            raise Refused("OpenSSL could not make the key (%s)" % (enc.stderr or gen.stderr.read()).decode("ascii", "replace").strip())
+        key_bytes = read_private_key(key_path)
+        der = public_der_of_private(key_bytes, pw)  # proves the passphrase opens the file just written
+        kid = key_id_of_der(der)
+        os.chmod(work, 0o700)
+        for name, data in ((PUB_FILE, pem_of(der).encode("ascii")),
+                           (TRUST_FILE, canonical(trust_new(der))),
+                           ("KEY-ID.txt", (kid + "\n").encode("ascii")),
+                           ("RECOVERY-NOTE.txt", recovery_note(kid).encode("ascii"))):
+            with open(os.path.join(work, name), "xb") as f:
+                f.write(data)
+            os.chmod(os.path.join(work, name), 0o644)
+        if os.path.lexists(target):
+            raise Refused("%s appeared while the key was being made; nothing was changed" % target)
+        os.rename(work, target)
+        work = None
+    finally:
+        os.umask(old_umask)
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
+    if not quiet:
+        print("Release key made in %s" % target)
+        print("  %s   private key, encrypted with your passphrase (keep it private; back it up)" % KEY_FILE)
+        print("  %s   public key (safe to share)" % PUB_FILE)
+        print("  %s          the trust file to build into the game" % TRUST_FILE)
+        print("Fingerprint (key id): %s" % kid)
+        print("Next: read RECOVERY-NOTE.txt in that folder and make the two backups it describes.")
+    return kid
+
+
+def recovery_note(kid):
+    when = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return """RBSB-Tower release key: recovery note (no secrets are in this file)
+
+Key id (fingerprint): %s
+Made: %s with rbsb-release %s (%s)
+
+Keep:
+  - this folder on your computer (only you can read it);
+  - two backup copies of the whole folder on two USB sticks, kept in different places;
+  - your passphrase written on paper, kept apart from the USB sticks. Never store the passphrase
+    in this folder, on the USB sticks, in email, chat, GitHub or any online service.
+Check a backup at any time:   rbsb-release check-key <USB>/%s
+It must print the key id above.
+
+If the key file is lost: copy it back from a USB stick.
+If the passphrase is forgotten, or the key or passphrase may be known to someone else:
+follow "Lost or exposed key" in docs/RELEASE-SIGNING.md (a new key, installed by hand once).
+
+Created By Shane BlackbuRn
+""" % (kid, when, TOOL_VERSION, openssl_version(), KEY_FILE)
+
+
+def trust_new(der):
+    e = key_entry(der, 1)
+    return {"highest_accepted_sequence": 0, "history": [{"event": "bootstrap", "key_id": e["key_id"], "sequence": 0}],
+            "keys": [e], "releases": [], "trust_version": 1}
+
+
+def cmd_check_key(opts, path):
+    key_bytes = read_private_key(path)
+    pw = get_passphrase(opts)
+    kid = key_id_of_der(public_der_of_private(key_bytes, pw))
+    print("The passphrase opens this key. Key id: %s" % kid)
+
+
+def cmd_key_id(path):
+    print(key_id_of_der(public_der_from_pem_file(path)))
+
+
+def cmd_trust_new(pub, out):
+    write_new(out, canonical(trust_new(public_der_from_pem_file(pub))))
+    print("Wrote %s" % out)
+
+
+def cmd_trust_rotate(trust_path, new_pub, from_beta, out):
+    t = load_trust(trust_path)
+    der = public_der_from_pem_file(new_pub)
+    kid = key_id_of_der(der)
+    if not re.match(r"^[1-9][0-9]{0,3}$", from_beta):
+        raise Refused("FROM_BETA must be a beta number from 1 to 9999")
+    seq = int(from_beta)
+    if find_key(t, kid):
+        raise Refused("that key is already in the trust file")
+    active = [e for e in t["keys"] if e["status"] == "active"]
+    if len(active) != 1:
+        raise Refused("rotation needs exactly one active key in the trust file")
+    old = active[0]
+    if seq <= old["valid_from"]:
+        raise Refused("the new key must start after beta %d, where the current key starts" % old["valid_from"])
+    old["status"] = "retired"
+    old["valid_before"] = seq
+    t["keys"].append(key_entry(der, seq))
+    t["history"].append({"event": "rotation", "key_id": kid, "sequence": seq})
+    write_new(out, canonical(t))
+    print("Wrote %s: key %s... signs up to beta %d, key %s... from beta %d."
+          % (out, old["key_id"][:16], seq - 1, kid[:16], seq))
+
+
+def cmd_trust_revoke(trust_path, kid, out):
+    t = load_trust(trust_path)
+    e = find_key(t, kid.lower())
+    if not e or e["status"] == "revoked":
+        raise Refused("no usable key with that fingerprint is in the trust file")
+    e["status"] = "revoked"
+    t["history"].append({"event": "revoke", "key_id": e["key_id"], "sequence": t["highest_accepted_sequence"]})
+    write_new(out, canonical(t))
+    print("Wrote %s: key %s... is revoked." % (out, e["key_id"][:16]))
+    if not [k for k in t["keys"] if k["status"] != "revoked"]:
+        print("Warning: no usable key is left; a build with this file cannot accept any update.")
+
+
+def cmd_sign(opts, manifest_path):
+    if not opts.get("key") or not opts.get("trust"):
+        raise Usage("sign needs --key KEY and --trust TRUST.json")
+    sig_path = os.path.abspath(manifest_path) + ".sig"
+    if os.path.lexists(sig_path):
+        raise Refused("%s already exists; nothing was overwritten" % sig_path)
+    # Everything that needs no secret is checked first.
+    raw, m = read_manifest(manifest_path)
+    trust = load_trust(opts["trust"])
+    entry = find_key(trust, m["key_id"])
+    if not entry:
+        raise Refused("the description names key %s..., which is not in the trust file" % m["key_id"][:16])
+    if entry["status"] == "revoked":
+        raise Refused("the key the description names has been revoked")
+    if not key_valid_for(entry, m["sequence"]):
+        raise Refused("the key the description names is not valid for beta %d (it is %s)" % (m["sequence"], entry["status"]))
+    check_package(manifest_path, m)
+    key_bytes = read_private_key(opts["key"])
+    print("About to sign RBSB-Tower %s (beta %d)" % (m["version"], m["sequence"]))
+    print("  package  %s, %d bytes" % (m["deb"]["name"], m["deb"]["size"]))
+    print("  SHA-256  %s" % m["deb"]["sha256"])
+    print("  commit   %s" % m["build_commit"])
+    print("  key      %s" % m["key_id"])
+    print("  notes    %s" % m["notes"].replace("\n", "\n           "), flush=True)
+    confirm("Type yes to sign this release: ", opts)
+    pw = get_passphrase(opts)
+    der = public_der_of_private(key_bytes, pw)
+    if key_id_of_der(der) != m["key_id"]:
+        raise Refused("this key file is not the key the description names (%s...)" % m["key_id"][:16])
+    work = tempfile.mkdtemp(prefix=".rbsb-sign-", dir=os.path.dirname(sig_path))
+    try:
+        tmp_sig = os.path.join(work, "signature")
+        # OpenSSL signs a private copy of exactly the bytes validated above, never the user's
+        # path, which could be changed while the confirmation waits (James 8198582718).
+        copy = os.path.join(work, "manifest.json")
+        with open(copy, "xb") as f:
+            f.write(raw)
+        r = openssl(["dgst", "-sha256", "-sign", "/dev/fd/{0}", "-passin", "fd:{1}", "-out", tmp_sig, copy],
+                    secrets=(key_bytes, pw + b"\n"))
+        if r.returncode != 0 or not os.path.isfile(tmp_sig) or os.path.getsize(tmp_sig) != SIG_BYTES:
+            raise Refused("OpenSSL could not sign (%s); nothing was written" % r.stderr.decode("ascii", "replace").strip())
+        # Check the result against the trust file's copy of the key, exactly as the game will.
+        trusted = os.path.join(work, "trusted.pem")
+        with open(trusted, "w") as f:
+            f.write(pem_of(base64.b64decode(entry["key"])))
+        v = openssl(["dgst", "-sha256", "-verify", trusted, "-signature", tmp_sig, copy])
+        if v.returncode != 0:
+            raise Refused("the new signature did not verify; nothing was written")
+        # The signature belongs beside the description only if that file still holds those bytes.
+        with open(manifest_path, "rb") as f:
+            if f.read(MAX_MANIFEST + 1) != raw:
+                raise Refused("the description changed while it was being signed; nothing was written")
+        os.chmod(tmp_sig, 0o644)
+        try:
+            os.link(tmp_sig, sig_path)
+        except FileExistsError:
+            raise Refused("%s appeared meanwhile; nothing was overwritten" % sig_path)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    with open(sig_path, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    print("Signed: %s (SHA-256 %s)" % (sig_path, digest))
+
+
+def cmd_verify(opts, manifest_path):
+    if not opts.get("trust"):
+        raise Usage("verify needs --trust TRUST.json")
+    sig_path = os.path.abspath(manifest_path) + ".sig"
+    raw, m = read_manifest(manifest_path)
+    trust = load_trust(opts["trust"])
+    if not os.path.isfile(sig_path) or os.path.getsize(sig_path) != SIG_BYTES:
+        raise Refused("%s is missing or is not one RSA-3072 signature" % sig_path)
+    work = tempfile.mkdtemp(prefix=".rbsb-verify-")
+    try:
+        copy = os.path.join(work, "manifest.json")  # exactly the bytes validated above
+        with open(copy, "xb") as f:
+            f.write(raw)
+        signer = None
+        for e in trust["keys"]:
+            if e["status"] == "revoked":
+                continue
+            pem = os.path.join(work, e["key_id"][:16] + ".pem")
+            with open(pem, "w") as f:
+                f.write(pem_of(base64.b64decode(e["key"])))
+            if openssl(["dgst", "-sha256", "-verify", pem, "-signature", sig_path, copy]).returncode == 0:
+                signer = e
+                break
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if not signer:
+        raise Refused("the description is not signed by a usable key in the trust file")
+    if m["key_id"] != signer["key_id"]:
+        raise Refused("the description names a different key than the one that signed it")
+    if not key_valid_for(signer, m["sequence"]):
+        raise Refused("the key that signed it is not valid for beta %d" % m["sequence"])
+    check_package(manifest_path, m)
+    print("VERIFIED: RBSB-Tower %s (beta %d), package checked, key %s" % (m["version"], m["sequence"], signer["key_id"]))
+
+
+def cmd_self_test():
+    """A whole round trip on this computer with a throwaway key, passphrase and package."""
+    print("rbsb-release %s self-test" % TOOL_VERSION)
+    print("  Python %s" % sys.version.split()[0])
+    print("  %s" % openssl_version())
+    if sys.version_info < (3, 10):
+        raise Refused("Python 3.10 or newer is needed")
+    work = tempfile.mkdtemp(prefix="rbsb-release-selftest-")
+    devnull = open(os.devnull, "w")
+    try:
+        pw = b"self-test throwaway passphrase"
+        def fd_of(p):
+            return {"passphrase_fd": _pipe_with(p + b"\n"), "yes": True}
+        old = sys.stdout
+        sys.stdout = devnull
+        try:
+            kid = cmd_keygen(fd_of(pw), os.path.join(work, "key"), quiet=True)
+        finally:
+            sys.stdout = old
+        keyfile = os.path.join(work, "key", KEY_FILE)
+        trust = os.path.join(work, "key", TRUST_FILE)
+        pkg = os.path.join(work, "pkg")
+        os.makedirs(os.path.join(pkg, "DEBIAN"))
+        version = "0.0.1~beta1"
+        with open(os.path.join(pkg, "DEBIAN", "control"), "w") as f:
+            f.write("Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: self-test <self-test@invalid>\n"
+                    "Description: rbsb-release self-test package\n" % (PACKAGE, version, ARCH))
+        deb = os.path.join(work, "%s_%s_%s.deb" % (PACKAGE, version, ARCH))
+        if subprocess.run(["dpkg-deb", "--root-owner-group", "--build", pkg, deb], env=_env(),
+                          capture_output=True).returncode != 0:
+            raise Refused("dpkg-deb could not build the self-test package")
+        with open(deb, "rb") as f:
+            data = f.read()
+        m = {"architecture": ARCH, "build_commit": "0" * 40, "channel": "beta",
+             "deb": {"name": os.path.basename(deb), "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)},
+             "key_id": kid, "kind": "deb", "manifest_version": 2, "notes": "self-test", "package": PACKAGE,
+             "platform": "linux-x86_64", "product": "RBSB-Tower", "sequence": 1, "version": version}
+        manifest = deb + ".manifest.json"
+        with open(manifest, "wb") as f:
+            f.write(canonical(m))
+        steps = []
+
+        def expect(label, fn, refused):
+            old_out = sys.stdout
+            sys.stdout = devnull
+            try:
+                fn()
+                ok = not refused
+            except Refused:
+                ok = refused
+            finally:
+                sys.stdout = old_out
+            steps.append(ok)
+            print("  %s %s" % ("ok  " if ok else "FAIL", label))
+
+        expect("a wrong passphrase is refused",
+               lambda: public_der_of_private(read_private_key(keyfile), b"wrong passphrase!"), True)
+        expect("the release is signed", lambda: cmd_sign(dict(fd_of(pw), key=keyfile, trust=trust), manifest), False)
+        expect("the signature verifies", lambda: cmd_verify({"trust": trust}, manifest), False)
+        with open(deb, "ab") as f:
+            f.write(b"X")
+        expect("a changed package is refused", lambda: cmd_verify({"trust": trust}, manifest), True)
+        if not all(steps):
+            raise Refused("the self-test failed on this computer; do not make a real key here")
+    finally:
+        devnull.close()
+        shutil.rmtree(work, ignore_errors=True)
+    print("SELF-TEST PASSED (the throwaway key and files have been deleted)")
+
+
+# --- Command line --------------------------------------------------------------------------------
+
+USAGE = """usage:
+  rbsb-release self-test
+  rbsb-release keygen DIR
+  rbsb-release check-key KEY
+  rbsb-release key-id PUBLIC.pem
+  rbsb-release sign MANIFEST --key KEY --trust TRUST.json [--yes]
+  rbsb-release verify MANIFEST --trust TRUST.json
+  rbsb-release trust-new PUBLIC.pem OUT.json
+  rbsb-release trust-rotate TRUST.json NEW_PUBLIC.pem FROM_BETA OUT.json
+  rbsb-release trust-revoke TRUST.json KEY_ID OUT.json
+(--passphrase-fd N reads the passphrase from an open descriptor, for automated tests.)"""
+
+
+def parse(argv):
+    pos, opts = [], {}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--key", "--trust", "--passphrase-fd"):
+            if i + 1 >= len(argv):
+                raise Usage("%s needs a value" % a)
+            v = argv[i + 1]
+            if a == "--passphrase-fd":
+                if not v.isdigit() or int(v) < 3:
+                    raise Usage("--passphrase-fd takes a descriptor number (3 or more), never the passphrase")
+                opts["passphrase_fd"] = int(v)
+            else:
+                opts[a[2:]] = v
+            i += 2
+        elif a == "--yes":
+            opts["yes"] = True
+            i += 1
+        elif a.startswith("--"):
+            raise Usage("unknown option %s (a passphrase is never given as an argument)" % a)
+        else:
+            pos.append(a)
+            i += 1
+    return pos, opts
+
+
+def main(argv):
+    try:
+        pos, opts = parse(argv[1:])
+        if not pos:
+            raise Usage("no command")
+        cmd, args = pos[0], pos[1:]
+        table = {
+            ("self-test", 0): lambda: cmd_self_test(),
+            ("keygen", 1): lambda: cmd_keygen(opts, args[0]),
+            ("check-key", 1): lambda: cmd_check_key(opts, args[0]),
+            ("key-id", 1): lambda: cmd_key_id(args[0]),
+            ("sign", 1): lambda: cmd_sign(opts, args[0]),
+            ("verify", 1): lambda: cmd_verify(opts, args[0]),
+            ("trust-new", 2): lambda: cmd_trust_new(args[0], args[1]),
+            ("trust-rotate", 4): lambda: cmd_trust_rotate(args[0], args[1], args[2], args[3]),
+            ("trust-revoke", 3): lambda: cmd_trust_revoke(args[0], args[1], args[2]),
+        }
+        run = table.get((cmd, len(args)))
+        if run is None:
+            raise Usage("unknown command or wrong number of arguments")
+        run()
+        return 0
+    except Usage as e:
+        print("rbsb-release: %s\n%s" % (e, USAGE), file=sys.stderr)
+        return 2
+    except Refused as e:
+        print("Refused: %s." % e, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nStopped; nothing was written.", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("Refused: %s: %s." % (type(e).__name__, e), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

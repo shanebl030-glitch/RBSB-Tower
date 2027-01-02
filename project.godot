@@ -6,15 +6,18 @@ config_version=5
 [application]
 
 config/name="RBSB-Tower"
+config/icon="res://packaging/rbsb-tower.svg"
 config/description="An original high-definition 2D tower construction game. Created By Shane BlackbuRn."
-config/version="0.1.0"
+config/version="0.2.0-dev"
 run/main_scene="res://src/app/main.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="RBSB-Tower"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 run/max_fps=0
 boot_splash/bg_color=Color(0.07, 0.09, 0.12, 1)
-boot_splash/show_image=false
+boot_splash/show_image=true
+boot_splash/image="res://assets/branding/rbsb-tower-splash.png"
+boot_splash/stretch_mode=1
 
 [debug]
 

@@ -39,7 +39,7 @@ func dust(rect: Rect2, strength: float = 1.0) -> void:
 func collapse(type_id: String, room: RoomInstance, seed_value: int) -> void:
 	var v := RoomVisual.new()
 	add_child(v)
-	v.setup(type_id, room.bay, room.floor_index, room.width, seed_value)
+	v.setup(type_id, room.bay, room.floor_index, room.width, seed_value, room.height)
 	var tw := v.create_tween().set_parallel(true)
 	tw.tween_property(v, "modulate", Color(0.6, 0.55, 0.5, 0.0), 0.55).set_ease(Tween.EASE_IN)
 	tw.tween_property(v, "position:y", v.position.y + 14.0, 0.55).set_ease(Tween.EASE_IN)

@@ -27,17 +27,29 @@ func test_primitives_produce_matching_vertex_and_colour_counts() -> void:
 func test_every_room_type_draws_inside_its_storey() -> void:
 	var rules := shipped_rules()
 	for id: String in rules.type_ids():
-		for width: int in [rules.get_type(id).width_bays]: # widths are fixed per room type
+		var t := rules.get_type(id)
+		var width := t.width_bays # widths are fixed per room type
+		for height: int in _heights_for(t):
 			var m := ArtMesh.new()
-			var size := Vector2(width * WorldGrid.BAY_W, WorldGrid.FLOOR_H)
+			var size := Vector2(width * WorldGrid.BAY_W, height * WorldGrid.FLOOR_H)
 			RoomArt.draw_static(m, id, size, Paint.rng_for(width, 3))
-			check(m.vertex_count() > 100, "%s at %d bays produced artwork (%d vertices)" % [id, width, m.vertex_count()])
+			check(m.vertex_count() > 100 * height, "%s over %d storey(s) produced artwork (%d vertices)" % [id, height, m.vertex_count()])
 			var bounds := Rect2(Vector2(-2, -2), size + Vector2(4, 4))
 			var outside := 0
 			for v: Vector2 in m.verts:
 				if not bounds.has_point(v):
 					outside += 1
-			check_eq(outside, 0, "%s at %d bays stays inside its storey" % [id, width])
+			check_eq(outside, 0, "%s over %d storey(s) stays inside its span" % [id, height])
+
+
+## Heights to draw a type at: rooms are one storey; transport is drawn at its minimum, a few
+## typical heights and its maximum.
+func _heights_for(t: RoomType) -> Array[int]:
+	var out: Array[int] = []
+	for h: int in [t.min_height, 3, 7, t.max_height]:
+		if t.allows_height(h) and not out.has(h):
+			out.append(h)
+	return out
 
 
 func test_artwork_is_deterministic_per_seed() -> void:
@@ -113,8 +125,9 @@ func test_clipping_never_emits_degenerate_polygons() -> void:
 	var static_audit := PolygonAudit.new()
 	var rules := shipped_rules()
 	for id: String in rules.type_ids():
-		for seed_value in 50:
-			RoomArt.draw_static(static_audit, id, Vector2(rules.get_type(id).width_bays * WorldGrid.BAY_W, 96), Paint.rng_for(seed_value))
+		for height: int in _heights_for(rules.get_type(id)):
+			for seed_value in 50:
+				RoomArt.draw_static(static_audit, id, Vector2(rules.get_type(id).width_bays * WorldGrid.BAY_W, height * 96), Paint.rng_for(seed_value))
 	check_eq(static_audit.bad, 0, "static artwork submits no untriangulatable polygons")
 
 

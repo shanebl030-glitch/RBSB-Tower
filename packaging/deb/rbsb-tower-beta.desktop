@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=RBSB-Tower (Beta)
+GenericName=Tower Construction Game
+Comment=Build and run your own tower (private beta) - Created By Shane BlackbuRn
+Exec=/usr/games/rbsb-tower-beta
+TryExec=/usr/games/rbsb-tower-beta
+Icon=rbsb-tower-beta
+Terminal=false
+Categories=Game;Simulation;
+Keywords=tower;building;construction;lift;simulation;
+StartupNotify=true
+PrefersNonDefaultGPU=true
+Actions=nvidia;default-gpu;
+
+[Desktop Action nvidia]
+Name=Play on NVIDIA GPU
+Exec=/usr/games/rbsb-tower-beta --nvidia
+
+[Desktop Action default-gpu]
+Name=Play on Default Graphics
+Exec=/usr/games/rbsb-tower-beta --default-gpu

@@ -15,6 +15,20 @@ case "$engine" in
   *) echo "error: expected Godot $EXPECTED_ENGINE, found $engine" >&2; exit 1 ;;
 esac
 
+# The exported game names its commit (James 8147417833): a stamp written just for the export and
+# always removed afterwards (git-ignored; the repository never holds one). BuildInfo reads it.
+STAMP_FILE=data/build_info.json
+commit="$(git rev-parse --short=12 HEAD 2>/dev/null || true)"
+if [[ "$commit" =~ ^[0-9a-f]{12}$ ]]; then
+  dirty=false
+  [[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]] || dirty=true
+  trap 'rm -f "$STAMP_FILE"' EXIT
+  printf '{"commit": "%s", "dirty": %s}\n' "$commit" "$dirty" > "$STAMP_FILE"
+  echo "Stamping build $commit (local changes: $dirty)"
+else
+  echo "warning: not a git checkout; the build will say it has no recorded commit" >&2
+fi
+
 "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
 
 export_one() {

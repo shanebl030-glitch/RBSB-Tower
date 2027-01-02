@@ -23,7 +23,9 @@ func _sample_state() -> TowerState:
 
 ## Rebuilds a valid save from a modified state dict (fresh checksum), to test semantic checks.
 func _doc_with_state(state_dict: Dictionary) -> String:
-	return JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": 1, "game_version": "0.1.0",
+	# The format the dict is written in: 9 carries the lift spacing record (U4), else 8.
+	var version := SaveCodec.SCHEMA_VERSION if state_dict.has("legacy_close_pairs") else SaveCodec.LOBBY_LAYER_VERSION
+	return JSON.stringify({"format": SaveCodec.FORMAT_ID, "schema_version": version, "game_version": "0.2.0",
 		"saved_at_unix": 1, "state": state_dict, "checksum": SaveCodec.checksum(state_dict)})
 
 
@@ -67,7 +69,9 @@ func test_rejects_garbage_and_wrong_format() -> void:
 		"{\"format\":\"rbsb-tower-save\",\"schema_version\":\"1\"}",
 		"{\"format\":\"rbsb-tower-save\",\"schema_version\":1}",
 		"{\"format\":\"rbsb-tower-save\",\"schema_version\":1,\"state\":{},\"checksum\":\"x\"}",
-		"{\"format\":\"rbsb-tower-save\",\"schema_version\":1,\"state\":[],\"checksum\":\"x\"}"]
+		"{\"format\":\"rbsb-tower-save\",\"schema_version\":1,\"state\":[],\"checksum\":\"x\"}",
+		"{\"format\":\"rbsb-tower-save\",\"schema_version\":2,\"state\":{},\"checksum\":\"x\"}",
+		"{\"format\":\"rbsb-tower-save\",\"schema_version\":2,\"state\":[],\"checksum\":\"x\"}"]
 	for input: String in inputs:
 		var r := SaveCodec.decode(input, rules)
 		check(not r.ok and r.state == null, "rejected: %s" % input.c_escape().left(60))
@@ -75,7 +79,7 @@ func test_rejects_garbage_and_wrong_format() -> void:
 
 func test_rejects_newer_and_unknown_old_schema() -> void:
 	var doc: Dictionary = JSON.parse_string(SaveCodec.encode(_sample_state()))
-	doc["schema_version"] = 2
+	doc["schema_version"] = SaveCodec.SCHEMA_VERSION + 1
 	var r := SaveCodec.decode(JSON.stringify(doc), rules)
 	check(not r.ok and r.error.contains("newer version"), "future schema rejected with clear message")
 	doc["schema_version"] = 0
@@ -84,15 +88,17 @@ func test_rejects_newer_and_unknown_old_schema() -> void:
 	check(not SaveCodec.decode(JSON.stringify(doc), rules).ok, "fractional schema rejected")
 
 
-func test_migration_pipeline() -> void:
-	# Schema 1 is the first format, so no real migration exists yet. Exercise the mechanism
-	# with a temporary test migration from a hypothetical schema 0 that lacked "total_refunded".
-	var s := _sample_state()
-	var doc: Dictionary = JSON.parse_string(SaveCodec.encode(s))
-	var legacy_state: Dictionary = doc["state"].duplicate(true)
-	legacy_state.erase("total_refunded")
-	var legacy := {"format": SaveCodec.FORMAT_ID, "schema_version": 0, "state": legacy_state, "refunds": s.total_refunded}
-	SaveCodec.migrations[0] = func(old: Dictionary) -> Dictionary:
+func test_migration_pipeline_chains_steps() -> void:
+	# Exercise the chaining mechanism with a temporary migration from a hypothetical schema 0
+	# that lacked "total_refunded": 0 -> 1 (test step) -> 2 (real step).
+	var fixture: Dictionary = JSON.parse_string(_fixture_text())
+	var legacy: Dictionary = fixture.duplicate(true)
+	var refunds: Variant = legacy["state"]["total_refunded"]
+	legacy["state"].erase("total_refunded")
+	legacy["schema_version"] = 0
+	legacy["refunds"] = refunds
+	legacy["checksum"] = SaveCodec.checksum(legacy["state"])
+	SaveCodec.migrations[0] = func(old: Dictionary, _r: GameRules) -> Variant:
 		var upgraded: Dictionary = old.duplicate(true)
 		upgraded["state"]["total_refunded"] = old["refunds"]
 		upgraded.erase("refunds")
@@ -100,10 +106,99 @@ func test_migration_pipeline() -> void:
 		return upgraded
 	var r := SaveCodec.decode(JSON.stringify(legacy), rules)
 	SaveCodec.migrations.erase(0)
-	check(r.ok, "migrated save loads: %s" % r.error)
+	check(r.ok, "schema-0 save migrates through two steps: %s" % r.error)
 	if r.ok:
-		check_eq(r.state.total_refunded, s.total_refunded, "migrated field")
-	check(not SaveCodec.decode(JSON.stringify(legacy), rules).ok, "without the migration it is rejected")
+		check_eq(r.state.total_refunded, int(refunds), "field from step 0->1")
+		check_eq(r.state.clock.seconds, SimClock.START_SECONDS, "field from step 1->2")
+	check(not SaveCodec.decode(JSON.stringify(legacy), rules).ok, "without the 0->1 step it is rejected")
+
+
+## A save written by the real v0.1.0 build (commit d9aa6fe), kept byte-for-byte as a fixture.
+func _fixture_text() -> String:
+	return FileAccess.get_file_as_string("res://tests/fixtures/save_schema1_v0.1.0.json")
+
+
+func test_real_v010_save_migrates_exactly() -> void:
+	var text := _fixture_text()
+	check(not text.is_empty(), "fixture present")
+	var raw: Dictionary = JSON.parse_string(text)
+	check_eq(int(raw["schema_version"]), 1, "fixture is schema 1")
+	var r := SaveCodec.decode(text, rules)
+	check(r.ok, "v0.1.0 save loads in this version: %s" % r.error)
+	if not r.ok:
+		return
+	var s := r.state
+	check_eq(s.balance, 1777500, "balance preserved")
+	check_eq(s.total_spent, 250000, "spent preserved")
+	check_eq(s.total_refunded, 27500, "refunds preserved")
+	check_eq(s.total_income, 0, "no income before 0.2.0")
+	check_eq(s.total_expenses, 0, "no expenses before 0.2.0")
+	check_eq(s.clock.seconds, SimClock.START_SECONDS, "clock starts at day 1, 07:00")
+	check_eq(s.rooms().size(), 4, "every room kept")
+	var old_rooms: Array = raw["state"]["rooms"]
+	for o: Dictionary in old_rooms:
+		var kept := s.get_room(int(o["id"]))
+		check(kept != null and kept.type_id == o["type"] and kept.bay == int(o["bay"]) \
+				and kept.floor_index == int(o["floor"]), "room %d unchanged" % int(o["id"]))
+	check(s.ledger_balanced(), "ledger balanced after migration")
+	check(s.verify_integrity().is_empty(), "integrity holds after migration")
+	# Saving again writes the current schema, and that round-trips.
+	var again := SaveCodec.encode(s, 5)
+	check_eq(int(JSON.parse_string(again)["schema_version"]), SaveCodec.PLAIN_SCHEMA_VERSION, "re-saved as the current schema for a tower without a lift inside a lobby (format 7, U3-B)")
+	check(SaveCodec.decode(again, rules).ok, "re-saved file loads")
+
+
+func test_damaged_v010_save_is_not_repaired_by_migration() -> void:
+	var raw: Dictionary = JSON.parse_string(_fixture_text())
+	var cases: Dictionary[String, Callable] = {
+		"money edited": func(d: Dictionary) -> void: d["state"]["balance"] = int(d["state"]["balance"]) + 1000,
+		"room moved": func(d: Dictionary) -> void: d["state"]["rooms"][0]["bay"] = 30,
+		"checksum missing": func(d: Dictionary) -> void: d.erase("checksum"),
+		"checksum wrong": func(d: Dictionary) -> void: d["checksum"] = "0".repeat(64),
+		"state missing": func(d: Dictionary) -> void: d.erase("state"),
+		"already has v2 field": func(d: Dictionary) -> void:
+			d["state"]["clock_seconds"] = 5
+			d["checksum"] = SaveCodec.checksum(d["state"]),
+		"already has basements": func(d: Dictionary) -> void:
+			d["state"]["plot"]["basement_floors"] = 3
+			d["checksum"] = SaveCodec.checksum(d["state"]),
+	}
+	for label: String in cases:
+		var d: Dictionary = raw.duplicate(true)
+		cases[label].call(d)
+		var r := SaveCodec.decode(JSON.stringify(d), rules)
+		check(not r.ok and r.state == null, "%s: rejected" % label)
+		check(not r.error.is_empty(), "%s: explained" % label)
+
+
+func test_truncated_v010_save_rejected() -> void:
+	var text := _fixture_text()
+	for cut: int in [1, text.length() / 2, text.length() - 1]:
+		check(not SaveCodec.decode(text.left(cut), rules).ok, "v1 truncated at %d rejected" % cut)
+
+
+func test_basements_clock_and_operating_ledger_round_trip() -> void:
+	var s := _sample_state()
+	var b1 := s.build("cafe", 0, -1)
+	check(b1.is_ok(), "café on B1 under the lobby: %s" % b1.message)
+	var b2 := s.build("cafe", 0, -2)
+	check(b2.is_ok(), "café on B2 under B1: %s" % b2.message)
+	s.settle(12345, 6789)
+	for i in 5000:
+		s.clock.tick()
+	var r := SaveCodec.decode(SaveCodec.encode(s, 9), rules)
+	check(r.ok, "decodes: %s" % r.error)
+	if not r.ok:
+		return
+	check_eq(r.state.total_income, 12345, "income")
+	check_eq(r.state.total_expenses, 6789, "expenses")
+	check_eq(r.state.clock.seconds, s.clock.seconds, "clock")
+	check(r.state.room_at(0, -2) != null, "B2 room kept")
+	check(r.state.ledger_balanced(), "ledger balanced")
+	# Files list rooms in any order; the deepest basement first must still load.
+	var d: Dictionary = SaveCodec.state_to_dict(s)
+	(d["rooms"] as Array).sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["floor"] < b["floor"])
+	check(SaveCodec.decode(_doc_with_state(d), rules).ok, "deepest-first room order loads")
 
 
 func test_rejects_checksum_mismatch() -> void:
@@ -126,6 +221,18 @@ func test_rejects_semantically_invalid_state_even_with_valid_checksum() -> void:
 		"fractional balance": func(d: Dictionary) -> void: d["balance"] = 10.5,
 		"huge money": func(d: Dictionary) -> void: d["total_refunded"] = 1e20,
 		"wrong plot": func(d: Dictionary) -> void: d["plot"]["width_bays"] = 10,
+		"wrong basements": func(d: Dictionary) -> void: d["plot"]["basement_floors"] = 1,
+		"missing basements": func(d: Dictionary) -> void: d["plot"].erase("basement_floors"),
+		"operating ledger mismatch": func(d: Dictionary) -> void: d["total_income"] = 5,
+		"negative income": func(d: Dictionary) -> void: d["total_income"] = -5; d["balance"] = d["balance"] - 5,
+		"negative expenses": func(d: Dictionary) -> void: d["total_expenses"] = -5; d["balance"] = d["balance"] + 5,
+		"missing income": func(d: Dictionary) -> void: d.erase("total_income"),
+		"negative clock": func(d: Dictionary) -> void: d["clock_seconds"] = -1,
+		"string clock": func(d: Dictionary) -> void: d["clock_seconds"] = "07:00",
+		"absurd clock": func(d: Dictionary) -> void: d["clock_seconds"] = 1e15,
+		"missing clock": func(d: Dictionary) -> void: d.erase("clock_seconds"),
+		"floating basement": func(d: Dictionary) -> void: d["rooms"][0]["floor"] = -1; d["rooms"][0]["bay"] = 40,
+		"below deepest basement": func(d: Dictionary) -> void: d["rooms"][0]["floor"] = -4,
 		"missing plot": func(d: Dictionary) -> void: d.erase("plot"),
 		"rooms not array": func(d: Dictionary) -> void: d["rooms"] = {},
 		"unknown type": func(d: Dictionary) -> void: d["rooms"][0]["type"] = "castle",
