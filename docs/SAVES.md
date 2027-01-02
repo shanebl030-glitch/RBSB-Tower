@@ -106,6 +106,8 @@ Close the game and copy the whole `saves` folder somewhere safe. To restore, cop
     - Ids must be ascending and there may be at most 10,000 records.
     - A file declaring 18 or older is refused if it holds the record. A format 19 file without it, or with an
       empty list, is refused.
+    - A format 19 file with no simulation block is refused (James 8296104020): format 19 is never a
+      layout-only save. Older layout-only saves still load.
   - **Side effect:** loading a format 19 file marks lift re-choices, the founder's day and lunch breaks as
     seen, as for any file of format 16 or later, so later saves of that tower are format 16 or newer.
   - **Safety copy:** before the first format 19 save replaces an older valid save, a verified copy is kept as

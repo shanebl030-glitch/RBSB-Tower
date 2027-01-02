@@ -273,3 +273,29 @@ func test_the_slot_keeps_a_pre19_copy_and_the_previous_save_survives_a_refusal()
 	check(int(JSON.parse_string(FileAccess.get_file_as_string(store.slot_path(1)))["schema_version"]) < SaveCodec.CLOSED_TAKINGS_VERSION,
 			"back in its own format")
 	TestCase.remove_tree(dir)
+
+
+## James 8296104020: a checksum-valid file declaring format 19 with no simulation block at all must not
+## slip past the closed-takings rule as a layout-only save (format 19 is only ever written with one).
+## Older layout-only saves stay legitimate.
+func test_a_format_19_file_without_a_simulation_is_refused_and_older_layout_only_saves_still_load() -> void:
+	var rules := shipped_rules()
+	var sim := _tower(rules)
+	var history := ConstructionHistory.new()
+	_to(sim, 18.5)
+	_demolish(sim, history, _served_cafes(sim)[0])
+	var good := _doc(sim)
+	check_eq(int(good["schema_version"]), SaveCodec.CLOSED_TAKINGS_VERSION, "a format 19 save")
+	for how: String in ["removed", "null"]:
+		var data := good.duplicate(true)
+		if how == "removed":
+			(data["state"] as Dictionary).erase("sim")
+		else:
+			data["state"]["sim"] = null
+		var res := _resealed(data, rules)
+		check(not res.ok, "refused, format 19 with its simulation %s: %s" % [how, res.error])
+	var plain := JSON.parse_string(SaveCodec.encode(sim.state, 1)) as Dictionary # layout only, no sim
+	check(int(plain["schema_version"]) < SaveCodec.CLOSED_TAKINGS_VERSION, "a layout-only save keeps an older format")
+	check(not (plain["state"] as Dictionary).has("sim"), "with no simulation block")
+	var loaded := SaveCodec.decode(JSON.stringify(plain), rules)
+	check(loaded.ok and loaded.sim == null, "and still loads: %s" % loaded.error)
