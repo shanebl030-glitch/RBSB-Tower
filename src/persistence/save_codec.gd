@@ -318,6 +318,10 @@ static func decode(text: String, rules: GameRules) -> DecodeResult:
 		canonical["sim"] = raw_sim # covered by the checksum exactly as stored
 	if checksum(canonical) != String(doc["checksum"]):
 		return _fail(out, "The save file failed its integrity check (it was modified or corrupted).")
+	if raw_sim == null and version.value >= CLOSED_TAKINGS_VERSION:
+		# James 8296104020: format 19 is only written with a simulation holding a demolished café's
+		# takings, so a format 19 file without one is not a layout-only save.
+		return _fail(out, "The save file has an invalid structure for its format version.")
 	if raw_sim != null:
 		var sim_data: Variant = _normalize_numbers(raw_sim)
 		if version.value < IDENTITY_VERSION and typeof(sim_data) == TYPE_DICTIONARY:

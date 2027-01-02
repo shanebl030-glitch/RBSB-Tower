@@ -15,8 +15,8 @@ released, and these entries describe work in progress.
   They are now set aside when it goes and paid at close, and undo gives them back to the restored café.
 - **Save format 19** is written only from such a demolition until that day closes. Other saves keep their
   format. Loading checks the new record strictly, and the first format 19 save keeps a `pre-19` copy of the
-  slot. Details: `docs/SAVES.md`.
-- Regression tests: `tests/integration/test_cafe_demolish_save.gd`, 7 tests. It reproduced the refusal on the
+  slot. A format 19 file without a simulation block is refused (James's review). Details: `docs/SAVES.md`.
+- Regression tests: `tests/integration/test_cafe_demolish_save.gd`, 8 tests. It reproduced the refusal on the
   current source and on beta 10's source before the fix.
 
 Created By Shane BlackbuRn
