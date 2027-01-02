@@ -27,6 +27,12 @@ const SOFA_BACK_TOP := 30.0
 const BED_TOP := 16.0 # mattress
 const MANAGER_CHAIR_TOP := 13.0
 const MANAGER_DESK_TOP := 23.0
+## Stage 3 integration (James 8302881646, café stool and leg refinement): a counter stool's footrest ring, where a
+## customer seated facing the counter rests their feet, the half width of its post, and the serving counter's top,
+## where their forearms rest (2.5D interiors only; the Classic drawing has no footrest).
+const STOOL_FOOTREST := 7.0
+const STOOL_POST_HALF := 0.7
+const COUNTER_TOP := 26.5
 
 ## How far hips may press into a surface: a hard seat barely, a cushion or mattress a little. Above the surface
 ## by more than FLOAT_TOL is floating.

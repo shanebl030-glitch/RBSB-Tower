@@ -17,6 +17,14 @@ var shafts_root: Node2D
 var structure: StructureLayer
 ## People and lift cars from the simulation (drawn above rooms, below the building envelope).
 var sim_layer: SimLayer
+## Stage 3 integration (2.5D interiors): seated and lying people in the back and front rows, and the rooms' middle
+## and front layers, drawn in bands between the night glass and the People band (DepthOrder). Empty in Classic.
+var people_back: SimLayer.PeopleSlice
+var rooms_mid: Node2D
+var people_front: SimLayer.PeopleSlice
+var rooms_front: Node2D
+## InteriorDepth style the rooms are drawn in (Classic: today's drawing).
+var interior_style: String = InteriorDepth.STYLE_CLASSIC
 var marks: PeopleMarks
 ## P3.2: dims rooms with their lights off (above the people, below the building frame).
 var lighting: LightingLayer
@@ -56,6 +64,23 @@ func _ready() -> void:
 	add_child(night_glass)
 	sim_layer = SimLayer.new()
 	sim_layer.name = "People"
+	people_back = SimLayer.PeopleSlice.new()
+	people_back.name = "PeopleBack"
+	people_back.layer = sim_layer
+	people_back.index = InteriorDepth.SLICE_BACK
+	add_child(people_back)
+	rooms_mid = Node2D.new()
+	rooms_mid.name = "RoomsMid"
+	add_child(rooms_mid)
+	people_front = SimLayer.PeopleSlice.new()
+	people_front.name = "PeopleFront"
+	people_front.layer = sim_layer
+	people_front.index = InteriorDepth.SLICE_FRONT
+	add_child(people_front)
+	rooms_front = Node2D.new()
+	rooms_front.name = "RoomsFront"
+	add_child(rooms_front)
+	sim_layer.slice_nodes = [people_back, people_front]
 	add_child(sim_layer)
 	lighting = LightingLayer.new()
 	lighting.name = "Lighting"
@@ -205,8 +230,40 @@ func _refresh_lobbies() -> void:
 			v.set_layout(_layout_for(r))
 		else:
 			v.set_room_layout(RoomLayout.for_room(state, r))
+			if not v.depth_slices.is_empty():
+				v.set_depth_cut(_stair_spans(r))
 	sim_layer.layouts_changed()
 	_lit_tick = -1
+
+
+## Stage 3 integration: switches every room between Classic and the 2.5D interiors (A or B).
+func set_interior_style(style: String) -> void:
+	if not InteriorDepth.STYLES.has(style):
+		style = InteriorDepth.STYLE_CLASSIC
+	if style == interior_style:
+		return
+	interior_style = style
+	for v: RoomVisual in _visuals.values():
+		if not v.depth_slices.is_empty():
+			v.set_interior_style(style)
+	sim_layer.set_interior(style)
+	_lit_tick = -1
+	refresh_lighting()
+
+
+## Room-local x spans of a room covered by what stands in front of it and is not part of its layout: shafts
+## and interior stair flights over a room that keeps its classic furniture (the same spans the dimming leaves
+## out, refresh_lighting). A re-laid room's shaft spans are its layout's own.
+func _stair_spans(r: RoomInstance) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if r.height != 1 or r.type_id == TowerState.LOBBY_TYPE or RoomLayout.for_room(state, r) != null:
+		return out
+	var prev := r.bay
+	for st: Vector2i in state.free_stretches(r) + [Vector2i(r.end_bay(), 0)]:
+		if st.x > prev:
+			out.append(Vector2((prev - r.bay) * WorldGrid.BAY_W, (st.x - r.bay) * WorldGrid.BAY_W))
+		prev = st.x + st.y
+	return out
 
 
 ## B3.3: the world rectangle of every passed-landing mark drawn, by shaft id (only shafts that
@@ -246,6 +303,18 @@ func _add_visual(r: RoomInstance, animate: bool) -> void:
 	v.joins = _joins_for(r)
 	v.layout = _layout_for(r)
 	v.room_layout = RoomLayout.for_room(state, r)
+	if RoomVisual.DEPTH_TYPES.has(r.type_id) and r.height == 1:
+		var mid := RoomVisual.DepthSlice.new()
+		mid.name = "Room%dMid" % r.id
+		mid.layer = InteriorDepth.LAYER_MID
+		rooms_mid.add_child(mid)
+		var fr := RoomVisual.DepthSlice.new()
+		fr.name = "Room%dFront" % r.id
+		fr.layer = InteriorDepth.LAYER_FRONT
+		rooms_front.add_child(fr)
+		v.attach_slices(mid, fr)
+		v.depth_cut = _stair_spans(r)
+		v.set_interior_style(interior_style)
 	_visuals[r.id] = v
 	if animate and effects_enabled:
 		v.play_build_effect()
@@ -276,6 +345,8 @@ func _on_room_removed(r: RoomInstance) -> void:
 			effects.collapse(r.type_id, r, seed_for(r))
 	_refresh_joins_around(r)
 	_lit_tick = -1
+	if camera != null:
+		refresh_lighting() # its windows' night glass and its dimming go with it at once, not at the next tick
 
 
 func _on_changed() -> void:
@@ -347,7 +418,10 @@ func refresh_lighting() -> void:
 					prev = st.x + st.y
 			if not cut.is_empty():
 				holes[r.id] = cut
-		if r.type_id == "apartment":
+		if v.uses_depth():
+			# Stage 3 integration: the back-wall windows of every 2.5D room.
+			windows.append_array(v.depth_windows())
+		elif r.type_id == "apartment":
 			for g: Rect2 in (v.room_layout.windows() if v.room_layout != null else glass):
 				windows.append(Rect2(v.position + g.position, g.size))
 		if r.type_id == "stairs":

@@ -594,6 +594,17 @@ class SettingsDialog extends ModalDialog:
 			note = "MakeHuman people are not installed in this build, so Classic is used."
 		var nl := add_text(note, "DimLabel", 360)
 		nl.name = "PeopleStyleNote"
+		# Stage 3 integration (James 8302881646): the 2.5D interiors, in development. Classic is today's drawing and
+		# the rollback; the private development build starts on B. A pick here is kept as the player's choice.
+		var looks: Array[String] = ["Classic", "2.5D A", "2.5D B"]
+		_choice("Interiors (in development)", "InteriorStyleChoice", looks, InteriorDepth.STYLES.find(settings.interior_style),
+				"Classic: the original flat rooms. 2.5D A: rooms with depth, tops only. 2.5D B: depth with side faces.",
+				func(i: int) -> void:
+					settings.choose_interior_style(InteriorDepth.STYLES[i])
+					changed.emit())
+		var il := add_text("In development: offices, cafés, flats and the Manager's Office only (lobbies, stairs and shafts "
+				+ "stay Classic). Not final artwork.", "DimLabel", 360)
+		il.name = "InteriorStyleNote"
 		add_text("Settings are saved automatically.", "DimLabel", 360)
 		add_button("Close", close, "PrimaryButton")
 

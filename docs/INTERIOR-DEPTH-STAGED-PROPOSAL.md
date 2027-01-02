@@ -225,6 +225,58 @@ started, and the A/B depth choice is still open.
     staggered desks, and a wider stagger could be considered at rollout;
   - seated figures are still Classic art, drawn side-on.
 
+### Stage 3 private development-build integration (2 January 2027; in development, not signed off)
+Approved by Shano through James 8302881646 for the private development build only. This is not final Stage 3
+sign-off, not Stage 4, and not a public release.
+
+**Setting.** Settings → Interiors (in development) offers Classic, 2.5D A and 2.5D B.
+- Classic draws exactly as before: the same meshes and the same people entries, checked by a test.
+- The dev build starts on 2.5D B. It is recognised by its own data folder: `override.cfg` sets
+  `custom_user_dir_name` to a name starting with `RBSB-Tower-Dev`.
+- Every other build starts Classic.
+
+**Rooms.** `DepthRoomArt.build` draws a room's back, middle and front layers.
+- `RoomVisual` caches them. It rebuilds them only when the style, the layout, the cut spans or the light state
+  they show change.
+- The back layer replaces the room's classic mesh.
+- The middle and front layers are drawn by `RoomVisual.DepthSlice` nodes in the new `RoomsMid` and `RoomsFront`
+  bands. The room's visual frees them with it.
+- The middle and front layers keep off any stair flight crossing a classic-furnished room
+  (`TowerView._stair_spans`), and off a re-laid room's shaft spans.
+
+**People.**
+- `SimLayer._place_world` adds each place's depth, hand surface, pose and bed cover.
+- `room_view` projects the place. It eases the depth in over the last 10 px of the walk and out over the first
+  10 px of the walk away.
+- Seated and lying people are drawn into the `PeopleBack` and `PeopleFront` slices, which sit between the rooms'
+  layers. Anyone moving stays in the `People` band on the walk line.
+- Seated people use the Classic figure, as before; MakeHuman sprites are still walk-only (that is Stage 4).
+
+**Bands (DepthOrder).**
+1. Ground
+2. Rooms
+3. Shafts
+4. NightGlass
+5. PeopleBack
+6. RoomsMid
+7. PeopleFront
+8. RoomsFront
+9. People
+10. Lighting
+11. Structure
+12. Effects
+13. PeopleMarks
+14. PlacementPreview
+15. ShaftHandles
+
+The audit also checks that each depth room has one middle and one front layer, in the right band and at the
+room, and that none outlives its room. Night glass may be in any depth room.
+
+**Known limits, for review.**
+- At a busy lunch, guests standing at the café counter stand on the walk line in front of the stools. They can
+  hide the stool customers behind them, as they do in Classic.
+- Frame time was measured in this container's software renderer only. Shano's hardware is untested.
+
 ## Stage 4: MakeHuman seated and lying poses (generic set)
 - Baked against the stage 2 anchors, replacing the Classic fallback for generic people.
 - **Founder:** his own seated variant is a separate private preview and approval, on his frozen spec.

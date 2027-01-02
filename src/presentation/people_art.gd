@@ -195,6 +195,52 @@ static func draw_lying(ci: Object, head: Vector2, length: float, look: Look, sha
 	ci.draw_line(head + Vector2(r * 0.15, -r * 0.35), head + Vector2(r * 0.6, -r * 0.3), Color(0.12, 0.1, 0.1, 0.7 * shade), 0.8)
 
 
+## Stage 3 integration (2.5D interiors only; James 8302881646): a customer seated on a counter stool facing the
+## counter in front of them, seen from behind. The seat of their trousers rests on the stool top (seat_h + 1), the
+## calves hang apart so the stool's post shows between them, the heels rest on the footrest ring
+## (FurnitureAnchors.STOOL_FOOTREST) and the forearms on the counter top `rest` px above the floor. From behind the
+## back of the head is hair for every style (a very short cut is a close crop, a little lighter).
+static func draw_back_sitter(ci: Object, foot: Vector2, look: Look, seat_h: float, rest: float, shade: float) -> void:
+	var h := look.height
+	var dim := 1.0 - shade
+	var top := look.top.darkened(dim)
+	var bottom := look.bottom.darkened(dim)
+	var skin := look.skin.darkened(dim)
+	var hair := look.hair.darkened(dim)
+	var hip := foot.y - seat_h
+	var ring := foot.y - FurnitureAnchors.STOOL_FOOTREST
+	var shoulder := hip - h * 0.33
+	var head_c := Vector2(foot.x, hip - h * 0.425)
+	var r := h * 0.092
+	var calf := bottom.darkened(0.12)
+	for sx: float in [-1.0, 1.0]:
+		ci.draw_line(Vector2(foot.x + sx * 2.6, hip + 1.0), Vector2(foot.x + sx * 2.9, ring - 1.2), calf, 2.6)
+		ci.draw_rect(Rect2(foot.x + sx * 2.9 - 1.6, ring - 2.0, 3.2, 2.0), look.shoes.darkened(dim))
+	ci.draw_rect(Rect2(foot.x - 4.8, hip - 2.0, 9.6, 3.5), bottom)
+	for side: float in [-1.0, 1.0]:
+		var sh := Vector2(foot.x + side * 4.3, shoulder + 1.5)
+		var el := Vector2(foot.x + side * 5.6, foot.y - rest - 0.5)
+		ci.draw_line(sh, el, top.darkened(0.15), 2.9)
+		ci.draw_circle(el, 1.4, top.darkened(0.15))
+	Paint.colored_polygon(ci, PackedVector2Array([Vector2(foot.x - 4.8, shoulder + 1.0), Vector2(foot.x - 3.8, shoulder - 0.5),
+			Vector2(foot.x + 3.8, shoulder - 0.5), Vector2(foot.x + 4.8, shoulder + 1.0), Vector2(foot.x + 4.2, hip - 0.5),
+			Vector2(foot.x - 4.2, hip - 0.5)]), top)
+	ci.draw_rect(Rect2(foot.x - 3.8, shoulder - 0.5, 7.6, 1.2), Color(1, 1, 1, 0.10 * shade))
+	ci.draw_line(Vector2(foot.x, shoulder + 2.0), Vector2(foot.x, hip - 1.0), top.darkened(0.12), 0.6)
+	ci.draw_rect(Rect2(foot.x - 1.3, shoulder - 2.6, 2.6, 3.0), skin.darkened(0.08))
+	ci.draw_circle(head_c, r, skin)
+	ci.draw_circle(head_c + Vector2(-r, 0.4), 1.0, skin.darkened(0.06))
+	ci.draw_circle(head_c + Vector2(r, 0.4), 1.0, skin.darkened(0.06))
+	var pts := PackedVector2Array()
+	for k in 15:
+		var a := PI * (0.80 + 1.40 * k / 14.0)
+		pts.append(head_c + Vector2(cos(a), sin(a)) * (r + (0.5 if look.hair_style != 2 else 0.1)))
+	pts.append(head_c + Vector2(r * 0.55, r * 0.85))
+	pts.append(head_c + Vector2(-r * 0.55, r * 0.85))
+	Paint.colored_polygon(ci, pts, hair if look.hair_style != 2 else hair.lerp(skin, 0.3))
+	ci.draw_line(head_c + Vector2(-r * 0.45, r * 0.8), head_c + Vector2(r * 0.45, r * 0.8), hair.darkened(0.2), 0.6)
+
+
 ## Seated (or sitting down) legs: thighs swing forward towards level, shins drop to the floor.
 static func _seated_legs(ci: Object, foot: Vector2, hip: Vector2, facing: float, look: Look, bottom: Color,
 		h: float, sit: float, shade: float) -> void:

@@ -7,13 +7,24 @@
 ##                      its furniture (desks, sofas, counters, beds). All of it is behind the people.
 ##   2 Shafts           lift shafts and stair flights, in front of the rooms they pass through.
 ##   3 NightGlass       the night seen through the flats' windows (dark glass, city lights).
-##   4 People           everyone, lift cars and queues. Covers that physically lie over a person are drawn
-##                      here with them, never in a band above: a sleeper's duvet or blanket.
-##   5 Lighting         translucent dimming of unlit rooms (the whole room, people included, evenly),
+##   4 PeopleBack       (2.5D interiors) people seated or lying in a room's back rows, with the covers lying
+##                      over them (their half of the duvet).
+##   5 RoomsMid         (2.5D interiors) the rooms' middle depth layer: furniture in front of the back rows and
+##                      behind the front rows (desk fronts, counters, tables, the bed's foot). Never over a shaft
+##                      or stair flight crossing the room.
+##   6 PeopleFront      (2.5D interiors) people seated in a room's front rows.
+##   7 RoomsFront       (2.5D interiors) the rooms' front layer: what stands in front of every seated person
+##                      (front desk edges, manager's desk panel, partitions, ceiling and slab). Never over a
+##                      shaft or stair flight.
+##   8 People           everyone walking or standing (the walk line, in front of all furniture), lift cars
+##                      and queues; in Classic also everyone seated or lying. Covers that physically lie over a
+##                      person are drawn with them, never in a band above: a sleeper's duvet or blanket.
+##   9 Lighting         translucent dimming of unlit rooms (the whole room, people included, evenly),
 ##                      street lamps and exit-sign glow. Never opaque.
-##   6 Structure        roof edges and the facade columns at the building's exposed ends; never inside a
+##  10 Structure        roof edges and the facade columns at the building's exposed ends; never inside a
 ##                      room where people stand.
-##   7+ Effects, PeopleMarks, PlacementPreview, ShaftHandles: construction effects and UI.
+##  11+ Effects, PeopleMarks, PlacementPreview, ShaftHandles: construction effects and UI.
+## Bands 4-7 are empty in the Classic interiors style.
 ##
 ## audit() checks a live view against this and returns the faults in words (empty when it keeps the
 ## contract). Drawing only: nothing here touches the simulation. Created By Shane BlackbuRn
@@ -30,8 +41,9 @@ const WALL_INSET := 2.0
 
 ## The view's layers in contract order.
 static func bands(view: TowerView) -> Array[Node]:
-	return [view.ground, view.rooms_root, view.shafts_root, view.night_glass, view.sim_layer, view.lighting,
-			view.structure, view.effects, view.marks, view.preview, view.shaft_handles]
+	return [view.ground, view.rooms_root, view.shafts_root, view.night_glass, view.people_back, view.rooms_mid,
+			view.people_front, view.rooms_front, view.sim_layer, view.lighting, view.structure, view.effects, view.marks,
+			view.preview, view.shaft_handles]
 
 
 static func band_names(view: TowerView) -> Array[String]:
@@ -42,7 +54,7 @@ static func band_names(view: TowerView) -> Array[String]:
 
 
 static func people_band() -> int:
-	return 4
+	return 8
 
 
 ## Faults in `view` against the contract, in words; empty when it keeps it.
@@ -83,12 +95,37 @@ static func _audit_rooms(view: TowerView, faults: Array[String]) -> void:
 		var want: Node = view.shafts_root if view.state.rules.get_type(r.type_id).is_transport() else view.rooms_root
 		if v.get_parent() != want:
 			faults.append("Room%d (%s) is drawn in %s, not %s" % [id, r.type_id, v.get_parent().name, want.name])
+		# 2.5D interiors: a room's middle and front layers in their own bands, at the room.
+		var roots: Array[Node] = [view.rooms_mid, view.rooms_front]
+		for k in v.depth_slices.size():
+			var sl: Node2D = v.depth_slices[k]
+			if not is_instance_valid(sl) or sl.get_parent() != roots[k]:
+				faults.append("Room%d's %s layer is not drawn in %s" % [id, ["middle", "front"][k], roots[k].name])
+			elif not sl.position.is_equal_approx(v.position):
+				faults.append("Room%d's %s layer is drawn at %s, not at the room %s" % [id, ["middle", "front"][k], sl.position, v.position])
+	for root: Node in [view.rooms_mid, view.rooms_front]:
+		var live := 0
+		for c: Node in root.get_children():
+			if not c.is_queued_for_deletion():
+				live += 1
+		if live != _depth_rooms(view):
+			faults.append("%s holds %d layers for %d rooms (a layer outlived its room, or one is missing)" % [root.name, live, _depth_rooms(view)])
+
+
+static func _depth_rooms(view: TowerView) -> int:
+	var n := 0
+	for v: RoomVisual in view._visuals.values():
+		if not v.depth_slices.is_empty() and not v.is_queued_for_deletion():
+			n += 1
+	return n
 
 
 static func _audit_night_glass(view: TowerView, faults: Array[String]) -> void:
 	var flats: Array[Rect2] = []
 	for r: RoomInstance in view.state.rooms():
-		if r.type_id == "apartment":
+		# The flats' windows; in the 2.5D interiors every depth room's back-wall windows.
+		var v := view.visual(r.id)
+		if r.type_id == "apartment" or (v != null and v.uses_depth()):
 			flats.append(WorldGrid.room_rect(r.bay, r.floor_index, r.width))
 	for w: Rect2 in view.night_glass.night_windows():
 		var inside := false
@@ -97,7 +134,7 @@ static func _audit_night_glass(view: TowerView, faults: Array[String]) -> void:
 				inside = true
 				break
 		if not inside:
-			faults.append("NightGlass: a window %s is outside every flat" % w)
+			faults.append("NightGlass: a window %s is outside every flat (and every 2.5D room)" % w)
 
 
 static func _audit_lighting(view: TowerView, faults: Array[String]) -> void:

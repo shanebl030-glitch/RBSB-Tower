@@ -28,12 +28,20 @@ var people_style: String = PEOPLE_CLASSIC
 var people_style_chosen: bool = false
 ## The style used while the player has made no choice (not stored: decided by the build).
 var default_people_style: String = PEOPLE_CLASSIC
+## Stage 3 integration (James 8302881646): Interiors (in development): Classic (today's drawing, the rollback),
+## or the 2.5D interiors with tops only (A) or with side faces (B); InteriorDepth.STYLES. The private dev build
+## starts on B (the game sets default_interior_style before loading); every other build starts Classic.
+var interior_style: String = InteriorDepth.STYLE_CLASSIC
+var interior_style_chosen: bool = false
+var default_interior_style: String = InteriorDepth.STYLE_CLASSIC
 var path: String = PATH
 
 
 func load_settings() -> void:
 	people_style = default_people_style
 	people_style_chosen = false
+	interior_style = default_interior_style
+	interior_style_chosen = false
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		return # Missing or unreadable file: keep defaults.
@@ -56,6 +64,18 @@ func load_settings() -> void:
 	if chosen and typeof(style) == TYPE_STRING and PEOPLE_STYLES.has(style):
 		people_style = style
 		people_style_chosen = true
+	var interiors: Variant = cfg.get_value("graphics", "interior_style", "")
+	var picked := _as_bool(cfg.get_value("graphics", "interior_style_chosen", false), false)
+	if picked and typeof(interiors) == TYPE_STRING and InteriorDepth.STYLES.has(interiors):
+		interior_style = interiors
+		interior_style_chosen = true
+
+
+## The player picks an Interiors style in Settings: kept from now on, whatever the build's default.
+func choose_interior_style(style: String) -> void:
+	if InteriorDepth.STYLES.has(style):
+		interior_style = style
+		interior_style_chosen = true
 
 
 ## The player picks a people style in Settings: kept from now on, whatever the build's default.
@@ -76,6 +96,8 @@ func save_settings() -> Error:
 	cfg.set_value("graphics", "people_style", people_style)
 	# A style that differs from the default can only have been set on purpose (tests, imports).
 	cfg.set_value("graphics", "people_style_chosen", people_style_chosen or people_style != default_people_style)
+	cfg.set_value("graphics", "interior_style", interior_style)
+	cfg.set_value("graphics", "interior_style_chosen", interior_style_chosen or interior_style != default_interior_style)
 	return cfg.save(path)
 
 

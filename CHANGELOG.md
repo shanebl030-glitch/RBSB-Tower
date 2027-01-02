@@ -7,6 +7,31 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Interior depth stage 3: private development-build integration (2 January 2027; in development)
+- Approved for private development-build integration only (James 8302881646). This is not final Stage 3 sign-off,
+  not Stage 4, and not a public release.
+- New setting: **Settings → Interiors (in development)**. The options are Classic, 2.5D A (tops only) and 2.5D B
+  (side faces).
+  - Classic is today's drawing and the rollback.
+  - The private development build starts on 2.5D B. Every other build, including the private beta packages,
+    starts Classic.
+  - A choice made in Settings is kept.
+- The Office Suite, Café, Apartment and Manager's Office get depth interiors in every layout: classic, re-laid
+  around a shaft or stair flight, compact, and mirrored bench pairs. Lobbies, stairs and shafts stay Classic.
+- Each room is drawn in three cached slices (back, middle, front), with two people bands between them. The
+  DepthOrder contract now has 15 bands, and the audit checks each room's slice layers.
+- Seated and lying people sit in their furniture's depth row:
+  - They step into and out of their row at the end of the walk. Walkers stay on the front walk line.
+  - Workers' hands rest on the desk top. Café table customers' hands rest on the table.
+  - Counter customers are seen from behind on their stool. Their feet rest on the footrest ring, with their
+    calves either side of the post.
+  - Sleepers lie on their pillows under their half of the duvet.
+- At night, every depth room's back-wall windows show the night: offices, cafés and the Manager's Office as well
+  as flats.
+- Saves are unchanged in every style; the setting is stored only in settings.cfg.
+- Tests: `tests/unit/test_interior_depth.gd` (15 tests) and `tests/integration/test_interior_depth_game.gd`
+  (6 tests). `tests/integration/test_depth_order.gd` is updated for the new bands.
+
 ### Interior depth stage 3: look preview, interaction corrections (2 January 2027)
 - In the preview, workers and the manager now face their own monitors, with hands on their keyboards. Café
   customers face their tables, or sit facing the counter in a back view (a minimum pose addition, preview only,

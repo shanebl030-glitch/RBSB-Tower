@@ -17,7 +17,17 @@ var room_layout: RoomLayout = null
 var skip: PackedInt32Array = PackedInt32Array()
 ## P3.2: the lighting this room is drawn with (null until the first refresh).
 var light: RoomLighting.LightState = null
+## Stage 3 integration: InteriorDepth style this room is drawn in (Classic: today's drawing, unchanged).
+var interior_style: String = InteriorDepth.STYLE_CLASSIC
+## Room-local x spans in front of the room (interior stair flights): the depth layers drawn above the shafts band
+## keep off them, as they keep off the re-laid layout's shaft spans.
+var depth_cut: Array[Vector2] = []
+## The middle and front depth layers, drawn in their own bands (TowerView.rooms_mid, rooms_front) so the seated
+## people slices fall between them; null until TowerView attaches them (depth-capable types only).
+var depth_slices: Array[DepthSlice] = []
 var _anim: RoomAnimLayer
+var _depth_meshes: Array[ArrayMesh] = []
+var _depth_key: String = ""
 
 
 func setup(p_type_id: String, bay: int, p_floor_index: int, width: int, p_seed: int, height: int = 1) -> void:
@@ -36,13 +46,92 @@ func setup(p_type_id: String, bay: int, p_floor_index: int, width: int, p_seed: 
 var _mesh: ArrayMesh
 
 
+## The room types drawn with 2.5D interiors in a depth style (lobbies, stairs and shafts stay Classic).
+const DEPTH_TYPES: Array[String] = ["office", "cafe", "apartment", "manager_office"]
+
+
+func uses_depth() -> bool:
+	return InteriorDepth.is_depth(interior_style) and DEPTH_TYPES.has(type_id)
+
+
 func _draw() -> void:
+	if uses_depth():
+		var m := depth_mesh(InteriorDepth.LAYER_BACK)
+		if m != null:
+			draw_mesh(m, null)
+		return
 	# The static interior is recorded once into a single mesh: one draw call per room.
 	if _mesh == null:
 		var rec := ArtMesh.new()
 		RoomArt.draw_static(rec, type_id, size, Paint.rng_for(visual_seed), joins, layout, room_layout, floor_index, skip)
 		_mesh = rec.build()
 	draw_mesh(_mesh, null)
+
+
+## Stage 3 integration: one of the room's depth layers (InteriorDepth.LAYER_*), rebuilt when the style, layout,
+## cut spans or light state it was drawn with change; null when the layer is empty or the room is Classic.
+func depth_mesh(layer: int) -> ArrayMesh:
+	if not uses_depth():
+		return null
+	var key := "%s|%d|%s|%s" % [interior_style, DepthRoomArt.light_key(light), str(depth_cut),
+			"-" if room_layout == null else str([room_layout.cover, room_layout.entry_x])]
+	if key != _depth_key:
+		_depth_key = key
+		_depth_meshes.clear()
+		for rec: ArtMesh in DepthRoomArt.build(type_id, size, visual_seed, room_layout, light, InteriorDepth.shear(interior_style), depth_cut):
+			_depth_meshes.append(rec.build() if rec.vertex_count() > 0 else null)
+	return _depth_meshes[layer] if layer < _depth_meshes.size() else null
+
+
+## The back-wall windows of a depth room (world rects), for the night seen through them.
+func depth_windows() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if not uses_depth():
+		return out
+	for w: Rect2 in DepthRoomArt.windows(type_id, size, visual_seed, room_layout, InteriorDepth.shear(interior_style)):
+		out.append(Rect2(position + w.position, w.size))
+	return out
+
+
+func set_interior_style(style: String) -> void:
+	if style == interior_style:
+		return
+	interior_style = style
+	_redraw_depth()
+
+
+func set_depth_cut(spans: Array[Vector2]) -> void:
+	if spans == depth_cut:
+		return
+	depth_cut = spans
+	_redraw_depth()
+
+
+func _redraw_depth() -> void:
+	_depth_key = ""
+	queue_redraw()
+	if _anim != null:
+		_anim.queue_redraw()
+	for sl: DepthSlice in depth_slices:
+		if is_instance_valid(sl):
+			sl.visible = uses_depth()
+			sl.queue_redraw()
+
+
+## TowerView gives the room its middle and front layer nodes (parented in their own bands).
+func attach_slices(mid: DepthSlice, front: DepthSlice) -> void:
+	depth_slices = [mid, front]
+	for sl: DepthSlice in depth_slices:
+		sl.owner_visual = self
+		sl.position = position
+	_redraw_depth()
+
+
+func _exit_tree() -> void:
+	for sl: DepthSlice in depth_slices:
+		if is_instance_valid(sl):
+			sl.queue_free()
+	depth_slices.clear()
 
 
 ## Redraws the interior when the section's neighbours in its connected lobby change.
@@ -76,6 +165,7 @@ func set_room_layout(l: RoomLayout) -> void:
 	queue_redraw()
 	if _anim != null:
 		_anim.queue_redraw()
+	_redraw_depth()
 
 
 func world_rect() -> Rect2:
@@ -84,6 +174,9 @@ func world_rect() -> Rect2:
 
 func refresh_animation() -> void:
 	_anim.queue_redraw()
+	# A depth room's layers carry its lit screens and lamps: redraw them when the light they show has changed.
+	if uses_depth() and not _depth_key.is_empty() and not _depth_key.contains("|%d|" % DepthRoomArt.light_key(light)):
+		_redraw_depth()
 
 
 ## Construction reveal: the interior rises into place behind a scaffold sweep.
@@ -109,10 +202,31 @@ class RoomAnimLayer extends Node2D:
 		# instead of one per shape.
 		var t := Time.get_ticks_msec() / 1000.0
 		var rec := ArtMesh.new()
+		if owner_visual.uses_depth():
+			DepthRoomArt.draw_anim(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t, owner_visual.room_layout,
+					owner_visual.light, InteriorDepth.shear(owner_visual.interior_style))
+			_mesh = rec.build()
+			if rec.vertex_count() > 0: # an empty mesh has no surface to draw
+				draw_mesh(_mesh, null)
+			return
 		RoomArt.draw_animated(rec, owner_visual.type_id, owner_visual.size, owner_visual.visual_seed, t, owner_visual.joins, owner_visual.layout,
 				owner_visual.light, owner_visual.room_layout)
 		_mesh = rec.build()
 		draw_mesh(_mesh, null)
+
+
+## Stage 3 integration: a depth room's middle or front layer, drawn in its own band (TowerView.rooms_mid /
+## rooms_front) at the room's position.
+class DepthSlice extends Node2D:
+	var owner_visual: RoomVisual
+	var layer: int = InteriorDepth.LAYER_MID
+
+	func _draw() -> void:
+		if owner_visual == null or not is_instance_valid(owner_visual):
+			return
+		var m := owner_visual.depth_mesh(layer)
+		if m != null:
+			draw_mesh(m, null)
 
 
 ## Scaffold and safety-mesh overlay that slides away as construction completes.

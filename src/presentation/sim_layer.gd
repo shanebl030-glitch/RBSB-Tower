@@ -21,6 +21,15 @@ var sim: TowerSim
 var camera: Camera2D
 ## Fraction (0..1) of the next tick already elapsed in real time (from SimClock.ticks_for).
 var alpha: float = 0.0
+## Stage 3 integration (James 8302881646): the InteriorDepth style rooms are drawn in. In a depth style, people
+## resting in a room stand, sit or lie at their row's depth, and the seated and lying are drawn in the two
+## people slices (slice_nodes: TowerView.people_back, people_front) between the rooms' depth layers. Classic
+## draws exactly as before.
+var interior_style: String = InteriorDepth.STYLE_CLASSIC
+var depth_shear: float = 0.0
+var slice_nodes: Array = []
+var _slice_recs: Array[ArtMesh] = []
+var _slice_meshes: Array = []
 
 var _mesh: ArrayMesh
 ## B1: pre-rendered sprite people (null = Classic figures). Set by the game from the People style
@@ -143,6 +152,25 @@ func _process(delta: float) -> void:
 			highlight_id = 0
 
 
+## Stage 3 integration: switches between Classic and the 2.5D interiors (A or B).
+func set_interior(style: String) -> void:
+	interior_style = style if InteriorDepth.STYLES.has(style) else InteriorDepth.STYLE_CLASSIC
+	depth_shear = InteriorDepth.shear(interior_style)
+	_layout_rev += 1
+	_place_cache.clear()
+	_spot_cache.clear()
+	queue_redraw()
+
+
+func depth_on() -> bool:
+	return InteriorDepth.is_depth(interior_style)
+
+
+## This frame's mesh of people slice `index` (InteriorDepth.SLICE_BACK / SLICE_FRONT), or null.
+func slice_mesh(index: int) -> ArrayMesh:
+	return _slice_meshes[index] if index < _slice_meshes.size() else null
+
+
 ## Starts the Find highlight on a person (real seconds, so it also shows while paused).
 func highlight(pid: int, seconds: float = HIGHLIGHT_SECONDS) -> void:
 	highlight_id = pid
@@ -186,7 +214,12 @@ func _draw() -> void:
 	drawn_ids.clear()
 	_tags.clear()
 	_marks.clear()
+	_slice_meshes.clear()
+	_slice_recs.clear()
+	if depth_on():
+		_slice_recs = [ArtMesh.new(), ArtMesh.new()]
 	if state == null:
+		_redraw_slices()
 		return
 	drawn_sprites = 0
 	transition_modes.clear()
@@ -214,6 +247,9 @@ func _draw() -> void:
 		_paint_inside_badges(after, view, zoom)
 	_mesh = rec.build()
 	draw_mesh(_mesh, null)
+	for sr: ArtMesh in _slice_recs:
+		_slice_meshes.append(sr.build() if sr.vertex_count() > 0 else null)
+	_redraw_slices()
 	_sprite_meshes.clear()
 	if _batch != null:
 		for tier: int in _batch.tiers_used():
@@ -230,6 +266,13 @@ func _draw() -> void:
 		draw_mesh(_after_mesh, null)
 	if diagnostics:
 		_draw_diagnostics(zoom)
+
+
+## The people slices draw this frame's meshes (queued after this layer's own draw, so in the same frame).
+func _redraw_slices() -> void:
+	for n: Variant in slice_nodes:
+		if is_instance_valid(n):
+			(n as CanvasItem).queue_redraw()
 
 
 ## Rings round the selected and the found person, and the found person's name above them,
@@ -851,7 +894,11 @@ func _paint_people(rec: ArtMesh, view: Rect2, detail: bool) -> void:
 		var seat_h: float = e[6] if e.size() > 6 else 0.0
 		var lying: Variant = e[7] if e.size() > 7 else null
 		var typing: bool = e[8] if e.size() > 8 else false
-		if _paint_one(rec, view, p, e[1], e[2], e[3], detail, e[4], sit, seat_h, lying, typing) and p.state == Person.State.IN_ROOM:
+		var depth: Array = e.slice(9) if e.size() > 9 else []
+		var target := rec
+		if not depth.is_empty() and int(depth[0]) < InteriorDepth.SLICE_WALK and _slice_recs.size() == 2:
+			target = _slice_recs[int(depth[0])]
+		if _paint_one(target, view, p, e[1], e[2], e[3], detail, e[4], sit, seat_h, lying, typing, depth) and p.state == Person.State.IN_ROOM:
 			drawn_in_rooms += 1
 
 
@@ -898,6 +945,10 @@ func _paint_inside_badges(rec: ArtMesh, view: Rect2, zoom: float) -> void:
 
 ## Seconds (ticks) to sit down or stand up once at the spot.
 const SIT_TICKS := 1.0
+## 2.5D interiors: how a resting person is drawn (room_view's depth entry).
+const POSE_MODE_NORMAL := 0
+const POSE_MODE_BACK := 1 # a café counter customer, seen from behind on their stool
+const POSE_MODE_REST := 2 # hands resting on a café table
 
 
 ## Where someone in their room is drawn: [feet, facing, moving, shade, sit, seat height, lying,
@@ -932,6 +983,8 @@ func room_view(p: Person) -> Variant:
 	# Where the walk to this place starts, and when.
 	var origin := door
 	var origin_shade := 1.0
+	var origin_z := 0.0
+	var target_z: float = place[8] if place.size() > 8 else 0.0
 	# TI1: true when the walk to this place began from standing at a previous place.
 	var from_place := false
 	var t0 := -INF if p.room_since < 0 else float(p.room_since)
@@ -943,6 +996,7 @@ func room_view(p: Person) -> Variant:
 	if walked and (p.room_since < 0 or p.room_since <= seg.start):
 		origin = target
 		origin_shade = float(place[3])
+		origin_z = target_z
 		t0 = float(seg.start)
 	elif seg != null and (p.room_since < 0 or p.room_since <= seg.start):
 		var prev: RoomActivity.Segment = _segment_at(p, seg.start - 1, room)
@@ -950,12 +1004,14 @@ func room_view(p: Person) -> Variant:
 		if not pp.is_empty():
 			origin = pp[0]
 			origin_shade = pp[3]
+			origin_z = pp[8] if pp.size() > 8 else 0.0
 			t0 = float(seg.start)
 			from_place = true
 			# Came in only just before this activity began: start from where they then were.
 			if p.room_since >= 0 and float(seg.start - p.room_since) < door.distance_to(origin) / WALK_PX_PER_TICK + 2.0:
 				origin = door.lerp(origin, clampf(float(seg.start - p.room_since) * WALK_PX_PER_TICK / maxf(door.distance_to(origin), 0.001), 0.0, 1.0))
 				origin_shade = lerpf(1.0, origin_shade, 0.5)
+				origin_z = 0.0
 				from_place = false
 	var full := origin.distance_to(target)
 	var k_in := clampf((now - t0) * WALK_PX_PER_TICK / full, 0.0, 1.0) if full > 0.0 else 1.0
@@ -1007,7 +1063,21 @@ func room_view(p: Person) -> Variant:
 	if int(place[4]) == RoomActivity.POSE_LIE and not moving and rest >= SIT_TICKS + LIE_TICKS:
 		lying = [place[5], place[6], place[7]]
 	var typing := act == RoomActivity.DESK and sit >= 1.0
-	return [foot, facing, moving, shade, sit, seat_h, lying, typing]
+	if place.size() <= 8:
+		return [foot, facing, moving, shade, sit, seat_h, lying, typing]
+	# 2.5D interiors: step into (or out of) the row at the ends of the walk, drawn from the row's depth; seated and
+	# lying people go in their row's slice, everyone moving stays on the walk line's (frontmost) band.
+	var z := target_z
+	if moving:
+		z = _z_along(origin_z, target_z, k_in * full, full)
+		if k_out < 1.0:
+			z *= clampf(1.0 - (1.0 - k_out) * out_d / InteriorDepth.STEP_PX, 0.0, 1.0)
+	var off := Vector2(depth_shear * z, -InteriorDepth.RISE * z)
+	if lying != null:
+		var lie: Array = lying
+		lying = [(lie[0] as Vector2) + off, lie[1], lie[2]]
+	var sl := InteriorDepth.SLICE_WALK if moving else InteriorDepth.slice_of(room.type_id, z)
+	return [foot + off, facing, moving, shade, sit, seat_h, lying, typing, sl, place[9], place[10], z, place[11]]
 
 
 ## TI3: how long after arriving the room drawing still needs where the walk began: the settle and the turn
@@ -1102,6 +1172,11 @@ func _founder_standing(p: Person) -> Variant:
 		var rest := float(sim.now()) + alpha - since
 		var until_out := INF if p.next_tick < 0 else float(p.next_tick) - (float(sim.now()) + alpha)
 		var sit := clampf(minf(rest, until_out) / SIT_TICKS, 0.0, 1.0)
+		if depth_on():
+			# 2.5D interiors: behind his desk, in his row, hands on the desk top.
+			var z := InteriorDepth.MANAGER_Z * sit
+			return [foot + Vector2(depth_shear * z, -InteriorDepth.RISE * z), seat[1], false, 1.0 - 0.004 * z, sit, RoomArt.OFFICE_SEAT_H, null,
+					sit >= 1.0, InteriorDepth.slice_of("manager_office", z), FurnitureAnchors.MANAGER_DESK_TOP, POSE_MODE_NORMAL, z, {}]
 		return [foot, seat[1], false, 1.0, sit, RoomArt.OFFICE_SEAT_H, null, sit >= 1.0]
 	var centre := WorldGrid.room_rect(room.bay, room.floor_index, room.width).get_center().x
 	var facing := 1.0 if centre >= foot.x else -1.0
@@ -1264,22 +1339,44 @@ const QUEUE_LANE_RISE := 2.0
 const QUEUE_SHADE := 0.86
 
 
+## `depth` (2.5D interiors, from room_view): [slice, hand surface, pose mode, depth, bed cover]; empty in Classic.
 func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: float, moving: bool,
-		detail: bool, shade: float, sit: float = 0.0, seat_h: float = 0.0, lying: Variant = null, typing: bool = false) -> bool:
+		detail: bool, shade: float, sit: float = 0.0, seat_h: float = 0.0, lying: Variant = null, typing: bool = false,
+		depth: Array = []) -> bool:
 	if not view.has_point(foot):
 		return false
+	var in_slice := not depth.is_empty() and int(depth[0]) < InteriorDepth.SLICE_WALK
+	var mode := int(depth[2]) if not depth.is_empty() else POSE_MODE_NORMAL
 	if lying != null:
 		var lie: Array = lying
 		PeopleArt.draw_lying(rec, lie[0], lie[1], look(p), shade, detail, lie[2])
+		var cover: Dictionary = depth[4] if depth.size() > 4 and depth[4] is Dictionary else {}
+		if detail and not cover.is_empty():
+			# Their half of the shared duvet, up to the shoulders (part of the sleeper, in their slice).
+			var r := look(p).height * 0.092
+			var head: Vector2 = lie[0]
+			var z: float = depth[3]
+			DepthRoomArt.draw_cover(rec, float(cover["floor_y"]), head.x - depth_shear * z + r * 1.6, float(cover["x1"]), cover["lane"],
+					float(cover["top"]), (lie[2] as Color).darkened(1.0 - shade), depth_shear)
 		drawn_lying += 1
+	elif mode == POSE_MODE_BACK and sit > 0.0:
+		# A counter customer seen from behind on their stool (2.5D interiors only).
+		PeopleArt.draw_back_sitter(rec, foot, look(p), seat_h, FurnitureAnchors.COUNTER_TOP, shade)
 	else:
 		# (on the stairs: the length walked along the flight, so the legs keep pace up and down)
 		var phase := foot.x * 0.33
 		if p.state == Person.State.ON_STAIRS and p.current_leg() != null:
 			phase = float(stairs_walk_view(p)[2]) * facing * 0.33
 		var type_phase := anim_time * 9.0 + float(p.id % 97) if typing else -1.0
+		var hand_lift := 0.0
+		var surface := float(depth[1]) if depth.size() > 1 else 0.0
+		if surface > 0.0 and sit >= 1.0 and (typing or mode == POSE_MODE_REST):
+			# Hands on the desk or table top: typing at a desk, still beside the cup at a café table.
+			hand_lift = InteriorDepth.typing_hand_lift(look(p), seat_h, surface)
+			if not typing:
+				type_phase = 0.0
 		var founder := p.kind == Person.Kind.FOUNDER
-		var as_sprite := _batch != null and sit <= 0.0 and not typing
+		var as_sprite := _batch != null and sit <= 0.0 and not typing and not in_slice
 		if as_sprite and founder and _founder_batch != null:
 			_add_sprite(p, foot, facing, moving, shade, founder_sprites, _founder_batch)
 			drawn_founder_sprites += 1
@@ -1288,7 +1385,7 @@ func _paint_one(rec: ArtMesh, view: Rect2, p: Person, foot: Vector2, facing: flo
 		else:
 			# Classic figure: Classic style, sitting/typing, or Shano without his own set (he is
 			# never drawn with the generic sprite).
-			PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h, type_phase)
+			PeopleArt.draw_person(rec, foot, facing, look(p), phase, moving, detail, shade, sit, seat_h, type_phase, hand_lift)
 			if founder:
 				drawn_founder_classic += 1
 		if typing:
@@ -1570,10 +1667,17 @@ func _layout_entries(view: Rect2 = Rect2()) -> Array:
 			# landing): they still step out of their slot to where they stand.
 			rv[0] = _stepping_out(exiting[pid], pid, rv[0])
 		var entry := [pid, rv[0], rv[1], rv[2], rv[3], rv[4], rv[5], rv[6], rv[7]]
-		if rv[3] < 1.0:
+		if rv.size() > 8:
+			entry.append_array(rv.slice(8))
+			front.append(entry) # 2.5D interiors: ordered by depth below
+		elif rv[3] < 1.0:
 			out.append(entry)
 		else:
 			front.append(entry)
+	if depth_on():
+		# Back to front within each slice (their depth), the Classic order otherwise.
+		front.sort_custom(func(a: Array, b: Array) -> bool:
+			return (float(a[12]) if a.size() > 12 else 0.0) > (float(b[12]) if b.size() > 12 else 0.0))
 	out.append_array(front)
 	var places := queue_places()
 	_last_places = places
@@ -1765,8 +1869,52 @@ func _place_world(room_id: int, act: int, spot: int) -> Array:
 	if int(pl[4]) == RoomActivity.POSE_LIE:
 		cover = RoomArt.apartment_duvet(seed_value, lay) if not bool(pl[7]) else _blanket(r.id, spot)
 	var out := [rect.position + (pl[0] as Vector2), pl[1], pl[2], pl[3], pl[4], rect.position + (pl[5] as Vector2), pl[6], cover]
+	if depth_on():
+		out.append_array(_depth_place(r, act, spot, pl, lay, rect, seed_value, out))
 	_place_cache[key] = [r.type_id, r.bay, r.floor_index, r.width, _layout_rev, out]
 	return out
+
+
+## 2.5D interiors: a place's depth, appended to _place_world's entry as [depth, hand surface, pose mode, bed cover].
+## A seated or lying place is drawn from the floor line at its row (the Classic back-row rise is replaced by real
+## depth), a little shaded with depth; standing places keep their Classic drawing on the walk line.
+func _depth_place(r: RoomInstance, act: int, spot: int, pl: Array, lay: RoomLayout, rect: Rect2, seed_value: int, out: Array) -> Array:
+	var z := InteriorDepth.place_z(r.type_id, act, spot, pl, lay, rect.size)
+	if z <= 0.0:
+		return [0.0, 0.0, POSE_MODE_NORMAL, {}]
+	out[0] = Vector2((out[0] as Vector2).x, rect.position.y + RoomArt.FLOOR_Y)
+	out[3] = 1.0 - 0.004 * z
+	var surface := 0.0
+	var mode := POSE_MODE_NORMAL
+	var cover: Dictionary = {}
+	match r.type_id:
+		"office":
+			surface = FurnitureAnchors.OFFICE_DESK_TOP * float(pl[2]) / RoomArt.OFFICE_SEAT_H
+		"cafe":
+			if is_equal_approx(z, InteriorDepth.STOOL_Z):
+				mode = POSE_MODE_BACK
+			else:
+				mode = POSE_MODE_REST
+				surface = FurnitureAnchors.CAFE_TABLE_TOP * float(pl[2]) / RoomArt.CAFE_SEAT_H
+		"apartment":
+			if int(pl[4]) == RoomActivity.POSE_LIE:
+				var d := DepthRoomArt.duvet(rect.size, lay, spot)
+				if not d.is_empty():
+					cover = {"floor_y": rect.position.y + RoomArt.FLOOR_Y, "x1": rect.position.x + float(d["x1"]), "lane": d["lane"], "top": d["top"]}
+	return [z, surface, mode, cover]
+
+
+## The depth along a walk of `full` px from a place at depth `zo` to one at `zt`, `d` px along it: out of the first
+## place's row to the walk line over the first STEP_PX, along it, and into the next row over the last STEP_PX.
+static func _z_along(zo: float, zt: float, d: float, full: float) -> float:
+	if full <= 0.0:
+		return zt
+	var step := minf(InteriorDepth.STEP_PX, full * 0.5)
+	if d >= full - step:
+		return zt * clampf(1.0 - (full - d) / step, 0.0, 1.0)
+	if d <= step:
+		return zo * clampf(1.0 - d / step, 0.0, 1.0)
+	return 0.0
 
 
 static func _with_pose(sp: Array) -> Array:
@@ -1842,3 +1990,18 @@ class _LocalCanvas:
 		for i in pts.size():
 			out[i] = pts[i] + o
 		return out
+
+
+## Stage 3 integration: one of the two people slices (seated and lying people of the back or front rows), drawn
+## in its own band between the rooms' depth layers (TowerView.people_back, people_front) from the mesh the People
+## layer built this frame.
+class PeopleSlice extends Node2D:
+	var layer: SimLayer
+	var index: int = InteriorDepth.SLICE_BACK
+
+	func _draw() -> void:
+		if layer == null or not is_instance_valid(layer):
+			return
+		var m := layer.slice_mesh(index)
+		if m != null:
+			draw_mesh(m, null)

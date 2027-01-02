@@ -756,13 +756,21 @@ static func _sofa_back(seat: Rect2) -> Rect2:
 	return Rect2(seat.position.x, top, seat.size.x, seat.position.y + 6.0 - top)
 
 
+## A flat's colours: [wall top, wall bottom, sofa]. Which one a flat has is its seed's first draw
+## (apartment_palette_index), so the 2.5D interiors give each flat the same colours as Classic.
+const APARTMENT_PALETTES: Array[Array] = [
+	[Color("ede6da"), Color("dcd2c1"), Color("8a6a55")],
+	[Color("e4e9e1"), Color("d0d9cd"), Color("5b6f8a")],
+	[Color("efe0dc"), Color("dfcac4"), Color("6a7d5c")],
+]
+
+
+static func apartment_palette_index(seed_value: int) -> int:
+	return Paint.rng_for(seed_value).randi() % APARTMENT_PALETTES.size()
+
+
 static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
-	var palettes: Array[Array] = [
-		[Color("ede6da"), Color("dcd2c1"), Color("8a6a55")],
-		[Color("e4e9e1"), Color("d0d9cd"), Color("5b6f8a")],
-		[Color("efe0dc"), Color("dfcac4"), Color("6a7d5c")],
-	]
-	var pal: Array = palettes[rng.randi() % palettes.size()]
+	var pal: Array = APARTMENT_PALETTES[rng.randi() % APARTMENT_PALETTES.size()]
 	var wall_a: Color = pal[0]
 	var wall_b: Color = pal[1]
 	var sofa_c: Color = pal[2]

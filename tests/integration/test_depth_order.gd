@@ -82,9 +82,12 @@ func test_every_room_type_keeps_the_layer_order_contract_day_dusk_and_night() ->
 
 func test_the_contract_lists_every_layer_of_the_view_in_drawing_order() -> void:
 	var names := DepthOrder.band_names(game.view)
-	check_eq(names, ["Ground", "Rooms", "Shafts", "NightGlass", "People", "Lighting", "Structure", "Effects",
-			"PeopleMarks", "PlacementPreview", "ShaftHandles"], "bands, back to front")
-	check_eq(DepthOrder.people_band(), 4, "people are band 4 (0-based), above the windows, below the dimming")
+	# Stage 3 integration: the 2.5D interiors' bands (empty in Classic) sit between the night glass and the People
+	# band: seated people in the back rows, the rooms' middle layer, seated people in the front rows, and the rooms'
+	# front layer; then everyone walking or standing, in front of all of it.
+	check_eq(names, ["Ground", "Rooms", "Shafts", "NightGlass", "PeopleBack", "RoomsMid", "PeopleFront", "RoomsFront",
+			"People", "Lighting", "Structure", "Effects", "PeopleMarks", "PlacementPreview", "ShaftHandles"], "bands, back to front")
+	check_eq(DepthOrder.people_band(), 8, "people are band 8 (0-based), above the windows and the rooms' depth layers, below the dimming")
 
 
 func test_a_layer_moved_over_the_people_is_caught() -> void:

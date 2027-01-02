@@ -159,6 +159,7 @@ func _ready() -> void:
 	if settings_path_override != "":
 		settings.path = settings_path_override
 	settings.default_people_style = default_people_style(OS.has_feature("editor"), _sprite_people() != null)
+	settings.default_interior_style = default_interior_style(OS.has_feature("editor"), is_dev_build())
 	settings.load_settings()
 	# The project starts windowed, so a fullscreen window at this point can only come from the
 	# engine's --fullscreen/-f option (Godot consumes engine options, so they are not visible in
@@ -1229,6 +1230,7 @@ func _apply_settings() -> void:
 	Engine.max_fps = settings.max_fps
 	view.sim_layer.sprites = _sprite_people() if settings.people_style == SettingsStore.PEOPLE_MAKEHUMAN else null
 	view.sim_layer.founder_sprites = _founder_sprite_set() if view.sim_layer.sprites != null else null
+	view.set_interior_style(settings.interior_style)
 
 
 ## The people style used until the player picks one (owner decision 2026-12-30): MakeHuman in an
@@ -1237,6 +1239,22 @@ func _apply_settings() -> void:
 ## every machine whether or not it holds the private sets.
 static func default_people_style(is_editor: bool, sprites_installed: bool) -> String:
 	return SettingsStore.PEOPLE_MAKEHUMAN if sprites_installed and not is_editor else SettingsStore.PEOPLE_CLASSIC
+
+
+## Stage 3 integration (James 8302881646): the Interiors style used until the player picks one: the 2.5D interiors
+## with side faces (B) in the private development build (is_dev_build), Classic everywhere else, the private beta
+## packages included. Editor and test runs always start Classic, so existing tests read the same on every machine.
+static func default_interior_style(is_editor: bool, dev_build: bool) -> String:
+	return InteriorDepth.STYLE_B if dev_build and not is_editor else InteriorDepth.STYLE_CLASSIC
+
+
+## The private development build: run with its own data folder (override.cfg beside the binary names one
+## starting with DEV_DATA_PREFIX), so it never reads or writes the beta's or a portable build's saves.
+const DEV_DATA_PREFIX := "RBSB-Tower-Dev"
+
+
+static func is_dev_build() -> bool:
+	return str(ProjectSettings.get_setting("application/config/custom_user_dir_name", "")).begins_with(DEV_DATA_PREFIX)
 
 
 ## B1: the sprite-people atlases, loaded once per folder; null when not installed (Classic is used).
