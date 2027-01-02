@@ -19,6 +19,8 @@ const MIN_SCALE := 0.7
 const MARGIN := 2.0
 ## A stretch narrower than this shows no plant either (just wall).
 const NICHE_MIN := 14.0
+## Stage 2: how far a seated person's knees reach forward of their hips, for the tallest Classic figure (px).
+const KNEE_REACH := (FurnitureAnchors.H_MAX * FurnitureAnchors.THIGH) + 0.5
 ## Café: places past the seats stand along the counter in two rows, this far apart.
 const STAND_PITCH := 9.0
 
@@ -294,7 +296,12 @@ func spot(spot_index: int) -> Array:
 		var x := u.x + (u.y - u.x) * (i + 0.5 + row * 0.5) / (n + (0.5 if row == 1 else 0.0))
 		match type_id:
 			"office":
-				return [Vector2(x, RoomArt.FLOOR_Y), -1.0 if i % 2 == 0 else 1.0, RoomArt.OFFICE_SEAT_H, 1.0]
+				# Stage 2: pairs face each other along the bench, so the end places face inwards, and nobody sits so
+				# near an end that their knees would be past it (in a very narrow stretch they crowd up, honestly).
+				var f := 1.0 if i % 2 == 0 else -1.0
+				var reach := KNEE_REACH + 1.0 # the bench runs u.x + 1 .. u.y - 1
+				x = maxf(x, u.x + reach) if f < 0.0 else minf(x, u.y - reach)
+				return [Vector2(x, RoomArt.FLOOR_Y), f, RoomArt.OFFICE_SEAT_H, 1.0]
 			"apartment":
 				return [Vector2(x, RoomArt.FLOOR_Y), 1.0, RoomArt.SOFA_SEAT_H, 1.0]
 		return [Vector2(x, RoomArt.FLOOR_Y - row * 2.0), -1.0 if i % 2 == 0 else 1.0, 0.0, 1.0 - row * 0.1]

@@ -184,7 +184,7 @@ static func _chair_side(ci: Object, base: Vector2, facing: float, color: Color) 
 	# Simple side-view chair; facing = 1 (back on the left) or -1.
 	var back_x := base.x - 6 * facing
 	ci.draw_line(Vector2(back_x, base.y - 26), Vector2(back_x, base.y), color.darkened(0.3), 2.0)
-	ci.draw_rect(Rect2(minf(back_x, back_x + 12 * facing), base.y - 13, 12, 3), color)
+	ci.draw_rect(Rect2(minf(back_x, back_x + 12 * facing), base.y - FurnitureAnchors.SIDE_CHAIR_TOP, 12, 3), color)
 	ci.draw_line(Vector2(back_x + 11 * facing, base.y - 11), Vector2(back_x + 11 * facing, base.y), color.darkened(0.3), 1.5)
 
 
@@ -446,7 +446,7 @@ static func _cafe(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	for i in tables:
 		var tx := 22.0 + i * 44.0
 		ci.draw_line(Vector2(tx, FLOOR_Y - 18), Vector2(tx, FLOOR_Y), Color("2b2b2b"), 1.5)
-		ci.draw_rect(Rect2(tx - 9, FLOOR_Y - 20, 18, 2.5), Color("d8cfc2"))
+		ci.draw_rect(Rect2(tx - 9, FLOOR_Y - FurnitureAnchors.CAFE_TABLE_TOP, 18, 2.5), Color("d8cfc2"))
 		ci.draw_rect(Rect2(tx - 4, FLOOR_Y - 1, 8, 1), Color("2b2b2b"))
 		_chair_side(ci, Vector2(tx - 14, FLOOR_Y), 1.0, Color("355e5a"))
 		_chair_side(ci, Vector2(tx + 14, FLOOR_Y), -1.0, Color("355e5a"))
@@ -579,16 +579,17 @@ static func office_desks(open_start: float, open_end: float) -> Array:
 const OFFICE_BACK_RISE := 5.0
 const OFFICE_BACK_SHADE := 0.82
 ## Seat heights above the floor line, for the seated pose.
-const OFFICE_SEAT_H := 12.0
-const SOFA_SEAT_H := 15.0
-const CAFE_SEAT_H := 12.0
-const STOOL_SEAT_H := 18.0
+## Stage 2: derived from the furniture surfaces in FurnitureAnchors (the hips rest on, or just into, the seat).
+const OFFICE_SEAT_H := FurnitureAnchors.OFFICE_CHAIR_TOP
+const SOFA_SEAT_H := FurnitureAnchors.SOFA_SEAT_TOP - 1.0 # a cushion gives a little
+const CAFE_SEAT_H := FurnitureAnchors.SIDE_CHAIR_TOP - 1.0
+const STOOL_SEAT_H := FurnitureAnchors.STOOL_TOP - 1.0
 
 
 static func _desk(ci: Object, dx: float, lift: float, shade: float, accent: Color) -> void:
 	var fy := FLOOR_Y - lift
 	var k := 1.0 - shade
-	ci.draw_rect(Rect2(dx - 15, fy - 21, 30, 2.5), Color("f4f4f2").darkened(k))
+	ci.draw_rect(Rect2(dx - 15, fy - FurnitureAnchors.OFFICE_DESK_TOP, 30, 2.5), Color("f4f4f2").darkened(k))
 	ci.draw_line(Vector2(dx - 13, fy - 19), Vector2(dx - 13, fy), Color("4b5158").darkened(k), 1.5)
 	ci.draw_line(Vector2(dx + 13, fy - 19), Vector2(dx + 13, fy), Color("4b5158").darkened(k), 1.5)
 	ci.draw_rect(Rect2(dx - 10, fy - 34, 16, 11), Color("22272e"))
@@ -596,7 +597,7 @@ static func _desk(ci: Object, dx: float, lift: float, shade: float, accent: Colo
 	ci.draw_rect(Rect2(dx + 8, fy - 24, 5, 3), Color(accent, 0.9).darkened(k))
 	# Task chair on the right of the desk; its sitter faces the screen (spot_place).
 	var cx := dx + 9
-	ci.draw_rect(Rect2(cx - 5, fy - 12, 10, 3), Color("2e3640").darkened(k))
+	ci.draw_rect(Rect2(cx - 5, fy - FurnitureAnchors.OFFICE_CHAIR_TOP, 10, 3), Color("2e3640").darkened(k))
 	ci.draw_line(Vector2(cx + 5, fy - 24), Vector2(cx + 5, fy - 11), Color("2e3640").darkened(k), 2.5)
 	ci.draw_line(Vector2(cx, fy - 9), Vector2(cx, fy - 2), Color("6b737c").darkened(k), 1.2)
 	ci.draw_line(Vector2(cx - 5, fy - 1), Vector2(cx + 5, fy - 1), Color("6b737c").darkened(k), 1.2)
@@ -649,7 +650,7 @@ static func _manager_office(ci: Object, s: Vector2, rng: RandomNumberGenerator, 
 	_plant(ci, Vector2(s.x - 16, FLOOR_Y), 30, rng, Color("c9b79c"))
 	# Executive desk: wood top and modesty panel, a larger monitor, a lamp and a name plate.
 	var dx := s.x - 58.0
-	ci.draw_rect(Rect2(dx - 26, FLOOR_Y - 23, 52, 3), Color("8c6a4c"))
+	ci.draw_rect(Rect2(dx - 26, FLOOR_Y - FurnitureAnchors.MANAGER_DESK_TOP, 52, 3), Color("8c6a4c"))
 	Paint.vgrad(ci, Rect2(dx - 24, FLOOR_Y - 20, 48, 18), Color("6f533c"), Color("5a4331"))
 	ci.draw_rect(Rect2(dx - 24, FLOOR_Y - 2, 48, 2), Color("3e2e22"))
 	ci.draw_rect(Rect2(dx - 12, FLOOR_Y - 38, 22, 13), Color("22272e"))
@@ -664,7 +665,7 @@ static func _manager_office(ci: Object, s: Vector2, rng: RandomNumberGenerator, 
 	# His chair behind the desk, facing the screen (manager_seat).
 	var seat: Array = manager_seat(s)
 	var cx: float = seat[0]
-	ci.draw_rect(Rect2(cx - 6, FLOOR_Y - 13, 12, 3), Color("2a2420"))
+	ci.draw_rect(Rect2(cx - 6, FLOOR_Y - FurnitureAnchors.MANAGER_CHAIR_TOP, 12, 3), Color("2a2420"))
 	ci.draw_line(Vector2(cx + 6, FLOOR_Y - 30), Vector2(cx + 6, FLOOR_Y - 12), Color("2a2420"), 3.0)
 	ci.draw_line(Vector2(cx, FLOOR_Y - 10), Vector2(cx, FLOOR_Y - 2), Color("6b737c"), 1.2)
 	ci.draw_line(Vector2(cx - 6, FLOOR_Y - 1), Vector2(cx + 6, FLOOR_Y - 1), Color("6b737c"), 1.2)
@@ -744,6 +745,17 @@ static func spot_place(type_id: String, s: Vector2, seed_value: int, spot: int, 
 
 # --- apartment --------------------------------------------------------------------------------
 
+## Stage 2: a sofa's seat (its cushion's top is FurnitureAnchors.SOFA_SEAT_TOP above the floor, 4 px of legs
+## below it) and its back, which stands behind the seat up to SOFA_BACK_TOP.
+static func _sofa_seat(x: float, w: float) -> Rect2:
+	return Rect2(x, FLOOR_Y - FurnitureAnchors.SOFA_SEAT_TOP, w, FurnitureAnchors.SOFA_SEAT_TOP - 4.0)
+
+
+static func _sofa_back(seat: Rect2) -> Rect2:
+	var top := FLOOR_Y - FurnitureAnchors.SOFA_BACK_TOP
+	return Rect2(seat.position.x, top, seat.size.x, seat.position.y + 6.0 - top)
+
+
 static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> void:
 	var palettes: Array[Array] = [
 		[Color("ede6da"), Color("dcd2c1"), Color("8a6a55")],
@@ -767,8 +779,8 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 	# Living room: rear window, sofa, rug, coffee table, TV unit, floor lamp, shelves.
 	_window(ci, apartment_windows()[0])
 	ci.draw_rect(Rect2(bay * 0.6, FLOOR_Y - 3, bay * 3.6, 2), Color(sofa_c.lightened(0.45), 0.9))
-	var sofa := Rect2(bay * 0.5, FLOOR_Y - 22, 62, 18)
-	Paint.box(ci, Rect2(sofa.position.x, sofa.position.y - 8, sofa.size.x, 14), sofa_c.darkened(0.1), 4)
+	var sofa := _sofa_seat(bay * 0.5, 62)
+	Paint.box(ci, _sofa_back(sofa), sofa_c.darkened(0.1), 4)
 	Paint.box(ci, sofa, sofa_c, 4)
 	ci.draw_rect(Rect2(sofa.position.x + 3, sofa.end.y, 3, 4), Color("3a2e24"))
 	ci.draw_rect(Rect2(sofa.end.x - 6, sofa.end.y, 3, 4), Color("3a2e24"))
@@ -802,7 +814,7 @@ static func _apartment(ci: Object, s: Vector2, rng: RandomNumberGenerator) -> vo
 	# Bedroom: bed, headboard, side table with lamp, wardrobe, rear window.
 	var b0 := kitchen_end + 4
 	_window(ci, apartment_windows()[1])
-	var bed := Rect2(b0 + 8, FLOOR_Y - 16, 66, 12)
+	var bed := Rect2(b0 + 8, FLOOR_Y - FurnitureAnchors.BED_TOP, 66, FurnitureAnchors.BED_TOP - 4.0)
 	ci.draw_rect(Rect2(bed.position.x - 4, FLOOR_Y - 34, 5, 34), Color("6b4a33"))
 	Paint.box(ci, bed, Color("f5f2ec"), 3)
 	Paint.box(ci, Rect2(bed.position.x + 22, bed.position.y - 2, bed.size.x - 22, 9), ACCENTS[rng.randi() % ACCENTS.size()].lightened(0.25), 3)
@@ -978,7 +990,7 @@ static func _office_covered(ci: Object, s: Vector2, rng: RandomNumberGenerator, 
 	if l.compact:
 		# The bench row: one long shared desk, a laptop and a stool at every place.
 		var u := l.usable(l.compact_stretch)
-		ci.draw_rect(Rect2(u.x, FLOOR_Y - 21, u.y - u.x, 2.5), Color("f4f4f2"))
+		ci.draw_rect(Rect2(u.x, FLOOR_Y - FurnitureAnchors.OFFICE_DESK_TOP, u.y - u.x, 2.5), Color("f4f4f2"))
 		ci.draw_line(Vector2(u.x + 1, FLOOR_Y - 19), Vector2(u.x + 1, FLOOR_Y), Color("4b5158"), 1.5)
 		ci.draw_line(Vector2(u.y - 1, FLOOR_Y - 19), Vector2(u.y - 1, FLOOR_Y), Color("4b5158"), 1.5)
 		for i in 6:
@@ -1044,7 +1056,7 @@ static func _cafe_covered(ci: Object, s: Vector2, rng: RandomNumberGenerator, l:
 			var sc := _Scaled.new(ci, it)
 			if it.kind == "table":
 				sc.draw_line(Vector2(0, FLOOR_Y - 18), Vector2(0, FLOOR_Y), Color("2b2b2b"), 1.5)
-				sc.draw_rect(Rect2(-9, FLOOR_Y - 20, 18, 2.5), Color("d8cfc2"))
+				sc.draw_rect(Rect2(-9, FLOOR_Y - FurnitureAnchors.CAFE_TABLE_TOP, 18, 2.5), Color("d8cfc2"))
 				sc.draw_rect(Rect2(-4, FLOOR_Y - 1, 8, 1), Color("2b2b2b"))
 				_chair_side(sc, Vector2(-14, FLOOR_Y), 1.0, Color("355e5a"))
 				_chair_side(sc, Vector2(14, FLOOR_Y), -1.0, Color("355e5a"))
@@ -1081,8 +1093,8 @@ static func _apartment_covered(ci: Object, s: Vector2, rng: RandomNumberGenerato
 	if l.compact:
 		# A studio: one sofa bed holding every resident's place.
 		var u := l.usable(l.compact_stretch)
-		var sofa := Rect2(u.x + 1, FLOOR_Y - 22, maxf(u.y - u.x - 2, 8.0), 18)
-		Paint.box(ci, Rect2(sofa.position.x, sofa.position.y - 8, sofa.size.x, 14), sofa_c.darkened(0.1), 3)
+		var sofa := _sofa_seat(u.x + 1, maxf(u.y - u.x - 2, 8.0))
+		Paint.box(ci, _sofa_back(sofa), sofa_c.darkened(0.1), 3)
 		Paint.box(ci, sofa, sofa_c, 3)
 		_ceiling_lights(ci, s, 70, Color("ffe3b3"), 0.1, false, false)
 		return
@@ -1101,8 +1113,8 @@ static func _apartment_covered(ci: Object, s: Vector2, rng: RandomNumberGenerato
 			"living":
 				_window(sc, Rect2(-60, CEIL + 10, 70, 40))
 				sc.draw_rect(Rect2(-64, FLOOR_Y - 3, 100, 2), Color(sofa_c.lightened(0.45), 0.9))
-				var sofa := Rect2(-66, FLOOR_Y - 22, 62, 18)
-				Paint.box(sc, Rect2(sofa.position.x, sofa.position.y - 8, sofa.size.x, 14), sofa_c.darkened(0.1), 4)
+				var sofa := _sofa_seat(-66, 62)
+				Paint.box(sc, _sofa_back(sofa), sofa_c.darkened(0.1), 4)
 				Paint.box(sc, sofa, sofa_c, 4)
 				sc.draw_rect(Rect2(sofa.position.x + 3, sofa.end.y, 3, 4), Color("3a2e24"))
 				sc.draw_rect(Rect2(sofa.end.x - 6, sofa.end.y, 3, 4), Color("3a2e24"))
@@ -1128,7 +1140,7 @@ static func _apartment_covered(ci: Object, s: Vector2, rng: RandomNumberGenerato
 				sc.draw_line(Vector2(fridge.position.x + 3, fridge.position.y + 8), Vector2(fridge.position.x + 3, fridge.position.y + 16), Color("8a929b"), 1.5)
 			"bedroom":
 				_window(sc, Rect2(-30, CEIL + 10, 51, 36))
-				var bed := Rect2(-47, FLOOR_Y - 16, 66, 12)
+				var bed := Rect2(-47, FLOOR_Y - FurnitureAnchors.BED_TOP, 66, FurnitureAnchors.BED_TOP - 4.0)
 				sc.draw_rect(Rect2(bed.position.x - 4, FLOOR_Y - 34, 5, 34), Color("6b4a33"))
 				Paint.box(sc, bed, Color("f5f2ec"), 3)
 				Paint.box(sc, Rect2(bed.position.x + 22, bed.position.y - 2, bed.size.x - 22, 9), ACCENTS[rng.randi() % ACCENTS.size()].lightened(0.25), 3)

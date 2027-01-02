@@ -69,14 +69,64 @@ The stills also show, as expected, the items for the later stages:
 - seated MakeHuman customers fall back to Classic figures (stage 4);
 - the café crowd is one repeated MakeHuman figure (stage 5).
 
-## Stage 2: furniture contact geometry (before any new pose is baked)
-- Every seat, bed and desk gets explicit anchors, defined once in the room layout:
-  - seat: height, depth, hip point, foot rest line;
-  - bed: head end, lying line, mattress height;
-  - desk: keyboard reach, knee clearance.
-- The Classic figures and the future MakeHuman poses both read these anchors, so contact is consistent.
-- **Acceptance:** overlay previews of every piece with its anchors; a test that every spot's pose lands on its
-  anchor (no floating or sinking); no simulation change.
+## Stage 2: furniture contact anchors (done; for QA)
+Started on Shano's go-ahead. `src/presentation/furniture_anchors.gd` (`FurnitureAnchors`) gives every seat, bed
+and desk an anchor, built from the same geometry the furniture is drawn with:
+- **Seat:** the usable span, seat top, floor line and which way a sitter faces (0 for either: sofa, bed edge,
+  stool). Office task chairs, café and meeting chairs, stools, bench stools, sofas, bed edges and the founder's
+  chair.
+- **Bed:** the mattress or cushion top and span, plus the head end (the pillow; the whole length of a studio sofa
+  bed).
+- **Desk:** the top and the clear span under it (between the legs, or the modesty panel).
+
+**One source of numbers.** The surface heights live once in `FurnitureAnchors`:
+- `RoomArt` draws the chair seats, desk tops, café tables, beds and sofas with them.
+- The seat heights used to place people are derived from them (office chair top; café chair top − 1; stool
+  top − 1; sofa top − 1, a cushion; bed top − 2).
+- A neutrality probe (recorded art of 228 room variants) confirmed the move to shared numbers was
+  byte-identical before any fix.
+
+**Checks** (the same ones stage 4's poses will be baked against):
+- `check_sit`: the hips (the Classic contract: over the feet, `seat_h` up) must be on a seat's surface. Never
+  more than 0.5 px above it, at most 1 px into a hard seat or 2 px into a cushion or mattress. The feet must be on
+  its floor line, facing the way it faces.
+- `check_lie`: the head must be at the head end, the body within the mattress, and the covers resting on it
+  (floating at most 1 px, sinking at most 2.5 px) for every figure height.
+- `check_desk`: the knees must be under the desk top with 2 px of clearance, for every figure height.
+
+**Tests** (`tests/unit/test_furniture_anchors.gd`, written first, 7 tests, 1,244 checks). They run over the
+classic rooms (5 seeds), every one- and two-shaft re-laid layout, and the compact layouts:
+- every office desk place sits on its chair, knees under the desk;
+- every café seat sits on its chair or stool;
+- every flat place that sits or lies (TV, bedroom, sleep, plain spots) lands on its sofa or bed; the rest
+  stand on the floor line;
+- the founder's chair and desk fit him;
+- every anchor is an edge the room art really draws there (recorded art, 358 checks);
+- the checks catch floating, sinking, the wrong facing, missing the seat, and feet off the floor.
+
+**Faults found and fixed** (presentation only):
+1. **Sofas were drawn taller than people sit.** The cushion top was 22 px above the floor, against hips at
+   15 px, so sitters sank 7 px into every sofa (6 px in re-laid flats, the same in the studio sofa bed), and
+   sofa sleepers' covers sank 3 px. The seat is now 16 px high with the back still reaching 30 px, so the
+   silhouette is unchanged. Sitters rest 1 px into the cushion; sofa sleepers lie on it.
+2. **Sleepers sank in re-laid (shrunk) flats.** The bed shrinks with the layout but people do not. The head
+   height is now measured from the mattress or cushion, unscaled, so the covers rest on it at any scale.
+   Classic beds are unchanged.
+3. **The compact office bench's end places faced outwards,** with knees past the bench end. Pairs now face each
+   other, and in a very narrow stretch nobody sits so near an end that their knees pass it (they crowd up,
+   honestly).
+4. **A studio sofa-bed sleeper's head could start 1 px before the sofa** in a narrow stretch. It is now kept
+   on the sofa.
+
+**Art changed only where intended:** the 128 flat variants (the sofa) and the 8 cramped compact-office variants
+(seat positions). Cafés, classic and normally re-laid offices, the Manager's Office and lobbies are
+byte-identical. The founder's chair, pose and identity are unchanged.
+
+**Evidence (private):** before/after previews with the anchors drawn over them (TV, asleep, morning, desks) and
+a sofa close-up.
+
+**Seen for stage 3:** the sofa is drawn facing the viewer while its sitters are drawn side-on. That mismatch is
+part of the "flat furniture" finding and belongs to the room-depth look, for Shano to approve.
 
 ## Stage 3: room depth (2.5D presentation, orthographic)
 - Two depth rows inside a room: a back row along the wall and a front row. People at back-row places are drawn
@@ -111,7 +161,7 @@ The stills also show, as expected, the items for the later stages:
   - the founder stays unique, and no generic character resembles him.
 
 ## Proposed order
-Stage 0 (done) → 1 (done) → 2 → 3 → 4 → 5. TI3 stays paused as Shano decided:
+Stage 0 (done) → 1 (done) → 2 (done) → 3 → 4 → 5. TI3 stays paused as Shano decided:
 - the generic turn is integrated, awaiting final in-game acceptance;
 - the founder's own turn is prepared privately, awaiting his preview.
 

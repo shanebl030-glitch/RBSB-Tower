@@ -21,6 +21,22 @@ released, and these entries describe work in progress.
 
 Created By Shane BlackbuRn
 
+### Interior depth stage 2: furniture contact anchors (1 January 2027)
+- `FurnitureAnchors` gives every seat, bed and desk a contact anchor taken from the drawn furniture. Its surface
+  heights are now the single source for both the art and where people sit and lie.
+- Tested over classic, re-laid and compact rooms: every sitter lands on a seat, every sleeper on a bed or sofa,
+  every desk sitter's knees fit under the desk. Every anchor is checked against the real recorded art.
+- **Fixed:**
+  - sofas were drawn 6 px taller than people sit (sitters sank 7 px); the seat is lower, the back height
+    unchanged;
+  - sleepers no longer sink into shrunk beds in re-laid flats;
+  - the compact office bench's end places face inwards;
+  - studio sofa-bed sleepers stay on the sofa.
+- Drawing only: simulation and saves unchanged, founder unchanged. Details:
+  `docs/INTERIOR-DEPTH-STAGED-PROPOSAL.md`, stage 2.
+
+Created By Shane BlackbuRn
+
 ### Interior depth stage 1: written layer-order contract and audit (1 January 2027)
 - `DepthOrder` writes down which layer may draw what, back to front, and audits a live view against it.
   It checks the layer order, rooms in their bands, night glass, translucent dimming and no opaque structure

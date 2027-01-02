@@ -71,8 +71,9 @@ const TRIP_WINDOW_MIN := 150
 ## re-laid flats, RoomArt._apartment_covered, centred on their RoomLayout item).
 const CLASSIC_UNITS := {"living": 82.0, "kitchen": 204.0, "bedroom": 315.0}
 ## Bed and sofa geometry, unit-local (RoomArt).
-const BED_SEAT_H := 14.0
-const SOFA_LIE_Y := -24.0 # head height above the floor line on the sofa
+## Stage 2: from the furniture surfaces (FurnitureAnchors), so a sitter or sleeper lands on what is drawn.
+const BED_SEAT_H := FurnitureAnchors.BED_TOP - 2.0 # sitting on the bed's edge presses into the mattress
+const SOFA_LIE_Y := -(FurnitureAnchors.SOFA_SEAT_TOP + FurnitureAnchors.LIE_HEAD_ABOVE) # head on the sofa (bed)
 
 
 class Segment:
@@ -378,8 +379,11 @@ const HOME_PLACES := {
 	SLEEP: [["bedroom", -12.0, 0.0, 1.0, POSE_LIE, BED_SEAT_H, 1.0], ["bedroom", 6.0, -2.0, 1.0, POSE_LIE, BED_SEAT_H, 0.85],
 			["living", -35.0, 0.0, 1.0, POSE_LIE, RoomArt.SOFA_SEAT_H, 1.0]],
 }
-## Lying sleepers, unit-local: [head x, head height above the floor line, length].
-const SLEEPERS := [[-38.0, -19.0, 52.0], [-35.0, -21.0, 50.0], [-60.0, SOFA_LIE_Y, 52.0]]
+## Lying sleepers, unit-local: [head x, head height above the surface they lie on, length]. Stage 2: the head
+## height is measured from the bed's mattress (places 0 and 1; the partner at place 1 lies a little further back,
+## 2 px higher) or the sofa's cushion (place 2), unscaled, so the covers rest on it in a re-laid flat too.
+const SLEEPERS := [[-38.0, FurnitureAnchors.LIE_HEAD_ABOVE, 52.0], [-35.0, FurnitureAnchors.LIE_HEAD_ABOVE + 2.0, 50.0],
+		[-60.0, FurnitureAnchors.LIE_HEAD_ABOVE, 52.0]]
 
 
 static func _unit(kind: String, layout: RoomLayout) -> Vector2:
@@ -399,7 +403,9 @@ static func _home_place(act: int, spot: int, s: Vector2, seed_value: int, layout
 		var pitch := (u.y - u.x) / 3.0
 		var length := clampf(pitch - 4.0, 20.0, 44.0)
 		var foot: Vector2 = sp[0]
-		return _with_pose(sp, POSE_LIE, Vector2(foot.x - length * 0.5, RoomArt.FLOOR_Y + SOFA_LIE_Y), length, true)
+		# Stage 2: on the sofa bed from end to end (it spans u.x + 1 .. u.y - 1).
+		var head_x := clampf(foot.x - length * 0.5, u.x + 1.0, maxf(u.x + 1.0, u.y - 1.0 - length))
+		return _with_pose(sp, POSE_LIE, Vector2(head_x, RoomArt.FLOOR_Y + SOFA_LIE_Y), length, true)
 	if not HOME_PLACES.has(act):
 		return _with_pose(RoomArt.spot_place("apartment", s, seed_value, spot, layout), POSE_STAND)
 	var options: Array = HOME_PLACES[act]
@@ -412,7 +418,8 @@ static func _home_place(act: int, spot: int, s: Vector2, seed_value: int, layout
 	var out := [foot, e[3], float(e[5]) * k, e[6], e[4], Vector2.ZERO, 0.0, false]
 	if act == SLEEP:
 		var z: Array = SLEEPERS[spot]
-		out[5] = Vector2(unit.x + float(z[0]) * k, RoomArt.FLOOR_Y + float(z[1]) * k)
+		var surface := FurnitureAnchors.SOFA_SEAT_TOP if spot == 2 else FurnitureAnchors.BED_TOP
+		out[5] = Vector2(unit.x + float(z[0]) * k, RoomArt.FLOOR_Y - surface * k - float(z[1]))
 		out[6] = float(z[2]) * k
 		out[7] = spot == 2
 	return out
