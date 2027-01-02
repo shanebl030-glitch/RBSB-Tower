@@ -69,9 +69,12 @@ static func look_for(person_id: int, kind: Person.Kind) -> Look:
 ## `sit` 0..1 lowers them onto a seat `seat_h` above `foot` (P3.1: desks, café seats, sofa), the
 ## hips over `foot`, knees forward and feet on the floor; 0 is standing.
 ## RL1: `typing` >= 0 (seated at a desk) brings the arms forward to the keyboard, the near hand
-## moving a little with `typing` (a phase in radians).
+## moving a little with `typing` (a phase in radians). `hand_lift` raises those hands (and, half as
+## much, the elbows) by that many px, so they can rest on a higher desk or table top; 0, the default,
+## is the game's pose (interior depth stage 3 look preview only, for now).
 static func draw_person(ci: Object, foot: Vector2, facing: float, look: Look, phase: float, walking: bool,
-		detail: bool = true, shade: float = 1.0, sit: float = 0.0, seat_h: float = 0.0, typing: float = -1.0) -> void:
+		detail: bool = true, shade: float = 1.0, sit: float = 0.0, seat_h: float = 0.0, typing: float = -1.0,
+		hand_lift: float = 0.0) -> void:
 	var h := look.height
 	var top := look.top.darkened(1.0 - shade)
 	var bottom := look.bottom.darkened(1.0 - shade)
@@ -108,8 +111,8 @@ static func draw_person(ci: Object, foot: Vector2, facing: float, look: Look, ph
 	var far_hand := Vector2(foot.x - facing * 0.5 + swing * 4.0 * facing, shoulder_y + 2 + arm_len)
 	var far_elbow := Vector2(foot.x + swing * 2.0 * facing, shoulder_y + arm_len * 0.5 + 2)
 	if typing_now:
-		far_elbow = Vector2(foot.x + facing * 2.5, shoulder_y + arm_len * 0.62)
-		far_hand = Vector2(foot.x + facing * 8.0, hip.y - 0.5 + 0.4 * sin(typing * 1.7 + 1.3))
+		far_elbow = Vector2(foot.x + facing * 2.5, shoulder_y + arm_len * 0.62 - hand_lift * 0.5)
+		far_hand = Vector2(foot.x + facing * 8.0, hip.y - 0.5 + 0.4 * sin(typing * 1.7 + 1.3) - hand_lift)
 	_limb(ci, Vector2(foot.x - facing * 1.0, shoulder_y + 2), far_elbow, far_hand, top.darkened(0.3), 2.8)
 	if sit <= 0.0:
 		_limb(ci, hip, near_knee, near_foot - Vector2(0, 1.5), bottom, 3.8)
@@ -142,8 +145,8 @@ static func draw_person(ci: Object, foot: Vector2, facing: float, look: Look, ph
 	var near_hand := Vector2(foot.x + facing * 0.5 - swing * 4.0 * facing, shoulder_y + 2 + arm_len)
 	var near_elbow := Vector2(foot.x - swing * 2.0 * facing + facing * 0.8, shoulder_y + arm_len * 0.5 + 2)
 	if typing_now:
-		near_elbow = Vector2(foot.x + facing * 3.0, shoulder_y + arm_len * 0.65)
-		near_hand = Vector2(foot.x + facing * (9.0 + 0.5 * sin(typing * 0.9)), hip.y - 1.0 + 0.6 * sin(typing))
+		near_elbow = Vector2(foot.x + facing * 3.0, shoulder_y + arm_len * 0.65 - hand_lift * 0.5)
+		near_hand = Vector2(foot.x + facing * (9.0 + 0.5 * sin(typing * 0.9)), hip.y - 1.0 + 0.6 * sin(typing) - hand_lift)
 	_limb(ci, Vector2(foot.x + facing * 1.0, shoulder_y + 2), near_elbow, near_hand, top.darkened(0.08), 3.0)
 	ci.draw_circle(near_hand + Vector2(0, 0.6), 1.5, skin)
 	if look.bag and not typing_now:

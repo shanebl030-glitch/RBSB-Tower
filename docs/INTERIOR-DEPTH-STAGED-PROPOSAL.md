@@ -188,6 +188,43 @@ for Shano's and James's review before any production rollout. Stages 4 and 5 are
     and desk-contact negative cases, front/back order, occlusion, narrow and re-laid room paths, and no
     regressions to glass, lighting, the founder, gameplay or saves).
 
+### Stage 3 look preview, interaction corrections (2 January 2027; for review, not in the game)
+From James's QA requests 8300173381 and 8301257492, with Shano's approval: final visual approval is withheld
+until characters interact with their furniture convincingly. These are private previews only. Stage 4 is not
+started, and the A/B depth choice is still open.
+
+- **Placement rule:** everything is placed from the sitter's anchor (seat x and facing, from
+  `RoomArt.spot_place`, `cafe_seats` and `manager_seat`), never by a blanket flip.
+- **Office workers and the manager:**
+  - the keyboard sits under the typing hands, 9 px ahead of the chair;
+  - the monitor stands beyond it, 17 px ahead, its screen turned back towards the sitter and partly towards the
+    viewer so it still reads;
+  - the chair back is behind the sitter and the desk's pedestal is at its far end;
+  - checked for both facings (`desk_props`), including a sheet of mirrored places in the style of the compact
+    office benches (pairs face each other).
+- **Hands on the surface:** `PeopleArt.draw_person` gains an optional `hand_lift`. With 0 (the default) it draws
+  exactly today's figure, which a test checks vertex by vertex, so the game is unchanged. The preview uses it to
+  rest typing hands on the desk top (21 px, 23 px for the executive desk) and café hands on the table top
+  (20 px).
+- **Café:**
+  - table customers sit side-on facing their table (game facings), hands resting beside their cups. The table
+    top is drawn behind their hands and its front edge in front of their knees.
+  - **Counter customers: minimum pose addition for review.** They are drawn from behind, seated on their stools
+    and facing the counter, forearms on its top, each with a mug. This is a small Classic back-view figure in the
+    preview tool only.
+  - Facing the counter is not possible with side-on figures. The alternative (side-on at the counter) keeps
+    today's art.
+  - MakeHuman seated poses remain Stage 4.
+- **Bed:**
+  - each sleeper's head rests on its own pillow (the front sleeper at depth 7.25, the partner at 14.5, the pillow
+    centres);
+  - one shared duvet is drawn over each sleeper's half, up to the shoulders;
+  - checked by a test.
+- **Seen and left for review:**
+  - front-row monitors partly cover back-row faces in the office. That is genuine occlusion from the game's
+    staggered desks, and a wider stagger could be considered at rollout;
+  - seated figures are still Classic art, drawn side-on.
+
 ## Stage 4: MakeHuman seated and lying poses (generic set)
 - Baked against the stage 2 anchors, replacing the Classic fallback for generic people.
 - **Founder:** his own seated variant is a separate private preview and approval, on his frozen spec.

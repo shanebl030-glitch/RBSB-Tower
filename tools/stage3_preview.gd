@@ -104,6 +104,57 @@ class DepthPanel extends Node2D:
 	func wall_line(x0: float, y0: float, x1: float, y1: float, col: Color, w: float = 1.0) -> void:
 		draw_line(P(x0, y0, ZB), P(x1, y1, ZB), col, w, true)
 
+	# --- interaction anchors (James 8300173381 / 8301257492) -------------------------------------
+
+	## How far to raise a seated typist's hands (PeopleArt hand_lift) so they rest on a surface `surface_top`
+	## px above the floor: the hips sit on the seat, and the hands are drawn 0.4 px above hip height + 1.
+	static func typing_hand_lift(look: PeopleArt.Look, seat_h: float, surface_top: float) -> float:
+		var hip_above := minf(seat_h, look.height * 0.47)
+		return maxf(surface_top + 1.0 - (hip_above + 0.4), 0.0)
+
+	## Desk things placed from the sitter's anchor (chair x) and facing, never by a blanket flip: the keyboard
+	## under their typing hands (PeopleArt reaches 9 px forward), the monitor beyond it, its screen turned back
+	## towards them and part way to the viewer (screen_normal is in (x, depth) and points at the sitter).
+	static func desk_props(chair_x: float, facing: float) -> Dictionary:
+		return {"monitor_x": chair_x + facing * 17.0, "keyboard_x": chair_x + facing * 9.0,
+				"screen_normal": Vector2(-facing, -1.0).normalized()}
+
+	## The bed's pillows as rectangles in (x along the room, depth z).
+	func bed_pillows() -> Array:
+		var bx0 := BAY * 8.0 + 12.0
+		return [Rect2(bx0 + 2, 4.0, 12.0, 6.5), Rect2(bx0 + 2, 11.0, 12.0, 7.0)]
+
+	## A flat monitor at (mx, depth zc) standing on a top `top` px high, turned to face `facing`'s sitter.
+	func monitor(mx: float, zc: float, facing: float, top: float, lit: bool, i: int) -> void:
+		var n: Vector2 = desk_props(0.0, facing)["screen_normal"]
+		var half := Vector2(3.2, -3.2 * facing) # along the panel, in (x, z)
+		var a := Vector2(mx, zc) - half
+		var b := Vector2(mx, zc) + half
+		var back := -n * 1.0
+		var dark := Color("1f2329")
+		box(mx - 0.6, mx + 0.6, top, top + 4, zc - 0.6, zc + 0.6, Color("3a4048"))
+		box(mx - 2.5, mx + 2.5, top, top + 0.7, zc - 1.6, zc + 1.6, Color("3a4048"))
+		var y0 := top + 4.0
+		var y1 := top + 14.0
+		_poly(PackedVector2Array([P(a.x + back.x, y0, a.y + back.y), P(b.x + back.x, y0, b.y + back.y), P(b.x + back.x, y1, b.y + back.y), P(a.x + back.x, y1, a.y + back.y)]), dark.darkened(0.2))
+		_poly(PackedVector2Array([P(a.x, y0, a.y), P(b.x, y0, b.y), P(b.x, y1, b.y), P(a.x, y1, a.y)]), dark)
+		var t := 0.12
+		var ia := a.lerp(b, t)
+		var ib := a.lerp(b, 1.0 - t)
+		var scr := Color.from_hsv(0.55, 0.45, 0.62) if lit else Color("1b2026")
+		_poly(PackedVector2Array([P(ia.x, y0 + 1.0, ia.y), P(ib.x, y0 + 1.0, ib.y), P(ib.x, y1 - 1.0, ib.y), P(ia.x, y1 - 1.0, ia.y)]), scr)
+		if lit:
+			for l in 3:
+				var yy := y1 - 3.0 - l * 2.2
+				var e := ia.lerp(ib, 0.35 + 0.15 * ((i + l) % 3))
+				draw_line(P(ia.x, yy, ia.y).lerp(P(ib.x, yy, ib.y), 0.1), P(e.x, yy, e.y), Color(1, 1, 1, 0.5), 0.6)
+			if night:
+				Paint.glow(self, P(mx - facing * 4.0, top + 9.0, zc), Vector2(6, 5), Color(0.6, 0.8, 1.0, 0.18), 6)
+
+	## A keyboard on a top, centred under the typing hands.
+	func keyboard(kx: float, z: float, top: float) -> void:
+		box(kx - 3.6, kx + 3.6, top, top + 0.8, z - 1.2, z + 1.4, Color("2a2e33"), Color("3b4047"))
+
 	# --- the two-floor sample --------------------------------------------------------------------
 
 	func _comp() -> void:
@@ -169,7 +220,7 @@ class DepthPanel extends Node2D:
 
 	static func _width(type_id: String) -> int:
 		match type_id:
-			"office":
+			"office", "office_pairs":
 				return 8 * int(BAY)
 			"apartment":
 				return 12 * int(BAY)
@@ -200,6 +251,8 @@ class DepthPanel extends Node2D:
 				_apartment(w, items)
 			"manager_office":
 				_manager(w, items)
+			"office_pairs":
+				_office_pairs(w, items)
 		for p: Dictionary in _people(type_id, w, false):
 			var pz: float = p["z"]
 			items.append([pz, 1, _person.bind(p, false)])
@@ -349,39 +402,62 @@ class DepthPanel extends Node2D:
 		for i in desks.size():
 			var d: Array = desks[i]
 			var rz := FRONT_Z if float(d[1]) <= 0.0 else BACK_Z
-			_desk_items(float(d[0]), rz, i, items)
+			var sp := RoomArt.spot_place("office", Vector2(w, H), seed_value, i)
+			_desk_items((sp[0] as Vector2).x, float(sp[1]), rz, i, items)
 		plant(span.y - 4.0 if left_meeting else span.x - 2.0, 2.0, 24, seed_value + 5)
 
-	func _desk_items(dx: float, rz: float, i: int, items: Array) -> void:
+	## One desk and its chair, placed from the sitter's anchor: chair at `chair_x`, facing `f` (the desk is in
+	## front of them, the chair back behind them, the monitor and keyboard on their facing side).
+	func _desk_items(chair_x: float, f: float, rz: float, i: int, items: Array) -> void:
 		var top := FurnitureAnchors.OFFICE_DESK_TOP
+		var dx := chair_x + f * 9.0 # the desk's centre, as in RoomArt (chair at the desk's end, facing it)
 		var oak := Color("d2b48a")
 		var dark := Color("3d434b")
-		# Behind the worker: the desk's top, pedestal, right-hand frame, monitor and chair.
+		var props := desk_props(chair_x, f)
+		var lit := not (night and i % 3 != 0)
+		# Behind the worker: the desk's top, pedestal (far end), frame (near end), monitor, keyboard and chair.
 		items.append([rz + 0.5, 0, func() -> void:
 			shadow(dx - 15, dx + 15, rz - 2, rz + 6, 0.14)
-			box(dx - 14, dx - 5, 0, top - 2.5, rz, rz + 6, dark)
-			box(dx + 12.5, dx + 14, 0, top - 2.5, rz, rz + 6, dark)
+			var ped := dx + f * 9.5
+			box(ped - 4.5, ped + 4.5, 0, top - 2.5, rz, rz + 6, dark)
+			var leg := dx - f * 13.25
+			box(leg - 0.75, leg + 0.75, 0, top - 2.5, rz, rz + 6, dark)
 			box(dx - 15, dx + 15, top - 2.5, top, rz - 2, rz + 6, oak, oak.lightened(0.2))
-			# Monitor on an arm, keyboard.
-			box(dx - 1, dx, top, top + 3, rz + 3, rz + 4, dark)
-			box(dx - 10, dx + 4, top + 3, top + 13, rz + 3.5, rz + 4.2, Color("1f2329"))
-			var scr := Rect2(P(dx - 9, top + 12, rz + 3.5), P(dx + 3, top + 4, rz + 3.5) - P(dx - 9, top + 12, rz + 3.5))
-			draw_rect(scr, Color("1b2026") if night and i % 3 != 0 else Color.from_hsv(0.55, 0.45, 0.62))
-			if not (night and i % 3 != 0):
-				for l in 3:
-					draw_line(scr.position + Vector2(1.5, 2 + l * 2.5), scr.position + Vector2(1.5 + scr.size.x * (0.4 + 0.15 * ((i + l) % 3)), 2 + l * 2.5), Color(1, 1, 1, 0.5), 0.6)
-			box(dx - 6, dx + 3, top, top + 0.8, rz, rz + 2.5, Color("2a2e33"))
-			# Task chair at the desk's right; its back stands behind the sitter.
-			var cx := dx + 9.0
-			box(cx - 5, cx + 5, FurnitureAnchors.OFFICE_CHAIR_TOP - 2.5, FurnitureAnchors.OFFICE_CHAIR_TOP, rz - 1, rz + 3, Color("2e3640"))
-			box(cx + 4.5, cx + 6.5, FurnitureAnchors.OFFICE_CHAIR_TOP, 25, rz, rz + 2.5, Color("2e3640"))
-			box(cx - 0.6, cx + 0.6, 2, FurnitureAnchors.OFFICE_CHAIR_TOP - 2.5, rz + 0.5, rz + 1.5, Color("6b737c"))
+			monitor(float(props["monitor_x"]), rz + 3.0, f, top, lit, i)
+			keyboard(float(props["keyboard_x"]), rz - 0.2, top)
+			box(float(props["keyboard_x"]) + f * 6.0 - 1.0, float(props["keyboard_x"]) + f * 6.0 + 1.0, top, top + 0.6, rz - 0.6, rz + 0.8, Color("2a2e33"))
+			var cx := chair_x
+			var seat := FurnitureAnchors.OFFICE_CHAIR_TOP
+			box(cx - 5, cx + 5, seat - 2.5, seat, rz - 1, rz + 3, Color("2e3640"))
+			var bx := cx - f * 5.5
+			box(bx - 1, bx + 1, seat, 25, rz, rz + 2.5, Color("2e3640"))
+			box(cx - 0.6, cx + 0.6, 2, seat - 2.5, rz + 0.5, rz + 1.5, Color("6b737c"))
 			box(cx - 5, cx + 5, 0, 1.2, rz - 1, rz + 3, Color("50565e"))])
 		# In front of the worker: the top's front edge and the modesty panel (they cover the legs under the desk).
 		items.append([rz - 2.0, 0, func() -> void:
 			front(dx - 15, dx + 15, top - 2.5, top, rz - 2, oak.darkened(0.12))
-			front(dx - 14, dx + 12.5, 7, top - 2.5, rz - 1.6, Color("e4ddd1"))
-			draw_line(P(dx - 14, 7, rz - 1.6), P(dx + 12.5, 7, rz - 1.6), Color(0, 0, 0, 0.18), 0.6)])
+			var p0 := dx - 14.0 if f < 0.0 else dx - 12.5
+			var p1 := dx + 12.5 if f < 0.0 else dx + 14.0
+			front(p0, p1, 7, top - 2.5, rz - 1.6, Color("e4ddd1"))
+			draw_line(P(p0, 7, rz - 1.6), P(p1, 7, rz - 1.6), Color(0, 0, 0, 0.18), 0.6)])
+
+	## Mirrored places (compact office benches seat pairs facing each other, RoomLayout.spot): the same desk
+	## drawing follows each sitter's facing.
+	func _office_pairs(w: float, items: Array) -> void:
+		_shell(w, Color("eceae5"), Color("dcd8cf"), Color("8e8a83"), 3.0)
+		window(20, w - 20, 30, 62, 99)
+		var k := 0
+		for c: Array in mirrored_places(w):
+			_desk_items(float(c[0]), float(c[1]), float(c[2]), k, items)
+			k += 1
+
+	static func mirrored_places(w: float) -> Array:
+		var out: Array = []
+		for pair in 2:
+			var base := 30.0 + pair * w * 0.5
+			out.append([base, 1.0, FRONT_Z if pair == 0 else BACK_Z])
+			out.append([base + 66.0, -1.0, FRONT_Z if pair == 0 else BACK_Z])
+		return out
 
 	func _side_chair(x: float, z: float, facing: float, col: Color) -> void:
 		var seat := FurnitureAnchors.SIDE_CHAIR_TOP
@@ -414,6 +490,8 @@ class DepthPanel extends Node2D:
 			while jx < c0 + cw - 8:
 				wall_rect(jx, jx + 3, sy + 1.2, sy + 4.5, Color(0.9, 0.86, 0.8, 0.9) if int(jx) % 2 == 0 else Color("7a5230"))
 				jx += 5.0
+		var seats := RoomArt.cafe_seats(Vector2(w, H))
+		var tables := maxi(1, int((w * 0.5) / 44.0))
 		# The bar: back counter with the espresso machine, then the serving counter (its front covers the
 		# barista side), pastry case on top.
 		items.append([ZB - 2.0, 0, func() -> void:
@@ -429,14 +507,15 @@ class DepthPanel extends Node2D:
 				draw_line(P(fx, 1, 13), P(fx, 23, 13), Color(0, 0, 0, 0.13), 0.6)
 			box(c0 - 1.5, c0 + cw + 1.5, 24, 26.5, 12.5, 19.5, Color("e6e2db"), Color("f4f2ee"))
 			draw_line(P(c0, 3, 13), P(c0 + cw, 3, 13), Color(1.0, 0.85, 0.55, 0.55 if night else 0.25), 1.0)
+			for st_i in range(2 * tables, seats.size()):
+				var mx: float = seats[st_i][0]
+				box(mx - 1.5, mx + 1.5, 26.5, 29.5, 14.0, 15.6, Color("f7f4ee"))
 			var case_x := c0 + cw - 30
 			box(case_x, case_x + 26, 26.5, 38, 14, 18, Color(0.85, 0.93, 1.0, 0.28), Color(0.9, 0.96, 1.0, 0.35), Color(0.8, 0.9, 1.0, 0.25))
 			var prng := Paint.rng_for(seed_value + 1)
 			for k in 5:
 				draw_circle(P(case_x + 4 + k * 4.5, 29.5, 15), 1.6, RoomArt.ACCENTS[prng.randi() % RoomArt.ACCENTS.size()].lightened(0.25))])
 		# Stools in front of the counter, tables and chairs in the front row (game x positions).
-		var seats := RoomArt.cafe_seats(Vector2(w, H))
-		var tables := maxi(1, int((w * 0.5) / 44.0))
 		for i in range(2 * tables, seats.size()):
 			var sx: float = seats[i][0]
 			items.append([10.0 + 0.5, 0, func() -> void:
@@ -453,11 +532,16 @@ class DepthPanel extends Node2D:
 				box(tx - 4, tx + 4, 0, 0.8, 3.5, 7.5, Color("2b2b2b"))
 				_side_chair(tx - 14, FRONT_Z, 1.0, Color("b5753f"))
 				_side_chair(tx + 14, FRONT_Z, -1.0, Color("b5753f"))])
+			var tt := FurnitureAnchors.CAFE_TABLE_TOP
+			items.append([FRONT_Z + 0.2, 0, func() -> void:
+				# The table top (behind the sitters' hands, which rest on it), with a cup in front of each place.
+				box(tx - 9, tx + 9, tt - 2.5, tt, 2.4, 8.5, Color("d6cdbf"), Color("ece6dc"))
+				box(tx - 7.5, tx - 4.5, tt, tt + 2.5, 5.5, 7, Color("f7f4ee"))
+				box(tx + 4.5, tx + 7.5, tt, tt + 2.5, 5.5, 7, Color("f7f4ee"))
+				box(tx - 2, tx + 2, tt, tt + 0.6, 4.5, 7.5, Color("f0ebe2"))])
 			items.append([FRONT_Z - 2.6, 0, func() -> void:
-				# The table top in front of the sitters, with cups.
-				box(tx - 9, tx + 9, FurnitureAnchors.CAFE_TABLE_TOP - 2.5, FurnitureAnchors.CAFE_TABLE_TOP, 2.4, 8.5, Color("d6cdbf"), Color("ece6dc"))
-				box(tx - 4, tx - 1, FurnitureAnchors.CAFE_TABLE_TOP, FurnitureAnchors.CAFE_TABLE_TOP + 2.5, 5, 6.5, Color("f7f4ee"))
-				box(tx + 2, tx + 5, FurnitureAnchors.CAFE_TABLE_TOP, FurnitureAnchors.CAFE_TABLE_TOP + 0.6, 4.5, 7, Color("f0ebe2"))])
+				# Its front edge, in front of the sitters' knees.
+				front(tx - 9, tx + 9, tt - 2.5, tt, 2.4, Color("c4baab"))])
 		plant(w * 0.47, 20.0, 24, seed_value + 4, Color("c9734f"))
 
 	func _apartment(w: float, items: Array) -> void:
@@ -596,20 +680,20 @@ class DepthPanel extends Node2D:
 		# Executive desk: founder behind it (his legs hidden by its front panel, which carries his name plate).
 		var seat: Array = RoomArt.manager_seat(Vector2(w, H))
 		var cx: float = seat[0]
+		var cf: float = seat[1]
 		var top := FurnitureAnchors.MANAGER_DESK_TOP
 		items.append([9.5, 0, func() -> void:
 			shadow(dx - 26, dx + 26, 4, 14, 0.2)
 			box(dx - 26, dx + 26, top - 3, top, 4, 14, Color("7a5a40"), Color("8c6a4c"))
-			box(dx - 1, dx + 1, top, top + 3, 10.5, 11.5, Color("22272e"))
-			box(dx - 12, dx + 10, top + 3, top + 16, 11, 11.8, Color("1f2329"))
-			var scr := Rect2(P(dx - 11, top + 15, 11), P(dx + 9, top + 4, 11) - P(dx - 11, top + 15, 11))
-			draw_rect(scr, Color.from_hsv(0.58, 0.4, 0.6) if not night else Color.from_hsv(0.58, 0.45, 0.5))
-			box(dx - 8, dx + 4, top, top + 0.8, 6, 9, Color("2a2e33"))
+			var props := desk_props(cx, cf)
+			monitor(float(props["monitor_x"]), 11.0, cf, top, true, 1)
+			keyboard(float(props["keyboard_x"]), 8.8, top)
 			box(dx - 22, dx - 21, top, top + 10, 9, 10, Color("2b2b2b"))
 			box(dx - 24, dx - 18, top + 10, top + 13, 8, 11, Color("d9b64a"))
 			# His chair (high back behind him, to his right).
 			box(cx - 6, cx + 6, FurnitureAnchors.MANAGER_CHAIR_TOP - 3, FurnitureAnchors.MANAGER_CHAIR_TOP, 7, 11, Color("2a2420"))
-			box(cx + 5.5, cx + 8, FurnitureAnchors.MANAGER_CHAIR_TOP, 32, 7.5, 10.5, Color("2a2420"))
+			var cb := cx - cf * 6.75
+			box(cb - 1.25, cb + 1.25, FurnitureAnchors.MANAGER_CHAIR_TOP, 32, 7.5, 10.5, Color("2a2420"))
 			box(cx - 0.6, cx + 0.6, 2, FurnitureAnchors.MANAGER_CHAIR_TOP - 3, 8.5, 9.5, Color("6b737c"))
 			box(cx - 6, cx + 6, 0, 1.2, 7, 11, Color("50565e"))])
 		items.append([4.0, 0, func() -> void:
@@ -660,6 +744,47 @@ class DepthPanel extends Node2D:
 
 	# --- people ---------------------------------------------------------------------------------
 
+	## MINIMUM POSE ADDITION FOR REVIEW (preview only, not in the game): a Classic figure seen from behind,
+	## seated on a stool and facing the counter in front of them, forearms on its top `rest` px high.
+	func _back_sitter(foot: Vector2, look: PeopleArt.Look, seat_h: float, rest: float, shade: float) -> void:
+		var h := look.height
+		var top := look.top.darkened(1.0 - shade)
+		var bottom := look.bottom.darkened(1.0 - shade)
+		var skin := look.skin.darkened(1.0 - shade)
+		var hair := look.hair.darkened(1.0 - shade)
+		var hip := foot.y - seat_h
+		var shoulder := hip - h * 0.33
+		var head_c := Vector2(foot.x, hip - h * 0.425)
+		var r := h * 0.092
+		for sx: float in [-2.3, 2.3]:
+			draw_line(Vector2(foot.x + sx, hip + 1.0), Vector2(foot.x + sx * 1.1, foot.y - 6.0), bottom.darkened(0.12), 3.2)
+			draw_rect(Rect2(foot.x + sx * 1.1 - 1.6, foot.y - 7.0, 3.2, 2.0), look.shoes.darkened(1.0 - shade))
+		draw_rect(Rect2(foot.x - 4.8, hip - 2.0, 9.6, 3.5), bottom)
+		for side: float in [-1.0, 1.0]:
+			var sh := Vector2(foot.x + side * 4.3, shoulder + 1.5)
+			var el := Vector2(foot.x + side * 5.6, foot.y - rest - 0.5)
+			draw_line(sh, el, top.darkened(0.15), 2.9)
+			draw_circle(el, 1.4, top.darkened(0.15))
+		Paint.colored_polygon(self, PackedVector2Array([Vector2(foot.x - 4.8, shoulder + 1.0), Vector2(foot.x - 3.8, shoulder - 0.5),
+				Vector2(foot.x + 3.8, shoulder - 0.5), Vector2(foot.x + 4.8, shoulder + 1.0), Vector2(foot.x + 4.2, hip - 0.5),
+				Vector2(foot.x - 4.2, hip - 0.5)]), top)
+		draw_rect(Rect2(foot.x - 3.8, shoulder - 0.5, 7.6, 1.2), Color(1, 1, 1, 0.10 * shade))
+		draw_line(Vector2(foot.x, shoulder + 2.0), Vector2(foot.x, hip - 1.0), top.darkened(0.12), 0.6)
+		draw_rect(Rect2(foot.x - 1.3, shoulder - 2.6, 2.6, 3.0), skin.darkened(0.08))
+		draw_circle(head_c, r, skin)
+		draw_circle(head_c + Vector2(-r, 0.4), 1.0, skin.darkened(0.06))
+		draw_circle(head_c + Vector2(r, 0.4), 1.0, skin.darkened(0.06))
+		# From behind, the back of the head is hair for every style, down to the nape (a very short cut is a
+		# close crop: the same shape, a little lighter so the scalp shows through).
+		var pts := PackedVector2Array()
+		for k in 15:
+			var a := PI * (0.80 + 1.40 * k / 14.0)
+			pts.append(head_c + Vector2(cos(a), sin(a)) * (r + (0.5 if look.hair_style != 2 else 0.1)))
+		pts.append(head_c + Vector2(r * 0.55, r * 0.85))
+		pts.append(head_c + Vector2(-r * 0.55, r * 0.85))
+		Paint.colored_polygon(self, pts, hair if look.hair_style != 2 else hair.lerp(skin, 0.3))
+		draw_line(head_c + Vector2(-r * 0.45, r * 0.8), head_c + Vector2(r * 0.45, r * 0.8), hair.darkened(0.2), 0.6)
+
 	## Representative occupants, at their game x positions and places; z is the proposed depth row.
 	func _people(type_id: String, w: float, flat: bool) -> Array:
 		var s := Vector2(w, H)
@@ -672,8 +797,8 @@ class DepthPanel extends Node2D:
 				for i: int in busy:
 					var sp := RoomArt.spot_place("office", s, _seed("office"), i)
 					var back := float(desks[i][1]) > 0.0
-					out.append({"x": (sp[0] as Vector2).x, "y_flat": (sp[0] as Vector2).y, "z": BACK_Z if back else FRONT_Z, "facing": -1.0,
-							"pose": "sit", "seat": RoomArt.OFFICE_SEAT_H, "typing": 0.7 * i, "id": 40 + i, "kind": Person.Kind.WORKER,
+					out.append({"x": (sp[0] as Vector2).x, "y_flat": (sp[0] as Vector2).y, "z": BACK_Z if back else FRONT_Z, "facing": float(sp[1]),
+							"pose": "sit", "seat": float(sp[2]), "typing": 0.7 * i, "rest": FurnitureAnchors.OFFICE_DESK_TOP, "id": 40 + i, "kind": Person.Kind.WORKER,
 							"shade": float(sp[3]) if flat else (0.94 if back else 1.0)})
 				if not night:
 					out.append({"x": span.x + 20.0, "z": WALK_Z, "facing": 1.0, "pose": "walk", "id": 61, "kind": Person.Kind.WORKER, "phase": 1.2})
@@ -684,8 +809,15 @@ class DepthPanel extends Node2D:
 				for i: int in sat:
 					var c: Array = seats[i]
 					var stool := i >= 2 * tables
-					out.append({"x": float(c[0]), "z": 10.0 if stool else FRONT_Z, "facing": float(c[1]), "pose": "sit", "seat": float(c[2]),
-							"id": 70 + i, "kind": Person.Kind.VISITOR})
+					var person := {"x": float(c[0]), "z": 10.0 if stool else FRONT_Z, "facing": float(c[1]), "pose": "sit", "seat": float(c[2]),
+							"id": 70 + i, "kind": Person.Kind.VISITOR}
+					if stool and not flat:
+						person["pose"] = "sit_back" # faces the counter (into the room)
+						person["rest"] = 26.5
+					elif not stool:
+						person["typing"] = 0.0 # hands resting on the table
+						person["rest"] = FurnitureAnchors.CAFE_TABLE_TOP
+					out.append(person)
 				if not night:
 					for k in 2:
 						var sp := RoomArt.spot_place("cafe", s, _seed("cafe"), seats.size() + k)
@@ -699,16 +831,22 @@ class DepthPanel extends Node2D:
 					out.append({"x": 204.0 - 12.0, "z": 11.0, "facing": -1.0, "pose": "stand", "id": 102, "kind": Person.Kind.RESIDENT})
 				else:
 					var bed_top := FurnitureAnchors.BED_TOP
-					out.append({"x": 315.0 - 35.0, "z": 15.0, "pose": "lie", "surface": bed_top, "above": FurnitureAnchors.LIE_HEAD_ABOVE + (0.0 if not flat else 2.0),
+					out.append({"x": 315.0 - 35.0, "z": 14.5, "duvet": Vector2(11.0, 18.6), "pose": "lie", "surface": bed_top, "above": FurnitureAnchors.LIE_HEAD_ABOVE + (0.0 if not flat else 2.0),
 							"length": 50.0, "cover": Color("8fa58a"), "id": 101, "kind": Person.Kind.RESIDENT, "shade": 0.92 if not flat else 0.85})
-					out.append({"x": 315.0 - 38.0, "z": 6.0, "pose": "lie", "surface": bed_top, "above": FurnitureAnchors.LIE_HEAD_ABOVE,
+					out.append({"x": 315.0 - 38.0, "z": 7.25, "duvet": Vector2(2.6, 11.0), "pose": "lie", "surface": bed_top, "above": FurnitureAnchors.LIE_HEAD_ABOVE,
 							"length": 52.0, "cover": Color("8fa58a"), "id": 100, "kind": Person.Kind.RESIDENT})
 					out.append({"x": 82.0 - 60.0, "z": 12.0, "pose": "lie", "surface": FurnitureAnchors.SOFA_SEAT_TOP, "above": FurnitureAnchors.LIE_HEAD_ABOVE,
 							"length": 52.0, "cover": Color("c8b98f"), "id": 102, "kind": Person.Kind.RESIDENT})
 			"manager_office":
 				var seat: Array = RoomArt.manager_seat(s)
 				out.append({"x": float(seat[0]), "z": 9.0, "facing": float(seat[1]), "pose": "sit", "seat": RoomArt.OFFICE_SEAT_H, "typing": 0.4,
-						"id": 1, "kind": Person.Kind.FOUNDER})
+						"rest": FurnitureAnchors.MANAGER_DESK_TOP, "id": 1, "kind": Person.Kind.FOUNDER})
+			"office_pairs":
+				var k := 0
+				for c: Array in mirrored_places(w):
+					out.append({"x": float(c[0]), "z": float(c[2]), "facing": float(c[1]), "pose": "sit", "seat": RoomArt.OFFICE_SEAT_H,
+							"typing": 0.9 * k, "rest": FurnitureAnchors.OFFICE_DESK_TOP, "id": 120 + k, "kind": Person.Kind.WORKER})
+					k += 1
 		if flat:
 			for p: Dictionary in out:
 				p["z"] = 0.0
@@ -725,9 +863,25 @@ class DepthPanel extends Node2D:
 			var above: float = float(p["surface"]) + float(p["above"])
 			var head := Vector2(foot.x, foot.y - above)
 			PeopleArt.draw_lying(self, head, float(p["length"]), look, shade, true, p["cover"])
+			if p.has("duvet") and not flat:
+				# The shared duvet over this sleeper's half of the bed, up to the shoulders.
+				var lane: Vector2 = p["duvet"]
+				var r := look.height * 0.092
+				var cov: Color = (p["cover"] as Color).darkened(1.0 - shade)
+				var x0 := x + r * 1.6
+				var x1 := BAY * 8.0 + 12.0 + 66.5
+				var bt := FurnitureAnchors.BED_TOP
+				box(x0, x1, bt - 1.5, bt + 3.0, lane.x, lane.y, cov, cov.lightened(0.12))
+				box(x0 + 6, x1 - 6, bt + 3.0, bt + 4.2, lane.x + 1.0, lane.y - 1.0, cov.lightened(0.05), cov.lightened(0.16))
+			return
+		if pose == "sit_back":
+			_back_sitter(foot, look, float(p["seat"]), float(p["rest"]), shade)
 			return
 		if pose == "sit":
-			PeopleArt.draw_person(self, foot, float(p["facing"]), look, 0.0, false, true, shade, 1.0, float(p["seat"]), float(p.get("typing", -1.0)))
+			var lift := 0.0
+			if p.has("rest") and p.has("typing") and not flat:
+				lift = typing_hand_lift(look, float(p["seat"]), float(p["rest"]))
+			PeopleArt.draw_person(self, foot, float(p["facing"]), look, 0.0, false, true, shade, 1.0, float(p["seat"]), float(p.get("typing", -1.0)), lift)
 			return
 		var walking := pose == "walk"
 		var sp_set := founder_sprites if p["kind"] == Person.Kind.FOUNDER else sprites
@@ -778,6 +932,10 @@ func _run() -> void:
 	await _sheet("S3-projection-AB.%s.png" % tag, head, [
 		["room:office", false, 3.0, "A  Depth with tops only (no side faces)", false, 0.0],
 		["room:office", false, 3.0, "B  Depth with tops and side faces (proposed)", false, 0.3]], 1)
+	# 3b. Mirrored places (compact office benches seat pairs facing each other): desk things follow each facing.
+	await _sheet("S3-mirrored-desks-300.%s.png" % tag, head, [
+		["room:office_pairs", false, 3.0, "Mirrored places (compact office benches: pairs face each other), day (300 %)"],
+		["room:office_pairs", true, 3.0, "Mirrored places, night (300 %)"]], 1)
 	# 4. Screen-size frames: 1280 x 720 at 200 % and 2560 x 1600 at 300 %, day and night.
 	for night: bool in [false, true]:
 		await _frame("S3-1280x720-%s.%s.png" % ["night" if night else "day", tag], Vector2i(1280, 720), 2.0, night)

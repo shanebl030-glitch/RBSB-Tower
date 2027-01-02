@@ -7,6 +7,15 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Interior depth stage 3: look preview, interaction corrections (2 January 2027)
+- In the preview, workers and the manager now face their own monitors, with hands on their keyboards. Café
+  customers face their tables, or sit facing the counter in a back view (a minimum pose addition, preview only,
+  for review). Sleepers rest on their pillows under a shared duvet.
+- Everything is placed from each seat's anchor and facing, mirrored places included.
+- `PeopleArt.draw_person` has a new optional `hand_lift`. The default draws exactly today's figure, so the game
+  is unchanged.
+- Tests: `tests/unit/test_stage3_preview.gd`, now 9 tests.
+
 ### Interior depth stage 3: look preview only (2 January 2027)
 - New `tools/stage3_preview.gd` draws the proposed 2.5D room look for review: orthographic, two depth rows,
   a floor band and furniture side faces. It covers the Office Suite, Apartment, Café and Manager's Office,
