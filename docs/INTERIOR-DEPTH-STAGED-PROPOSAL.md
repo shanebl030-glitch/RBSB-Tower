@@ -139,6 +139,55 @@ part of the "flat furniture" finding and belongs to the room-depth look, for Sha
   - spot positions unchanged in the simulation (drawing only);
   - frame time within the current budget on the benchmark tower.
 
+### Stage 3 look preview (2 January 2027; for review, not in the game)
+Scope, from PR #3 comments 8299204750 and 8299320176: private two-floor day/night previews only, then **stop**
+for Shano's and James's review before any production rollout. Stages 4 and 5 are not started.
+
+- **Tool:** `tools/stage3_preview.gd` (not exported; the game is unchanged). It draws the proposed look for the
+  Office Suite, Apartment, Café and Manager's Office. It takes the contemporary direction of James's concept brief
+  (`concepts/interiors-2.5d-2027-01-02`) as **reference only**: all art is drawn in code, and none of the brief's
+  images or people are copied.
+- **Projection:** fixed parallel (oblique) projection. Depth z runs from the room's cut face (0) to its back
+  wall (24). Each unit of depth moves a point 0.55 px up and 0.3 px right, so:
+  - the floor shows as a shallow band about 13 px deep;
+  - furniture shows its top and right-hand side faces;
+  - the left wall's inner face shows.
+  Slabs stay horizontal and walls stay vertical. Nothing is scaled by depth. Variant A (tops only, no side
+  faces) is rendered next to it for comparison.
+- **Rows:**
+  - front row at z 5, back row at z 14, walk lane at z 1;
+  - everything is drawn back to front, with people inserted at their row;
+  - front furniture covers what stands behind it: desk modesty panels, the café counter, the executive desk,
+    the bed;
+  - window glass is always behind the people.
+- **Places:** every person stands at the x position the game gives their place (office desks, café seats and
+  stools, sofa, bed, manager seat). Only the depth row is new. Office back-row desks (spots 3–5, the game's
+  staggered back row) go in the back row. Checked by `tests/unit/test_stage3_preview.gd`.
+- **Room identities:**
+  - Office: oak slat panels, a window band, a credenza, a glass meeting corner.
+  - Café: fluted timber, a menu board, a back bar with an espresso machine, pendants.
+  - Apartment: living, kitchen and bedroom, with cut-away partitions.
+  - Manager's Office: walnut panelling, a bookcase, a meeting table, the executive desk with the approved
+    plaque and name plate.
+- **People:** Classic figures. Run with `--sprites` and the local private set, standing and walking figures use
+  MakeHuman. Seated and lying figures stay Classic, as in the game today (stage 4 is not authorised). Renders
+  made with `--sprites` are private.
+- **Outputs (private):**
+  - two-floor overview at 100% and 200%, day and night;
+  - each room at 300% as today, proposed day and proposed night;
+  - the A/B projection sheet;
+  - 1280×720 (200%) and 2560×1600 (300%) frames, day and night;
+  - a 10.5 s clip with a day-to-night fade and a 300% pan.
+- **Not done in the preview (rollout work, if approved):**
+  - wiring into `RoomArt` and the game's draw bands;
+  - re-laid rooms (shafts through them);
+  - narrow rooms;
+  - seated/lying sprite poses;
+  - frame-time measurement;
+  - James's stage 3 QA checks on the real drawing (full furniture bounds and desk underside clearance, lying
+    and desk-contact negative cases, front/back order, occlusion, narrow and re-laid room paths, and no
+    regressions to glass, lighting, the founder, gameplay or saves).
+
 ## Stage 4: MakeHuman seated and lying poses (generic set)
 - Baked against the stage 2 anchors, replacing the Classic fallback for generic people.
 - **Founder:** his own seated variant is a separate private preview and approval, on his frozen spec.

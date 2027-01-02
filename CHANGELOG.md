@@ -7,6 +7,17 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Interior depth stage 3: look preview only (2 January 2027)
+- New `tools/stage3_preview.gd` draws the proposed 2.5D room look for review: orthographic, two depth rows,
+  a floor band and furniture side faces. It covers the Office Suite, Apartment, Café and Manager's Office,
+  by day and by night, at 100/200/300%.
+- The game is unchanged. Production rollout waits for Shano's look approval. Details:
+  `docs/INTERIOR-DEPTH-STAGED-PROPOSAL.md`.
+- Test: `tests/unit/test_stage3_preview.gd`. It checks that the projection is parallel and that places keep
+  their game x positions and rows.
+
+Created By Shane BlackbuRn
+
 ### Hotfix: saving after demolishing cafés (1 January 2027)
 - **Fixed (critical, from Shano's playtest, reported by James):** after demolishing a café that had
   served visitors or lunch guests that day, every save until midnight was refused ("The daily accounts
