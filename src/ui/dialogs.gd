@@ -547,10 +547,26 @@ class SaveLoadDialog extends ModalDialog:
 class SettingsDialog extends ModalDialog:
 	signal changed
 
+	var _body: ScrollContainer
+	var _inner: VBoxContainer
+	var _outer: VBoxContainer
+	var _fitting := false
+
 	func _init(settings: SettingsStore, people_sprites_installed: bool = false, people_note: String = SpritePeople.PLACEHOLDER_NOTE) -> void:
 		super()
 		name = "SettingsDialog"
 		add_title("Settings")
+		# The rows scroll when the window is short (a 720 px-high view holds them all only barely), so Close
+		# always stays on screen: the rows are added to a scrolling body, Close below it (as AboutDialog).
+		_body = ScrollContainer.new()
+		_body.name = "SettingsBody"
+		_body.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		content.add_child(_body)
+		_inner = VBoxContainer.new()
+		_inner.add_theme_constant_override("separation", 10)
+		_body.add_child(_inner)
+		_outer = content
+		content = _inner
 		_toggle("Fullscreen (F11)", settings.fullscreen, func(v: bool) -> void:
 			settings.fullscreen = v
 			changed.emit())
@@ -606,7 +622,28 @@ class SettingsDialog extends ModalDialog:
 				+ "stay Classic). Not final artwork.", "DimLabel", 360)
 		il.name = "InteriorStyleNote"
 		add_text("Settings are saved automatically.", "DimLabel", 360)
+		content = _outer
 		add_button("Close", close, "PrimaryButton")
+		resized.connect(_fit_body)
+		_inner.minimum_size_changed.connect(_fit_body)
+		_fit_body.call_deferred()
+
+	## All the rows when they fit, else what the window leaves after the title, Close, padding and a margin.
+	func _fit_body() -> void:
+		if not is_inside_tree() or _fitting:
+			return
+		_fitting = true
+		for l: Node in _inner.find_children("*", "Label", true, false):
+			var lab := l as Label
+			lab.custom_minimum_size.y = 0.0
+			lab.custom_minimum_size.y = ceilf(lab.get_minimum_size().y)
+		var want := _inner.get_combined_minimum_size()
+		var others := content.get_combined_minimum_size().y - _body.get_combined_minimum_size().y
+		var pad := panel.get_theme_stylebox("panel").get_minimum_size().y
+		var avail := size.y - others - pad - 32.0
+		var bar := _body.get_v_scroll_bar().get_combined_minimum_size().x
+		_body.custom_minimum_size = Vector2(want.x + bar + 4.0, clampf(ceilf(want.y) + 2.0, 80.0, maxf(80.0, avail)))
+		_fitting = false
 
 	func _toggle(text: String, value: bool, on_change: Callable) -> void:
 		var c := CheckButton.new()

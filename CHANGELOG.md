@@ -29,6 +29,8 @@ released, and these entries describe work in progress.
 - At night, every depth room's back-wall windows show the night: offices, cafés and the Manager's Office as well
   as flats.
 - Saves are unchanged in every style; the setting is stored only in settings.cfg.
+- The Settings rows now scroll when the window is short, so Close always stays on screen. CI's 2560×1600
+  layout check caught Close off screen once the Interiors rows were added.
 - Tests: `tests/unit/test_interior_depth.gd` (15 tests) and `tests/integration/test_interior_depth_game.gd`
   (6 tests). `tests/integration/test_depth_order.gd` is updated for the new bands.
 
