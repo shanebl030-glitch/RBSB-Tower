@@ -7,6 +7,20 @@ All notable changes to RBSB-Tower. Created By Shane BlackbuRn.
 Approved development plan; delivered in slices on `feature/0.2.0-living-tower`. Nothing here is
 released, and these entries describe work in progress.
 
+### Hotfix: saving after demolishing cafés (1 January 2027)
+- **Fixed (critical, from Shano's playtest, reported by James):** after demolishing a café that had
+  served visitors or lunch guests that day, every save until midnight was refused ("The daily accounts
+  list visitors for a room that takes none."). The previous save was always left intact.
+- **Fixed:** that café's takings for the day were silently left out of the day's income at midnight.
+  They are now set aside when it goes and paid at close, and undo gives them back to the restored café.
+- **Save format 19** is written only from such a demolition until that day closes. Other saves keep their
+  format. Loading checks the new record strictly, and the first format 19 save keeps a `pre-19` copy of the
+  slot. Details: `docs/SAVES.md`.
+- Regression tests: `tests/integration/test_cafe_demolish_save.gd`, 7 tests. It reproduced the refusal on the
+  current source and on beta 10's source before the fix.
+
+Created By Shane BlackbuRn
+
 ### Interior depth stage 1: written layer-order contract and audit (1 January 2027)
 - `DepthOrder` writes down which layer may draw what, back to front, and audits a live view against it.
   It checks the layer order, rooms in their bands, night glass, translucent dimming and no opaque structure

@@ -345,7 +345,7 @@ func test_rl1_changes_no_behaviour_or_save() -> void:
 	check_eq(SaveCodec.encode(state, 1, plain).sha256_text(), save.sha256_text(), "identical save")
 	# RL1 added no save format: 10 is F1's founder and names record, 11 B3.2's lift re-choices.
 	check_eq(SaveCodec.IDENTITY_VERSION, 10, "no save format change for RL1 (format 10 is F1's founder and names record)")
-	check_eq(SaveCodec.SCHEMA_VERSION, 18, "and the newest is IS1's format 18 (interior stairs), not RL1's")
+	check_eq(SaveCodec.SCHEMA_VERSION, 19, "and the newest is the hotfix's format 19 (closed-café takings), not RL1's")
 
 
 ## A save made at night reloads to exactly the same activities for everyone.

@@ -62,6 +62,8 @@ func _book_without_l1(book: Dictionary) -> Dictionary:
 	var b := book.duplicate(true)
 	check_eq(b["lunch_visits"], [], "no lunch guests with lunch breaks off")
 	b.erase("lunch_visits")
+	check_eq(b["closed"], [], "no demolished cafés' takings (a hotfix field, not part of P2)")
+	b.erase("closed")
 	for r: Dictionary in b["history"]:
 		check(int(r["lunch_guests"]) == 0 and int(r["lunch_income"]) == 0, "no lunch takings")
 		for k: String in DayBook.LUNCH_REPORT_KEYS:

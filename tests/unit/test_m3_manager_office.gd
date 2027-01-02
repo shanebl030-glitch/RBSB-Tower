@@ -447,7 +447,7 @@ func test_saved_as_format_15_only_while_it_stands() -> void:
 	var r := state.build(MO, MO_BAY, MO_FLOOR)
 	check_eq(SaveCodec.version_for(state, sim), SaveCodec.MANAGER_OFFICE_VERSION, "format 15 with it")
 	check_eq(SaveCodec.MANAGER_OFFICE_VERSION, 15, "the new format")
-	check_eq(SaveCodec.SCHEMA_VERSION, 18, "this build reads up to 18 (IS1's interior stairs)")
+	check_eq(SaveCodec.SCHEMA_VERSION, 19, "this build reads up to 19 (the closed-café takings hotfix)")
 	state.demolish(r.room.id)
 	check_eq(SaveCodec.version_for(state, sim), SaveCodec.CIRCUIT_VERSION, "back to 14 once it is gone")
 

@@ -526,7 +526,7 @@ func test_format_16_holds_lunches_and_rejects_forged_lunch_state() -> void:
 	var doc: Dictionary = JSON.parse_string(text)
 	check_eq(SaveCodec.LUNCH_VERSION, 16, "lunches arrive in format 16")
 	check_eq(SaveCodec.LUNCH_VERSION, 16, "lunch breaks are format 16")
-	check_eq(SaveCodec.SCHEMA_VERSION, 18, "the newest format is IS1's 18 (interior stairs)")
+	check_eq(SaveCodec.SCHEMA_VERSION, 19, "the newest format is the hotfix's 19 (takings of cafés demolished today)")
 	check_eq(int(doc["schema_version"]), 16, "written once lunches have started")
 	var simd: Dictionary = doc["state"]["sim"]
 	check(simd.has("lunches") and (simd["book"] as Dictionary).has("lunch_visits"), "the lunch record and lunch takings are saved")

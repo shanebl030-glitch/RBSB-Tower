@@ -124,6 +124,9 @@ var founder_desk: int:
 var tenancy: Dictionary[int, Tenancy] = {}
 ## Today's figures and the closed days' reports (saved).
 var book := DayBook.new()
+## Room id -> type id as the tower stood at the last sync (not saved: rebuilt from the rooms), so a
+## café demolished since can still be named by its type when its takings are set aside.
+var _room_types: Dictionary[int, String] = {}
 
 # Session statistics (not saved; the saved daily figures are in `book`).
 var trips_completed: int = 0
@@ -159,6 +162,7 @@ func _init(p_state: TowerState, restoring: bool = false) -> void:
 		_layout_seen = state.layout_revision
 		network = TransportNetwork.new(state)
 		_sync_cars()
+		_remember_room_types()
 	else:
 		sync()
 
@@ -173,6 +177,7 @@ static func from_snapshot(p_state: TowerState, data: Variant) -> Variant:
 ## people and cars were restored. Visitor arrivals are re-planned on the next tick, skipping
 ## those already past, exactly as after any change to the tower.
 func _rebuild_after_restore() -> void:
+	_remember_room_types()
 	_wake.clear()
 	_active.clear()
 	for p: Person in people.values():
@@ -1260,6 +1265,7 @@ func sync() -> void:
 	_sync_population()
 	_sync_lunches()
 	_sync_tenancy()
+	_sync_takings()
 	# U4: people at home or at work stand at their room's arrival point, which moves when a
 	# shaft is built over (or removed from) its centre. Drawing only: nobody re-plans.
 	for p: Person in people.values():
@@ -1302,6 +1308,52 @@ func sync() -> void:
 		if SimRestore.route_problem(self, p) != "":
 			p.legs.resize(p.leg_index + 1)
 	_visitor_day = -1 # replanned next tick (cafés may have changed)
+
+
+## Hotfix (James 8293104018): today's takings follow the tower's changes. A café that has gone keeps
+## what it earned today, set aside by its type for the day's close (DayBook.closed), so the id-keyed
+## maps only ever name rooms that exist (a save names nothing that is gone); an undo that brings the
+## same room back (ids are never reused) gives its takings back to it.
+func _sync_takings() -> void:
+	var ids: Array[int] = []
+	for id: int in book.visits:
+		if not ids.has(id):
+			ids.append(id)
+	for id: int in book.lunch_visits:
+		if not ids.has(id):
+			ids.append(id)
+	ids.sort()
+	for id: int in ids:
+		if state.get_room(id) != null:
+			continue
+		var type_id: String = _room_types.get(id, "")
+		assert(type_id != "", "café %d earned today but its type was never seen" % id)
+		var e: Array = book.closed.get(id, [type_id, 0, 0])
+		e[1] = int(e[1]) + int(book.visits.get(id, 0))
+		e[2] = int(e[2]) + int(book.lunch_visits.get(id, 0))
+		book.closed[id] = e
+		book.visits.erase(id)
+		book.lunch_visits.erase(id)
+	var back: Array[int] = []
+	back.assign(book.closed.keys())
+	back.sort()
+	for id: int in back:
+		var room := state.get_room(id)
+		var e: Array = book.closed[id]
+		if room == null or room.type_id != String(e[0]):
+			continue
+		if int(e[1]) > 0:
+			book.visits[id] = int(book.visits.get(id, 0)) + int(e[1])
+		if int(e[2]) > 0:
+			book.lunch_visits[id] = int(book.lunch_visits.get(id, 0)) + int(e[2])
+		book.closed.erase(id)
+	_remember_room_types()
+
+
+func _remember_room_types() -> void:
+	_room_types.clear()
+	for r: RoomInstance in state.rooms():
+		_room_types[r.id] = r.type_id
 
 
 ## B3.3: after a zone change nobody may wait for a car at a floor its shaft passes, or ride
@@ -1653,6 +1705,23 @@ func _close_day(closed_day: int) -> void:
 			var lv: int = book.lunch_visits.get(room.id, 0)
 			r["lunch_guests"] += lv
 			if lv > 0 and t.revenue_per_guest > 0:
+				_add_to(r["income"], t.id, lv * t.revenue_per_guest)
+				r["lunch_income"] += lv * t.revenue_per_guest
+	# Hotfix: cafés demolished today are paid for the guests they served before they went.
+	var gone: Array[int] = []
+	gone.assign(book.closed.keys())
+	gone.sort()
+	for id: int in gone:
+		var e: Array = book.closed[id]
+		var t := rules.get_type(String(e[0]))
+		var v := int(e[1])
+		var lv := int(e[2])
+		r["visitors"] += v
+		r["lunch_guests"] += lv
+		if t.revenue_per_guest > 0:
+			if v > 0:
+				_add_to(r["income"], t.id, v * t.revenue_per_guest)
+			if lv > 0:
 				_add_to(r["income"], t.id, lv * t.revenue_per_guest)
 				r["lunch_income"] += lv * t.revenue_per_guest
 	var income := DayBook.sum_of(r["income"])
